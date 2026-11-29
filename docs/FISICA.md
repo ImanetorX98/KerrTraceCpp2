@@ -86,7 +86,8 @@ crossing (Gralla, Lupsasca & Marrone 2020). n = 0 is the direct image; the
 lower arc below the shadow at high inclination is n = 1, because those rays go
 through the hole (r < r_in) before hitting the far disk from below. A crossing
 counts once, also when a step ends exactly on the plane. Stored in
-`GeoPixel::ring_order`; `--ring-order-view` colours the disk by order (CPU only).
+`GeoPixel::ring_order`; `--ring-order-view` colours the disk by order, `--ring-tint`
+recolours the ring images over the normal shading (both CPU only, diagnostic).
 Checked against an independent Schwarzschild prediction from the Binet
 equation (`kerrtrace.ring_order`).
 

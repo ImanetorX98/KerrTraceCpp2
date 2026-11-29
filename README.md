@@ -174,6 +174,8 @@ Useful flags:
   `0` restores the old linear ramp)
 - `--ring-order-view` (CPU: colour each disk pixel by its photon-ring order,
   0 direct image orange, 1 cyan, 2 magenta, 3+ white; prints the pixel counts)
+- `--ring-tint` (CPU, diagnostic: shade normally, then recolour the photon-ring
+  images, n=1 icy blue and n>=2 violet, at the same luminance)
 - `--4k`, `--2k`, `--720p`, `--custom-res W H`
 
 Experimental note:

@@ -35,6 +35,23 @@ static const std::vector<FootprintSample>& footprint_pattern(int rings, double s
     return cache;
 }
 
+// --ring-tint: a disk colour moved towards a hue per ring order (n = 1 icy
+// blue, n >= 2 violet) at the same Rec. 709 luminance, so the brightness of
+// the image is untouched and only the photon-ring images stand out. n = 0
+// is returned as it is.
+static RGB ring_tint_colour(RGB c, int ring_order) {
+    if (ring_order < 1) return c;
+    static const double tint1[3] = {0.55, 0.82, 1.00}, tint2[3] = {0.88, 0.55, 1.00};
+    const double* t = (ring_order == 1) ? tint1 : tint2;
+    const double lum = 0.2126*c.r + 0.7152*c.g + 0.0722*c.b;
+    const double tl  = 0.2126*t[0] + 0.7152*t[1] + 0.0722*t[2];
+    const double s = 0.85;   // how much of the hue is replaced
+    auto mix = [&](uint8_t v, double tv) {
+        return (uint8_t)clamp((1.0 - s)*v + s*tv*lum/tl + 0.5, 0.0, 255.0);
+    };
+    return {mix(c.r, t[0]), mix(c.g, t[1]), mix(c.b, t[2])};
+}
+
 // Phase 2: GeoPixel buffer → RGB image
 static std::vector<RGB> colorize_buffer(
     const std::vector<GeoPixel>& geo, int W, int H,
@@ -159,6 +176,8 @@ static std::vector<RGB> colorize_buffer(
                              (uint8_t)clamp(acc_g + 0.5, 0.0, 255.0),
                              (uint8_t)clamp(acc_b + 0.5, 0.0, 255.0) };
             }
+
+            if (cp.ring_tint) disk_col = ring_tint_colour(disk_col, p.ring_order);
 
             const double cov = (cp.bundle_filter && std::isfinite(p.coverage))
                              ? clamp(double(p.coverage), 0.0, 1.0) : 1.0;
