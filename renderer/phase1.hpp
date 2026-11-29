@@ -21,12 +21,15 @@ static std::vector<GeoPixel> trace_geodesics(
     double M_bh, double Q_bh, double Lam,
     const ColorParams* cp_ptr = nullptr,
     KGeoMeta* meta_out = nullptr,
-    bool debug_elliptic = false)
+    bool debug_elliptic = false,
+    const std::vector<uint32_t>* only_pixels = nullptr)  // trace just these, in this order
 {
     // Wormhole: a different spacetime, with its own camera and integrator.
-    if (fp.spacetime == Spacetime::DNEG_WORMHOLE)
-        return trace_frame(W, H, make_wormhole_tracer(W, H, fp, ctl,
-                                                      pixel_offset_x, pixel_offset_y, meta_out));
+    if (fp.spacetime == Spacetime::DNEG_WORMHOLE) {
+        const PixelTracer wt{make_wormhole_tracer(W, H, fp, ctl,
+                                                  pixel_offset_x, pixel_offset_y, meta_out)};
+        return only_pixels ? trace_pixel_list(W, wt, *only_pixels) : trace_frame(W, H, wt);
+    }
 
     bool eff_use_bundles = use_bundles;
     if (chart == CoordinateChart::GKS && eff_use_bundles && std::abs(Lam) > 1e-15) {
@@ -143,6 +146,8 @@ static std::vector<GeoPixel> trace_geodesics(
         : solver_sel.effective == RaySolverMode::SEMI_ANALYTIC
             ? PixelTracer{SeparablePixelTracer{setup}}
             : PixelTracer{BlPixelTracer{setup, intg}};
+    // A pixel list (ring refinement) gets its pixels only: no edge resampling.
+    if (only_pixels) return trace_pixel_list(W, tracer, *only_pixels);
     std::vector<GeoPixel> geo = trace_frame(W, H, tracer);
 
     // ── Edge resampling: A.3.1's own remedy ──────────────────────────────

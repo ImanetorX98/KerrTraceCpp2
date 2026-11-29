@@ -88,6 +88,10 @@ through the hole (r < r_in) before hitting the far disk from below. A crossing
 counts once, also when a step ends exactly on the plane. Stored in
 `GeoPixel::ring_order`; `--ring-order-view` colours the disk by order, `--ring-tint`
 recolours the ring images over the normal shading (both CPU only, diagnostic).
+Each order is ~e^pi narrower than the previous one (Schwarzschild), so from
+n = 2 on a ring is narrower than a pixel and one ray per pixel draws it dotted;
+`--ring-refine K` traces the pixels on a ring-order boundary again with K x K
+rays and averages their colours in linear light.
 Checked against an independent Schwarzschild prediction from the Binet
 equation (`kerrtrace.ring_order`).
 

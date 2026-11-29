@@ -8,6 +8,72 @@
 #include "colorize.hpp"
 #include "backend_select.hpp"
 
+// ── Ring refinement ──────────────────────────────────────────
+// Pixels where the ring order changes: an 8-neighbour has another outcome or
+// order, and one of the two is a photon-ring image (n >= 1). The rings get
+// thinner by ~e^pi per order, so from n = 2 on they are narrower than a pixel
+// and one ray per pixel draws them as dotted lines; the rim of the direct image
+// (n = 0 against the sky) is left to the bundle edge resampling.
+static std::vector<uint32_t> ring_boundary_pixels(const std::vector<GeoPixel>& geo, int W, int H) {
+    auto key = [&](const GeoPixel& p) { return p.outcome == 1 ? 4 + int(p.ring_order) : int(p.outcome); };
+    auto order = [&](const GeoPixel& p) { return p.outcome == 1 ? int(p.ring_order) : 0; };
+    std::vector<uint32_t> out;
+    for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
+        const GeoPixel& p = geo[size_t(y)*W + x];
+        bool edge = false;
+        for (int dy = -1; dy <= 1 && !edge; ++dy) for (int dx = -1; dx <= 1 && !edge; ++dx) {
+            const int qx = x + dx, qy = y + dy;
+            if ((dx == 0 && dy == 0) || qx < 0 || qy < 0 || qx >= W || qy >= H) continue;
+            const GeoPixel& q = geo[size_t(qy)*W + qx];
+            edge = key(p) != key(q) && (order(p) >= 1 || order(q) >= 1);
+        }
+        if (edge) out.push_back(uint32_t(y*W + x));
+    }
+    return out;
+}
+
+// Phase 2 on the CPU, then --ring-refine: the boundary pixels are traced again
+// on a k x k grid of sub-pixel offsets, each sub-ray coloured on its own, and
+// the colours averaged in linear light (as --camera-spp does for whole frames).
+// The .kgeo keeps the one central ray per pixel.
+static std::vector<RGB> colorize_and_refine(
+    const std::vector<GeoPixel>& geo, int W, int H, const FrameParams& fp, bool use_bundles,
+    RaySolverMode solver_mode, CoordinateChart chart, Integrator intg,
+    const IntegratorControls& ctl, double ox0, double oy0,
+    double M_bh, double Q_bh, double Lam, const ColorParams& cp, const BackgroundImage& bg,
+    const KGeoMeta& meta, bool debug_elliptic, const BackgroundImage* bg_b)
+{
+    std::vector<RGB> image = colorize_buffer(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,
+                                             meta.r_disk_in, meta.r_disk_out, debug_elliptic, bg_b);
+    const int k = cp.ring_refine;
+    if (k <= 1 || debug_elliptic || cp.ring_order_view) return image;
+    const std::vector<uint32_t> pixels = ring_boundary_pixels(geo, W, H);
+    std::cerr << "Ring refinement: " << pixels.size() << " pixels ("
+              << std::fixed << std::setprecision(2) << 100.0 * double(pixels.size()) / double(W*H)
+              << "% of frame), " << k << "x" << k << " rays each\n";
+    if (pixels.empty()) return image;
+
+    const double gamma = std::max(cp.gamma, 1e-6);
+    std::vector<double> acc(pixels.size() * 3, 0.0);
+    for (int j = 0; j < k; ++j) for (int i = 0; i < k; ++i) {
+        const double ox = ox0 + (i + 0.5) / k - 0.5, oy = oy0 + (j + 0.5) / k - 0.5;
+        const auto sub = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+                                         ox, oy, M_bh, Q_bh, Lam, &cp, nullptr, false, &pixels);
+        const auto rgb = colorize_buffer(sub, int(sub.size()), 1, cp, bg, M_bh, fp.a, meta.r_isco,
+                                         meta.r_disk_in, meta.r_disk_out, false, bg_b);
+        for (size_t n = 0; n < pixels.size(); ++n) {
+            acc[3*n + 0] += std::pow(rgb[n].r / 255.0, gamma);
+            acc[3*n + 1] += std::pow(rgb[n].g / 255.0, gamma);
+            acc[3*n + 2] += std::pow(rgb[n].b / 255.0, gamma);
+        }
+    }
+    const double inv = 1.0 / double(k * k);
+    auto back = [&](double l) { return (uint8_t)std::lround(255.0 * std::pow(clamp(l * inv, 0.0, 1.0), 1.0 / gamma)); };
+    for (size_t n = 0; n < pixels.size(); ++n)
+        image[pixels[n]] = {back(acc[3*n]), back(acc[3*n + 1]), back(acc[3*n + 2])};
+    return image;
+}
+
 // ── Full render (trace + colorize, for animation / single frame) ──
 static thread_local const char* last_render_backend = "cpu";
 
@@ -273,8 +339,9 @@ static std::vector<RGB> render_image(
                                pixel_offset_x, pixel_offset_y,
                                M_bh, Q_bh, Lam, &cp, &meta, debug_elliptic);
     if (geo_out) *geo_out = geo;
-    return colorize_buffer(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,
-                           meta.r_disk_in, meta.r_disk_out, debug_elliptic, bg_b);
+    return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+                               pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
+                               meta, debug_elliptic, bg_b);
 
 #elif defined(USE_CUDA)
     static bool warned_cuda_fp64_default = false;
@@ -336,8 +403,9 @@ static std::vector<RGB> render_image(
                                pixel_offset_x, pixel_offset_y,
                                M_bh, Q_bh, Lam, &cp, &meta, debug_elliptic);
     if (geo_out) *geo_out = geo;
-    return colorize_buffer(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,
-                           meta.r_disk_in, meta.r_disk_out, debug_elliptic, bg_b);
+    return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+                               pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
+                               meta, debug_elliptic, bg_b);
 
 #else
     // CPU: two-phase
@@ -346,7 +414,8 @@ static std::vector<RGB> render_image(
                                pixel_offset_x, pixel_offset_y,
                                M_bh, Q_bh, Lam, &cp, &meta, debug_elliptic);
     if (geo_out) *geo_out = geo;
-    return colorize_buffer(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,
-                           meta.r_disk_in, meta.r_disk_out, debug_elliptic, bg_b);
+    return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+                               pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
+                               meta, debug_elliptic, bg_b);
 #endif
 }

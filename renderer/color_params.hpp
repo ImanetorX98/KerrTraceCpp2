@@ -56,6 +56,10 @@ struct ColorParams {
     // Diagnostic: shade normally, then recolour the photon-ring images
     // (n = 1 icy blue, n >= 2 violet) at the same luminance. Needs CPU geometry.
     bool   ring_tint = false;
+    // Ring refinement: pixels on a boundary between ring orders are traced again
+    // with ring_refine x ring_refine rays and their colours averaged (linear).
+    // 1 = off. Sub-pixel rings (n >= 2) then come out continuous instead of dotted.
+    int    ring_refine = 1;
     DiskPalette palette    = DiskPalette::BLACKBODY;
     int    disk_rings      = 7;    // number of radial rings in stratified mode
     int    disk_sectors    = 14;   // number of azimuthal sectors in stratified mode

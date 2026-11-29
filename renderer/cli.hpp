@@ -219,6 +219,7 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--legacy-noise")      cp.legacy_noise_hash = true;
         if (arg=="--ring-order-view")   cp.ring_order_view = true;
         if (arg=="--ring-tint")         cp.ring_tint = true;
+        if (arg=="--ring-refine" && i+1<argc) cp.ring_refine = std::max(1, std::min(16, std::stoi(argv[++i])));
         if (arg=="--disk-nasa") cp.palette = DiskPalette::INTERSTELLAR_NASA;
         if (arg=="--disk-nasa-symmetric") {
             cp.palette = DiskPalette::INTERSTELLAR_NASA;

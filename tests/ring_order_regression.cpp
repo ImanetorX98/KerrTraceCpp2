@@ -5,7 +5,8 @@
 //      prediction: orbits are planar, so the Binet equation u'' = -u + 3u^2
 //      (u = 1/r, M = 1) in the swept angle psi gives r at the angles where the
 //      orbit plane meets the equator, without the Hamiltonian tracer;
-//   3. on a tilted Kerr frame BL, KS, semi-analytic and bundles agree.
+//   3. on a tilted Kerr frame BL, KS, semi-analytic and bundles agree;
+//   4. --ring-refine changes only ring-boundary pixels, and they converge.
 #define KERRTRACE_NO_MAIN
 #ifndef OUT_DIR
 #define OUT_DIR "."
@@ -143,12 +144,52 @@ void tracers_agree_on_kerr() {
     check(ks_diff <= both / 500 && sep_diff <= both / 500 && bundle_diff <= both / 500,
           "KS, semi-analytic and bundle tracers give BL's ring order");
 }
+// --ring-refine: only ring-boundary pixels change, and they converge with k.
+void ring_refinement() {
+    FrameParams fp; fp.a = 0.9; fp.theta = 82; fp.r_obs = 60; fp.fov = 30; fp.disk_out = 12;
+    const int W = 192, H = 108;
+    BackgroundImage bg;
+    IntegratorControls ctl;
+    auto render = [&](int k) {
+        ColorParams cp; cp.palette = DiskPalette::INTERSTELLAR; cp.ring_refine = k;
+        std::vector<GeoPixel> geo;
+        auto img = render_image(W, H, fp, bg, false, RaySolverMode::STANDARD, CoordinateChart::BL,
+                                Integrator::RK4_DOUBLING, ctl, 1, 1.0, 0, 0, IntersectionMode::HERMITE,
+                                0, false, false, false, cp, &geo);
+        return std::make_pair(img, geo);
+    };
+    const auto [i1, g1] = render(1);
+    const auto [i4, g4] = render(4);
+    const auto [i8, g8] = render(8);
+    const auto edge = ring_boundary_pixels(g1, W, H);
+    std::vector<char> is_edge(size_t(W * H), 0);
+    for (uint32_t f : edge) is_edge[f] = 1;
+    auto diff = [](RGB a, RGB b) {
+        return (std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b)) / 3.0;
+    };
+    int changed_outside = 0;
+    double e1 = 0, e4 = 0;
+    for (int i = 0; i < W * H; ++i) {
+        if (!is_edge[i]) { changed_outside += diff(i1[i], i8[i]) > 0; continue; }
+        e1 += diff(i1[i], i8[i]);
+        e4 += diff(i4[i], i8[i]);
+    }
+    const bool geo_same = std::memcmp(g1.data(), g8.data(), g1.size() * sizeof(GeoPixel)) == 0;
+    std::cout << "  " << edge.size() << " boundary pixels (" << 100.0 * edge.size() / (W * H)
+              << "% of frame); mean |1 ray - 8x8| " << e1 / std::max<size_t>(1, edge.size())
+              << ", |4x4 - 8x8| " << e4 / std::max<size_t>(1, edge.size()) << " levels\n";
+    check(!edge.empty() && edge.size() < size_t(W * H) / 20, "the ring boundary is a small part of the frame");
+    check(changed_outside == 0, "refinement changes no pixel off the ring boundary");
+    check(e4 < 0.5 * e1, "refined boundary pixels converge: 4x4 is far closer to 8x8 than one ray");
+    check(geo_same, "the geometry buffer keeps the central ray per pixel");
+}
 } // namespace
 
 int main() {
     counter_cases();
     schwarzschild_against_binet();
     tracers_agree_on_kerr();
+    ring_refinement();
     std::cout << (failures ? "FAILED" : "ALL PASSED") << '\n';
     return failures ? 1 : 0;
 }
