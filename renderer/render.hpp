@@ -289,7 +289,9 @@ static std::vector<RGB> render_image(
                            (float)g.static_observer_ut(cam.r_obs, cam.theta_obs),
                            (float)cp.interstellar_inner_taper_scale,
                            (float)cp.temp_exponent,
-                           (float)cp.interstellar_ramp_exponent};
+                           (float)cp.interstellar_ramp_exponent,
+                           cp.ring_order_view ? 1 : 0,
+                           cp.ring_tint ? 1 : 0};
         const uint8_t* bg_ptr = bg.px.empty() ? nullptr : bg.px.data();
         const int bg_w = bg.px.empty() ? 0 : bg.w;
         const int bg_h = bg.px.empty() ? 0 : bg.h;

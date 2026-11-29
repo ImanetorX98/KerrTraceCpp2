@@ -124,6 +124,8 @@ struct CameraParams {
     float interstellar_inner_taper_scale;
     float temp_exponent;              // blackbody T ~ (6M/r)^temp_exponent
     float interstellar_ramp_exponent; // colour ramp by T ~ r^-q; 0 = linear
+    int   ring_order_view;            // 1 = flat colour per photon-ring order
+    int   ring_tint;                  // 1 = recolour n >= 1 images at the same luminance
 };
 
 struct RenderParams {
@@ -1871,7 +1873,23 @@ struct RayTraceResultBL {
     float theta_esc;
     float phi_esc;
     float phi_hit;
+    int ring_order; // equatorial crossings before the disk hit
 };
+
+// Completed crossings of the equatorial plane; mirrors EquatorCrossings
+// (geodesic.hpp): a crossing counts once, when the side changes.
+struct EquatorCrossingsF { int count; int side; };
+static inline void eq_cross_advance(thread EquatorCrossingsF& c, float q) {
+    const int sd = (q > 0.0f) ? 1 : ((q < 0.0f) ? -1 : 0);
+    if (sd == 0) return;
+    if (c.side != 0 && sd != c.side) ++c.count;
+    c.side = sd;
+}
+static inline EquatorCrossingsF eq_cross_start(float q) {
+    EquatorCrossingsF c{0, 0};
+    eq_cross_advance(c, q);
+    return c;
+}
 
 static float wrap_delta_phi(float dphi) {
     constexpr float PI_F = 3.14159265358979323846f;
@@ -1998,10 +2016,10 @@ static inline bool disk_tile_pass_through(float r_hit, float phi_hit,
     return false;
 }
 
-static uint32_t disk_color_abgr(float r_hit, float phi_hit,
-                                float redshift, float magnif,
-                                float M, float a, float r_isco, float r_disk_out,
-                                CameraParams cp) {
+static uint32_t disk_color_shaded(float r_hit, float phi_hit,
+                                  float redshift, float magnif,
+                                  float M, float a, float r_isco, float r_disk_out,
+                                  CameraParams cp) {
     const float red = clamp(redshift, 0.0f, 20.0f);
     if (cp.disk_palette == 2) {
         const float r_in = max(r_isco, 1e-6f);
@@ -2098,6 +2116,45 @@ static uint32_t disk_color_abgr(float r_hit, float phi_hit,
     return pack_abgr(rr, gg, bbv);
 }
 
+// 0..255 values packed with the CPU's rounding, not pack_abgr's truncation.
+static inline uint32_t pack8(float3 v) {
+    const uint3 u = uint3(clamp(v + 0.5f, 0.0f, 255.0f));
+    return (0xFFu << 24) | (u.z << 16) | (u.y << 8) | u.x;
+}
+
+// The disk colour with the ring-order diagnostics of colorize.hpp: the flat
+// per-order view, or the per-order tint at the same Rec. 709 luminance.
+static uint32_t disk_color_abgr(float r_hit, float phi_hit,
+                                float redshift, float magnif,
+                                float M, float a, float r_isco, float r_disk_out,
+                                CameraParams cp, int ring_order) {
+    if (cp.ring_order_view != 0) {
+        const int n = min(max(ring_order, 0), 3);
+        const float3 order_colors[4] = {float3(235, 140, 40), float3(40, 200, 235),
+                                        float3(230, 60, 200), float3(255, 255, 255)};
+        return pack8(order_colors[n] - 0.5f);
+    }
+    const uint32_t shaded = disk_color_shaded(r_hit, phi_hit, redshift, magnif,
+                                              M, a, r_isco, r_disk_out, cp);
+    if (cp.ring_tint == 0 || ring_order < 1) return shaded;
+    // Mirrors ring_tint_colour (renderer/colorize.hpp), on 0..255 values.
+    const float r8 = float(shaded & 0xFFu), g8 = float((shaded >> 8) & 0xFFu),
+                b8 = float((shaded >> 16) & 0xFFu);
+    const float3 t = (ring_order == 1) ? float3(0.55f, 0.82f, 1.00f) : float3(0.88f, 0.55f, 1.00f);
+    const float lum = 0.2126f*r8 + 0.7152f*g8 + 0.0722f*b8;
+    const float tl  = 0.2126f*t.x + 0.7152f*t.y + 0.0722f*t.z;
+    const float sm = 0.85f;
+    return pack8((1.0f - sm)*float3(r8, g8, b8) + sm*t*lum/tl);
+}
+
+// Escapes: the background, or the flat sky of the ring-order view.
+static float4 sky_colour(texture2d<float, access::sample> bg_tex, sampler bg_samp,
+                         float theta, float phi, CameraParams cp) {
+    // Slightly above 28/255 etc. so the truncating packers give exactly 28, 28, 34.
+    if (cp.ring_order_view != 0) return float4(28.5f/255.0f, 28.5f/255.0f, 34.5f/255.0f, 1.0f);
+    return sample_background(bg_tex, bg_samp, theta, phi);
+}
+
 static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
                                                       float M, float a, float Q, float L,
                                                       float r_obs, float theta_obs, float phi_obs,
@@ -2184,6 +2241,7 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
     float prev_pth = pth;
     const float r_escape = r_obs * 1.05f;
 
+    EquatorCrossingsF eqc = eq_cross_start(theta_obs - M_PI_2_F);
     const int iter_cap = max(max_steps, 1);
     for (int iter = 0; iter < iter_cap; ++iter) {
         // An adaptive RK estimate can miss the narrow centrifugal turning
@@ -2268,6 +2326,7 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
 
         if (best_event == 1) {
             res.outcome = 1;
+            res.ring_order = eqc.count;
             return res;
         }
         if (best_event == 2) {
@@ -2281,6 +2340,7 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
             return res;
         }
 
+        eq_cross_advance(eqc, theta - M_PI_2_F);
         prev_r = r;
         prev_theta = theta;
         prev_phi = phi;
@@ -2399,6 +2459,7 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
 
     float dlam_ks = max(step_init, ADAPT_H_MIN);
     float prevX = X, prevY = Y, prevZ = Z;
+    EquatorCrossingsF eqc = eq_cross_start(Z);   // Z = 0 is the equatorial plane
     float prevPX = pX, prevPY = pY, prevPZ = pZ;
     float prev_r_ks = r_obs;
     const float rh_cut = r_horizon * 1.03f;
@@ -2494,6 +2555,7 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
 
         if (best_event == 1) {
             res.outcome = 1;
+            res.ring_order = eqc.count;
             return res;
         }
         if (best_event == 2) {
@@ -2513,6 +2575,7 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
             return res;
         }
 
+        eq_cross_advance(eqc, Z);
         prevX = X; prevY = Y; prevZ = Z;
         prevPX = pX; prevPY = pY; prevPZ = pZ;
         prev_r_ks = r_now;
@@ -2585,7 +2648,7 @@ static inline void trace_pixel_impl(
             cp.max_steps, cp.step_init, cp.integrator_tol, cp);
 
         if (c.outcome == 0) {
-            const float4 bgc = clamp(sample_background(bg_tex, bg_samp, c.theta_esc, c.phi_esc), 0.0f, 1.0f);
+            const float4 bgc = clamp(sky_colour(bg_tex, bg_samp, c.theta_esc, c.phi_esc, cp), 0.0f, 1.0f);
             colour = pack_abgr(bgc.r, bgc.g, bgc.b);
             output[py * width + px] = colour;
             return;
@@ -2680,7 +2743,7 @@ static inline void trace_pixel_impl(
             }
 
             colour = disk_color_abgr(shade_r_hit, c.phi_hit, shade_redshift, magnif,
-                                     M, a, kp.r_isco, kp.r_disk_out, cp);
+                                     M, a, kp.r_isco, kp.r_disk_out, cp, c.ring_order);
             output[py * width + px] = colour;
             return;
         }
@@ -2804,7 +2867,7 @@ static inline void trace_pixel_impl(
             const float red = robust_disk_redshift(r_hit_ell, pt, pphi, M, a, Q, L, cp.observer_ut);
             const float phi_hit_ell = (verify.outcome == 1) ? verify.phi_hit : cp.phi_obs;
             colour = disk_color_abgr(r_hit_ell, phi_hit_ell, red, 1.0f,
-                                     M, a, kp.r_isco, kp.r_disk_out, cp);
+                                     M, a, kp.r_isco, kp.r_disk_out, cp, 0);  // first crossing
             output[py * width + px] = colour;
             return;
         }
@@ -2844,6 +2907,7 @@ static inline void trace_pixel_impl(
             float h = max(cp.step_init, ADAPT_H_MIN) / (r*r + a*a*ct*ct);
             const float h_min = 1e-9f * h;
             bool done = false;
+            EquatorCrossingsF eqc = eq_cross_start(s.theta - M_PI_2_F);
 
             const int semi_iter_cap = max(cp.max_steps, 1);
             for (int iter = 0; iter < semi_iter_cap; ++iter) {
@@ -2885,7 +2949,7 @@ static inline void trace_pixel_impl(
                     float w = (abs(denom) > 1e-8f) ? ((r_escape - s_prev.r) / denom) : 1.0f;
                     w = clamp(w, 0.0f, 1.0f);
                     const SeparableState x = sep_locate_event(sc, s_prev, step_used, w, 1, r_escape);
-                    float4 bgc = clamp(sample_background(bg_tex, bg_samp, x.theta, x.phi), 0.0f, 1.0f);
+                    float4 bgc = clamp(sky_colour(bg_tex, bg_samp, x.theta, x.phi, cp), 0.0f, 1.0f);
                     colour = (0xFFu << 24)
                            | (uint32_t(bgc.b*255.0f) << 16)
                            | (uint32_t(bgc.g*255.0f) << 8)
@@ -2910,12 +2974,13 @@ static inline void trace_pixel_impl(
                             !disk_tile_pass_through(r_hit, phi_hit, kp.r_isco, kp.r_disk_out, cp)) {
                             const float red = robust_disk_redshift(r_hit, pt, pphi, M, a, Q, L, cp.observer_ut);
                             colour = disk_color_abgr(r_hit, phi_hit, red, 1.0f,
-                                                     M, a, kp.r_isco, kp.r_disk_out, cp);
+                                                     M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count);
                             done = true;
                             break;
                         }
                     }
                 }
+                eq_cross_advance(eqc, s.theta - M_PI_2_F);
             }
 
             if (semi_ok && done) {
@@ -2961,6 +3026,7 @@ static inline void trace_pixel_impl(
             float prevX = X, prevY = Y, prevZ = Z;
             float prevPX = pX, prevPY = pY, prevPZ = pZ;
             float prev_r_ks = r0;
+            EquatorCrossingsF eqc = eq_cross_start(Z);
 
             const int ks_iter_cap = max(cp.max_steps, 1);
             for (int iter = 0; iter < ks_iter_cap; ++iter) {
@@ -3022,7 +3088,7 @@ static inline void trace_pixel_impl(
                                               pr_hit, pth_hit, pphi_hit);
                             const float red = robust_disk_redshift(r_hit, pT, pphi_hit, M, a, Q, L, cp.observer_ut);
                             colour = disk_color_abgr(r_hit, ph_hit_bl, red, 1.0f,
-                                                     M, a, kp.r_isco, kp.r_disk_out, cp);
+                                                     M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count);
                             best_alpha = alpha;
                             best_event = 1;
                         }
@@ -3060,7 +3126,7 @@ static inline void trace_pixel_impl(
                     float r_esc, th_esc, ph_esc;
                     KS_to_BL_spatial(X_esc, Y_esc, Z_esc, a, r_esc, th_esc, ph_esc);
                     ph_esc -= ks_azimuth_twist(r_esc, a, M, Q);
-                    float4 bgc = clamp(sample_background(bg_tex, bg_samp, th_esc, ph_esc), 0.0f, 1.0f);
+                    float4 bgc = clamp(sky_colour(bg_tex, bg_samp, th_esc, ph_esc, cp), 0.0f, 1.0f);
                     colour = (0xFFu << 24)
                            | (uint32_t(bgc.b*255.0f) << 16)
                            | (uint32_t(bgc.g*255.0f) << 8)
@@ -3068,6 +3134,7 @@ static inline void trace_pixel_impl(
                     break;
                 }
 
+                eq_cross_advance(eqc, Z);
                 prevX = X; prevY = Y; prevZ = Z;
                 prevPX = pX; prevPY = pY; prevPZ = pZ;
                 prev_r_ks = r_now;
@@ -3089,10 +3156,10 @@ static inline void trace_pixel_impl(
         cp.max_steps, cp.step_init, cp.integrator_tol, cp);
     if (result.outcome == 1) {
         colour = disk_color_abgr(result.r_hit, result.phi_hit, result.redshift, 1.0f,
-                                 M, a, kp.r_isco, kp.r_disk_out, cp);
+                                 M, a, kp.r_isco, kp.r_disk_out, cp, result.ring_order);
     } else if (result.outcome == 0) {
-        const float4 bgc = clamp(sample_background(bg_tex, bg_samp,
-                                                   result.theta_esc, result.phi_esc),0.0f,1.0f);
+        const float4 bgc = clamp(sky_colour(bg_tex, bg_samp,
+                                            result.theta_esc, result.phi_esc, cp),0.0f,1.0f);
         colour = pack_abgr(bgc.r,bgc.g,bgc.b);
     }
 

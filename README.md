@@ -172,9 +172,9 @@ Useful flags:
 - `--disk-interstellar-ramp-exponent q` (Interstellar colour ramp placed by a
   temperature `T ∝ r^-q`, default `0.75`, keeping the white near the inner edge;
   `0` restores the old linear ramp)
-- `--ring-order-view` (CPU: colour each disk pixel by its photon-ring order,
+- `--ring-order-view` (CPU and Metal: colour each disk pixel by its photon-ring order,
   0 direct image orange, 1 cyan, 2 magenta, 3+ white; prints the pixel counts)
-- `--ring-tint` (CPU, diagnostic: shade normally, then recolour the photon-ring
+- `--ring-tint` (CPU and Metal, diagnostic: shade normally, then recolour the photon-ring
   images, n=1 icy blue and n>=2 violet, at the same luminance)
 - `--ring-refine K` (CPU: pixels on a boundary between ring orders, ~0.5% of a
   720p frame, are traced again with KxK rays and their colours averaged; the

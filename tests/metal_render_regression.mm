@@ -13,12 +13,14 @@ int main() {
         IntegratorControls controls; controls.max_steps=60000;
         int failures=0;
         for (auto chart : {CoordinateChart::BL, CoordinateChart::KS}) {
-            for (int variant : {0,1,2}) {
+            for (int variant : {0,1,2,3}) {
                 const bool custom = variant==1;
                 ColorParams colors;
                 if (custom) { colors.temp_scale=.65; colors.doppler_exp=2; }
                 // Interstellar: its colour ramp exponent must reach the shader too.
-                if (variant==2) colors.palette=DiskPalette::INTERSTELLAR;
+                if (variant>=2) colors.palette=DiskPalette::INTERSTELLAR;
+                // The ring-order tint: the shader must count crossings like the CPU.
+                if (variant==3) colors.ring_tint=true;
                 auto gpu=render_image(width,height,frame,background,false,RaySolverMode::STANDARD,
                     chart,Integrator::RK4_DOUBLING,controls,1,1,0,0,
                     IntersectionMode::HERMITE,0,false,false,false,colors);
@@ -51,6 +53,33 @@ int main() {
                 // in the shader (the old r^-1/2 blackbody gives 2.1-5.2).
                 if(samples<500 || mean>1.5 || large>samples*.05) ++failures;
             }
+        }
+        // Ring-order view: flat colour per order, so GPU and CPU must agree
+        // pixel for pixel except where FP32 moves a ray across a boundary.
+        // Each GPU path counts on its own: BL and KS loops, semi-analytic, elliptic.
+        const std::pair<CoordinateChart,RaySolverMode> paths[] = {
+            {CoordinateChart::BL, RaySolverMode::STANDARD}, {CoordinateChart::KS, RaySolverMode::STANDARD},
+            {CoordinateChart::BL, RaySolverMode::SEMI_ANALYTIC}, {CoordinateChart::BL, RaySolverMode::ELLIPTIC_CLOSED}};
+        for (const auto& [chart, solver] : paths) {
+            ColorParams colors; colors.ring_order_view=true;
+            auto gpu=render_image(width,height,frame,background,false,solver,
+                chart,Integrator::RK4_DOUBLING,controls,1,1,0,0,
+                IntersectionMode::HERMITE,0,false,false,false,colors);
+            const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
+            KGeoMeta meta;
+            auto geo=trace_geodesics(width,height,frame,false,solver,
+                chart,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,&colors,&meta);
+            auto cpu=colorize_buffer(geo,width,height,colors,background,1,frame.a,
+                meta.r_isco,meta.r_disk_in,meta.r_disk_out);
+            int differ=0,rings=0;
+            for(int i=0;i<width*height;++i) {
+                differ+=gpu[i].r!=cpu[i].r||gpu[i].g!=cpu[i].g||gpu[i].b!=cpu[i].b;
+                rings+=geo[i].outcome==1&&geo[i].ring_order>0;
+            }
+            std::cout << "Metal ring-order view chart=" << int(chart) << " solver=" << solver_mode_name(solver)
+                      << " on_gpu=" << on_gpu
+                      << " ring pixels=" << rings << " differ=" << differ << '\n';
+            if(!on_gpu || rings==0 || differ>width*height/100) ++failures;
         }
         return failures?1:0;
     }
