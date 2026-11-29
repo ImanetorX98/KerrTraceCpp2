@@ -188,8 +188,10 @@ void ring_tint_tests() {
     check(t1.b>t1.r && std::abs(lum(t1)/lum(warm)-1)<0.03,"ring tint turns n=1 blue at the same luminance");
     check(t2.r>t2.g && t2.b>t2.g && std::abs(lum(t2)/lum(warm)-1)<0.03 && t5.r==t2.r && t5.b==t2.b,
           "ring tint turns n>=2 violet at the same luminance");
-    ColorParams c;c.ring_tint=true;
-    check(metal_cpu_reason(c,false,false)!=nullptr,"Metal sends ring tint to the CPU, which knows the ring order");
+    ColorParams c;c.ring_tint=true;c.ring_order_view=true;
+    check(metal_cpu_reason(c,false,false)==nullptr,"Metal runs the ring-order view and tint itself");
+    c=ColorParams{};c.ring_refine=4;
+    check(metal_cpu_reason(c,false,false)!=nullptr,"Metal sends ring refinement to the CPU");
 }
 void backend_tests() {
     ColorParams c;

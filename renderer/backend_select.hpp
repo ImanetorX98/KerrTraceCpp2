@@ -9,8 +9,7 @@
 
 static const char* metal_cpu_reason(const ColorParams& cp, bool bundles, bool export_geo) {
     if (bundles) return "ray-bundle footprint filtering requires the CPU Jacobi pipeline";
-    if (cp.ring_order_view || cp.ring_tint || cp.ring_refine > 1)
-        return "ring-order colouring and refinement require the CPU geometry pipeline";
+    if (cp.ring_refine > 1) return "ring refinement requires the CPU geometry pipeline";
     if (export_geo) return "KGEO export requires the CPU geometry pipeline";
     if (cp.palette == DiskPalette::INTERSTELLAR_NASA || cp.palette == DiskPalette::STRATIFIED)
         return "the selected disk palette requires CPU shading";

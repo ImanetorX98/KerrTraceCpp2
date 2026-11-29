@@ -46,7 +46,7 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 | A3 | palette NASA e stratificata su Metal | M / L | |
 | A2 | blackbody Metal "slavato" | M diagnosi | non riprodotto: prima un caso |
 | A6 | tolleranza minima Metal, residui sul bordo del disco | M | 21 pixel a 4K, disco di taglio |
-| C4b | anelli di fotoni su Metal (ordine, vista, tinta, raffinamento); composizione di più impatti attraverso un disco trasparente | L | la parte CPU è fatta; il ramo `feature/photon-ring-multipass@e40814b` resta il riferimento per il multi-impatto |
+| C4b | anelli di fotoni su Metal: ordine, vista e tinta fatti; manca il raffinamento (serve l'ordine per pixel dalla GPU); composizione di più impatti attraverso un disco trasparente | L | la parte CPU è fatta; il ramo `feature/photon-ring-multipass@e40814b` resta il riferimento per il multi-impatto |
 | C2 | verso di rotazione del disco indipendente dal segno di a | L | oggi il disco si ribalta attraversando a = 0 |
 | A4 | export della geometria dalla GPU | L / XL | |
 | B1 | Metal: secondo passaggio, riordino dei raggi, coda persistente | L / XL | dopo profiling aggiornato |

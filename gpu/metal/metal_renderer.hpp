@@ -76,6 +76,8 @@ struct CameraParams_C {
     float interstellar_inner_taper_scale;
     float temp_exponent;              // blackbody T ~ (6M/r)^temp_exponent
     float interstellar_ramp_exponent; // colour ramp by T ~ r^-q; 0 = linear
+    int   ring_order_view;            // 1 = flat colour per photon-ring order
+    int   ring_tint;                  // 1 = recolour n >= 1 images at the same luminance
 };
 
 /// Renders the image on the default Metal GPU device.
