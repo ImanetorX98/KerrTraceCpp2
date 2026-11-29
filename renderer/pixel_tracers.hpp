@@ -278,3 +278,16 @@ static std::vector<GeoPixel> trace_rows(int W, int H, const Tracer& tracer) {
 static std::vector<GeoPixel> trace_frame(int W, int H, const PixelTracer& tracer) {
     return std::visit([&](const auto& t) { return trace_rows(W, H, t); }, tracer);
 }
+
+// Only the listed pixels (flat indices into a W-wide frame), in list order.
+static std::vector<GeoPixel> trace_pixel_list(int W, const PixelTracer& tracer,
+                                              const std::vector<uint32_t>& pixels) {
+    std::vector<GeoPixel> out(pixels.size());
+    std::visit([&](const auto& t) {
+        parallel_rows(int(pixels.size()), [&](int i) {
+            const uint32_t flat = pixels[size_t(i)];
+            t(int(flat % uint32_t(W)), int(flat / uint32_t(W)), out[size_t(i)]);
+        });
+    }, tracer);
+    return out;
+}
