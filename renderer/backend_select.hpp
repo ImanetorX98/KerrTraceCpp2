@@ -9,7 +9,7 @@
 
 static const char* metal_cpu_reason(const ColorParams& cp, bool bundles, bool export_geo) {
     if (bundles) return "ray-bundle footprint filtering requires the CPU Jacobi pipeline";
-    if (cp.ring_order_view) return "the ring-order view requires the CPU geometry pipeline";
+    if (cp.ring_order_view || cp.ring_tint) return "ring-order colouring requires the CPU geometry pipeline";
     if (export_geo) return "KGEO export requires the CPU geometry pipeline";
     if (cp.palette == DiskPalette::INTERSTELLAR_NASA || cp.palette == DiskPalette::STRATIFIED)
         return "the selected disk palette requires CPU shading";
@@ -76,7 +76,7 @@ static const char* metal_kernel_mode_name(MetalKernelMode mode) {
 static const char* cuda_cpu_reason(const ColorParams& cp, bool bundles,
                                     RaySolverMode solver, Integrator integrator) {
     if (bundles) return "ray bundles require the CPU Jacobi pipeline";
-    if (cp.ring_order_view) return "the CUDA kernel does not count ring orders";
+    if (cp.ring_order_view || cp.ring_tint) return "the CUDA kernel does not count ring orders";
     if (solver != RaySolverMode::STANDARD) return "the selected solver requires CPU integration";
     if (integrator != Integrator::RK4_DOUBLING) return "DOPRI5 requires CPU integration";
     if (cp.disk_opacity < 1.0 - 1e-9) return "disk transparency requires CPU compositing";

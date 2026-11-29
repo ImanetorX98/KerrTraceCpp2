@@ -179,6 +179,18 @@ void colour_law_tests() {
     c.interstellar_ramp_exponent=0;
     check(near(interstellar_ramp_position(mid,rin,rout,c),0.5,1e-12),"ramp exponent 0 restores the linear ramp");
 }
+// --ring-tint recolours only the photon-ring images, keeping their brightness.
+void ring_tint_tests() {
+    const RGB warm{220,150,70};
+    auto lum=[](RGB c){return 0.2126*c.r+0.7152*c.g+0.0722*c.b;};
+    const RGB t0=ring_tint_colour(warm,0), t1=ring_tint_colour(warm,1), t2=ring_tint_colour(warm,2), t5=ring_tint_colour(warm,5);
+    check(t0.r==warm.r && t0.g==warm.g && t0.b==warm.b,"ring tint leaves the direct image (n=0) untouched");
+    check(t1.b>t1.r && std::abs(lum(t1)/lum(warm)-1)<0.03,"ring tint turns n=1 blue at the same luminance");
+    check(t2.r>t2.g && t2.b>t2.g && std::abs(lum(t2)/lum(warm)-1)<0.03 && t5.r==t2.r && t5.b==t2.b,
+          "ring tint turns n>=2 violet at the same luminance");
+    ColorParams c;c.ring_tint=true;
+    check(metal_cpu_reason(c,false,false)!=nullptr,"Metal sends ring tint to the CPU, which knows the ring order");
+}
 void backend_tests() {
     ColorParams c;
     check(!metal_cpu_reason(c,false,false),"Metal accepts supported blackbody shading");
@@ -227,6 +239,6 @@ void cuda_trace_tests() {
 }
 }
 int main() {
-    physics_tests();colour_law_tests();io_tests();backend_tests();cuda_trace_tests();
+    physics_tests();colour_law_tests();ring_tint_tests();io_tests();backend_tests();cuda_trace_tests();
     return failures?1:0;
 }

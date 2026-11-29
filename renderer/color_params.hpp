@@ -53,6 +53,9 @@ struct ColorParams {
     // Diagnostic view: colour each disk pixel by its ring order (0 direct image,
     // 1 first photon ring, 2, 3+) instead of shading it. Needs CPU geometry.
     bool   ring_order_view = false;
+    // Diagnostic: shade normally, then recolour the photon-ring images
+    // (n = 1 icy blue, n >= 2 violet) at the same luminance. Needs CPU geometry.
+    bool   ring_tint = false;
     DiskPalette palette    = DiskPalette::BLACKBODY;
     int    disk_rings      = 7;    // number of radial rings in stratified mode
     int    disk_sectors    = 14;   // number of azimuthal sectors in stratified mode

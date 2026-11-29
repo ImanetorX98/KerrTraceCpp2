@@ -218,6 +218,7 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--disk-interstellar") cp.palette = DiskPalette::INTERSTELLAR;
         if (arg=="--legacy-noise")      cp.legacy_noise_hash = true;
         if (arg=="--ring-order-view")   cp.ring_order_view = true;
+        if (arg=="--ring-tint")         cp.ring_tint = true;
         if (arg=="--disk-nasa") cp.palette = DiskPalette::INTERSTELLAR_NASA;
         if (arg=="--disk-nasa-symmetric") {
             cp.palette = DiskPalette::INTERSTELLAR_NASA;
