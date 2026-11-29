@@ -172,6 +172,8 @@ Useful flags:
 - `--disk-interstellar-ramp-exponent q` (Interstellar colour ramp placed by a
   temperature `T ∝ r^-q`, default `0.75`, keeping the white near the inner edge;
   `0` restores the old linear ramp)
+- `--ring-order-view` (CPU: colour each disk pixel by its photon-ring order,
+  0 direct image orange, 1 cyan, 2 magenta, 3+ white; prints the pixel counts)
 - `--4k`, `--2k`, `--720p`, `--custom-res W H`
 
 Experimental note:

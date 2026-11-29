@@ -316,6 +316,7 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
     const double rh_cut = rh * 1.03;
     double dlam = std::max(ctl.step_init, 1e-10);
     double prev_r_ks = KNdSMetric::r_KS(s.X, s.Y, s.Z, g.a);
+    EquatorCrossings crossings(s.Z);   // Z = 0 is the equatorial plane
 
     const int max_steps = std::max(1, ctl.max_steps);
     for (int it = 0; it < max_steps; ++it) {
@@ -420,6 +421,7 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
 
         if (best_event == StepEvent::DISK) {
             TraceResult out{Outcome::DISK_HIT, disk_r_hit, disk_red_hit, disk_phi_hit};
+            out.ring_order = crossings.count;
             const double opacity = cp_ptr ? clamp(cp_ptr->disk_opacity, 0.0, 1.0) : 1.0;
             if (opacity < (1.0 - 1e-9)) {
                 const double alpha = clamp(best_alpha, 0.0, 1.0);
@@ -469,6 +471,7 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
         }
 
         prev_r_ks = r_now;
+        crossings.advance(s.Z);
     }
 
     double r_end, th_end, ph_end;

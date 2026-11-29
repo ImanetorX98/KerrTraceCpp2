@@ -342,6 +342,8 @@ struct BundleResult {
     /// r_disk_out. Whether a ray hits the disk is otherwise a binary decision,
     /// and that is what makes the silhouette alias.
     double coverage = 1.0;
+    /// Equatorial crossings before the disk hit (ring order, see EquatorCrossings).
+    int ring_order = 0;
     bool   behind_escaped = false;   ///< the uncovered part sees the background
     double behind_theta = 0.0, behind_phi = 0.0;
 };
@@ -431,6 +433,7 @@ static BundleResult trace_bundle(int px, int py,
     const double rh_cut = rh * 1.03;
     double dlam      = std::max(step_init, 1e-10);
     const int max_iter = std::max(1, max_steps);
+    EquatorCrossings crossings(bs.geo.theta - M_PI/2.0);
 
     for (int iter = 0; iter < max_iter; ++iter) {
         const BundleState bs_prev = bs;
@@ -587,6 +590,7 @@ static BundleResult trace_bundle(int px, int py,
         if (best_event == StepEvent::DISK) {
             BundleResult out{true, disk_r_hit, disk_red, disk_det, 0.0, 0.0, disk_phi,
                              disk_fp_dr_a, disk_fp_dphi_a, disk_fp_dr_b, disk_fp_dphi_b};
+            out.ring_order = crossings.count;
 
             // Coverage of the pixel by the disk, sampled on the same footprint.
             // Measured at 480x270, a=0.9: all 1536 boundary pixels border the
@@ -661,6 +665,7 @@ static BundleResult trace_bundle(int px, int py,
                           out.sky_dth_b, out.sky_dph_b);
             return out;
         }
+        crossings.advance(bs.geo.theta - M_PI/2.0);
     }
     return {false, bs.geo.r, 1.0, 1.0};
 }

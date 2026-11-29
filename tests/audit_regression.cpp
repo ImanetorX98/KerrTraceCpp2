@@ -81,9 +81,9 @@ void io_tests() {
     check(load_kgeo(path.c_str(),loaded,read,&got) && loaded.size()==4 && loaded[0].r==8,"KGEO valid round-trip");
     check(got.complete && got.find("metric.a") && *got.find("metric.a")=="0.5"
           && got.find("camera.fov_deg") && *got.find("solver.chart")=="\"bl\""
-          && got.find("kgeo_version") && *got.find("kgeo_version")=="5"
+          && got.find("kgeo_version") && *got.find("kgeo_version")=="6"
           && got.find("record_size") && *got.find("record_size")=="64",
-          "KGEO v5 keeps the provenance and declares format, record size and schema");
+          "KGEO v6 keeps the provenance and declares format, record size and schema");
     {
         // Version 4: same records, KGeoMeta right after the version, no provenance.
         std::ofstream f(path,std::ios::binary);const uint32_t v4=4;
@@ -100,21 +100,42 @@ void io_tests() {
         std::fstream f(path,std::ios::in|std::ios::out|std::ios::binary);
         f.seekp(std::streamoff(offset));f.write(reinterpret_cast<const char*>(&value),4);
     };
-    patched(8,0x04030201u);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v5 rejects the other byte order");
-    patched(16,60);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v5 rejects another record size");
-    patched(20,80);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v5 rejects another KGeoMeta size");
-    patched(12,200);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v5 rejects an inconsistent header length");
-    patched(4,6);check(!load_kgeo(path.c_str(),loaded,read),"KGEO rejects unknown versions");
+    patched(8,0x04030201u);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v6 rejects the other byte order");
+    patched(16,60);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v6 rejects another record size");
+    patched(20,80);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v6 rejects another KGeoMeta size");
+    patched(12,200);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v6 rejects an inconsistent header length");
+    patched(4,7);check(!load_kgeo(path.c_str(),loaded,read),"KGEO rejects unknown versions");
+    {
+        // Version 5: same layout, the ring_order byte was the third padding byte.
+        pixels[0].ring_order=0;
+        save_kgeo(path.c_str(),pixels,meta,made);
+        std::string all;{std::ifstream f(path,std::ios::binary);all.assign(std::istreambuf_iterator<char>(f),{});}
+        const std::string v6="_pad:u1:1:2,ring_order:u1:3:1", v5="_pad:u1:1:3";
+        const size_t at=all.find(v6);
+        check(at!=std::string::npos,"KGEO v6 schema names ring_order");
+        all.replace(at,v6.size(),v5);
+        const auto put=[&](size_t off,uint32_t v){std::memcpy(&all[off],&v,4);};
+        uint32_t hdr=0,json_len=0;std::memcpy(&hdr,&all[12],4);std::memcpy(&json_len,&all[112],4);
+        const uint32_t shrink=uint32_t(v6.size()-v5.size());
+        put(4,5);put(12,hdr-shrink);put(112,json_len-shrink);
+        const auto ver_at=all.find("\"kgeo_version\": 6");
+        if(ver_at!=std::string::npos) all[ver_at+16]='5';
+        {std::ofstream f(path,std::ios::binary);f.write(all.data(),std::streamsize(all.size()));}
+        KGeoProvenance p5;
+        check(load_kgeo(path.c_str(),loaded,read,&p5) && loaded.size()==4 && loaded[0].r==8
+              && p5.find("ring_order_recorded") && *p5.find("ring_order_recorded")=="false",
+              "KGEO v5 still loads, with ring order marked as not recorded");
+    }
     {
         // Same size, different meaning: swap two field names in the schema.
         save_kgeo(path.c_str(),pixels,meta,made);
         std::fstream f(path,std::ios::in|std::ios::out|std::ios::binary);
         std::string all((std::istreambuf_iterator<char>(f)),std::istreambuf_iterator<char>());
         const size_t at=all.find("theta_esc:f4");
-        check(at!=std::string::npos,"KGEO v5 schema lists the GeoPixel fields");
+        check(at!=std::string::npos,"KGEO v6 schema lists the GeoPixel fields");
         f.seekp(std::streamoff(at));f.write("theta_ESC",9);
     }
-    check(!load_kgeo(path.c_str(),loaded,read),"KGEO v5 rejects a schema that differs from GeoPixel");
+    check(!load_kgeo(path.c_str(),loaded,read),"KGEO v6 rejects a schema that differs from GeoPixel");
     auto raw_header=[&](uint32_t w,uint32_t h) {
         meta.W=w;meta.H=h;const uint32_t v4=4;
         std::ofstream f(path,std::ios::binary);f.write(KGEO_MAGIC,4);

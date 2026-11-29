@@ -50,6 +50,9 @@ struct ColorParams {
     // Interstellar/NASA texture noise: false = integer lattice hash (same bits on
     // CPU and Metal), true = the pre-v0.3 sin hash, CPU only, for older frames.
     bool   legacy_noise_hash = false;
+    // Diagnostic view: colour each disk pixel by its ring order (0 direct image,
+    // 1 first photon ring, 2, 3+) instead of shading it. Needs CPU geometry.
+    bool   ring_order_view = false;
     DiskPalette palette    = DiskPalette::BLACKBODY;
     int    disk_rings      = 7;    // number of radial rings in stratified mode
     int    disk_sectors    = 14;   // number of azimuthal sectors in stratified mode

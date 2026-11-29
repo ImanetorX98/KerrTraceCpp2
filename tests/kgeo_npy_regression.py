@@ -44,13 +44,13 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-npy-') as d:
     itemsize = sum(sizes[f[1]] * (f[2][0] if len(f) > 2 else 1) for f in header['descr'])
     names = [f[0] for f in header['descr']]
     check(itemsize == 64, f'record is 64 bytes like GeoPixel (got {itemsize})')
-    check(names[:3] == ['outcome', '_pad', 'r'] and 'sky_dph_b' in names and len(names) == 17,
-          'all 17 GeoPixel fields named in declaration order')
+    check(names[:4] == ['outcome', '_pad', 'ring_order', 'r'] and 'sky_dph_b' in names and len(names) == 18,
+          'all 18 GeoPixel fields named in declaration order')
 
-    # v5 header: magic, version, byte-order tag, header bytes, record size,
+    # v6 header (same layout as v5): magic, version, byte-order tag, header bytes, record size,
     # meta size, KGeoMeta (W, H first), provenance length + JSON, records.
     version, tag, header_bytes, record_size = struct.unpack('<IIII', raw[4:20])
-    check(version == 5 and tag == 0x01020304 and record_size == 64, 'v5 header, little-endian, 64-byte records')
+    check(version == 6 and tag == 0x01020304 and record_size == 64, 'v6 header, little-endian, 64-byte records')
     pixels_kgeo = raw[header_bytes:]
     check(npy[10 + hlen:] == pixels_kgeo, 'records byte-identical to the .kgeo pixels')
     W, H = struct.unpack('<II', raw[24:32])
@@ -61,6 +61,6 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-npy-') as d:
           and prov['metric.a'] == 0.9 and prov['solver.bundles'] is True
           and prov['solver.chart'] == 'bl' and prov['camera.width'] == 48,
           'provenance names the metric, camera and solver it was traced with')
-    check(prov['fields'].startswith('outcome:u1:0:1,_pad:u1:1:3,r:f4:4:4'), 'record schema in the provenance')
+    check(prov['fields'].startswith('outcome:u1:0:1,_pad:u1:1:2,ring_order:u1:3:1,r:f4:4:4'), 'record schema in the provenance')
 
 sys.exit(1 if failures else 0)
