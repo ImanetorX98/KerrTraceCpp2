@@ -36,11 +36,13 @@ struct KndsFrameSetup {
     bool debug_elliptic;
 };
 
-// The last two bytes of padding are bookkeeping, never geometry: _pad[0] keeps
-// the elliptic debug tag only when it was asked for, _pad[2] is unused.
+// _pad[0] keeps the elliptic debug tag only when it was asked for.
 static inline void finish_knds_pixel(GeoPixel& pix, bool debug_elliptic) {
     if (!debug_elliptic) pix._pad[0] = 0;
-    pix._pad[2] = 0;
+}
+
+static inline uint8_t ring_order_byte(int n) {
+    return uint8_t(n < 0 ? 0 : n > 255 ? 255 : n);
 }
 
 static inline void store_single_ray(const TraceResult& res, GeoPixel& pix) {
@@ -56,6 +58,7 @@ static inline void store_single_ray(const TraceResult& res, GeoPixel& pix) {
     pix.coverage = 1.0f;
     pix.theta_esc = (float)res.theta_esc;
     pix.phi_esc   = (float)res.phi_esc;
+    pix.ring_order = (res.out == Outcome::DISK_HIT) ? ring_order_byte(res.ring_order) : 0;
     if (res.out == Outcome::DISK_HIT) {
         pix._pad[1] = (res.behind_out == Outcome::ESCAPED_B) ? 3
                     : (res.behind_out == Outcome::HORIZON)   ? 2 : 0;
@@ -92,6 +95,7 @@ struct BundlePixelTracer {
         // The uncovered fraction of a rim pixel sees the background, so
         // it must be told to sample it rather than composite on black.
         pix._pad[1] = res.disk_hit ? (res.behind_escaped ? 0 : 2) : 0;
+        pix.ring_order = res.disk_hit ? ring_order_byte(res.ring_order) : 0;
         if (res.disk_hit && res.behind_escaped) {
             pix.theta_esc = (float)res.behind_theta;
             pix.phi_esc   = (float)res.behind_phi;
@@ -215,7 +219,7 @@ struct WormholePixelTracer {
         pix.phi_disk  = 0.0f;
         pix.theta_esc = (float)res.theta_esc;
         pix.phi_esc   = (float)res.phi_esc;
-        pix._pad[0]   = pix._pad[1] = pix._pad[2] = 0;
+        pix._pad[0]   = pix._pad[1] = pix.ring_order = 0;
     }
 };
 

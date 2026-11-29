@@ -449,7 +449,6 @@ static RGB disk_colour_interstellar(double r, double phi,
                                     double flux_ref) {
     (void)M;
 
-    const double x = clamp((r - r_in) / std::max(r_out - r_in, 1e-12), 0.0, 1.0);
     const double t = cp.interstellar_time;
 
     const double omega0 = cp.interstellar_omega0;

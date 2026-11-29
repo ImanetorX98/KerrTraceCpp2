@@ -79,6 +79,17 @@ Hamiltoniana in `wormhole_metric.hpp`. Nessun disco; solo CPU.
   con integrali di Carlson e funzioni di Jacobi; ricade sul numerico per raggio.
 Dettagli e difetti corretti in `ROADMAP.md` e nei commit di A1 e B2.
 
+### Ring order (photon rings)
+Every CPU tracer counts the crossings of the equatorial plane before a disk hit
+(`EquatorCrossings`, `geodesic.hpp`): the n-th image comes from the (n+1)-th
+crossing (Gralla, Lupsasca & Marrone 2020). n = 0 is the direct image; the
+lower arc below the shadow at high inclination is n = 1, because those rays go
+through the hole (r < r_in) before hitting the far disk from below. A crossing
+counts once, also when a step ends exactly on the plane. Stored in
+`GeoPixel::ring_order`; `--ring-order-view` colours the disk by order (CPU only).
+Checked against an independent Schwarzschild prediction from the Binet
+equation (`kerrtrace.ring_order`).
+
 ## Convenzioni del codice
 - C++17, geometric units `G=c=1`.
 - All angles in radians internally.

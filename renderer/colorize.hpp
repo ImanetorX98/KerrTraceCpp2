@@ -67,6 +67,27 @@ static std::vector<RGB> colorize_buffer(
         return image;
     }
 
+    if (cp.ring_order_view) {
+        // Disk pixels by ring order: 0 direct image = orange, 1 = cyan,
+        // 2 = magenta, 3+ = white. Sky dark grey, horizon black.
+        static const RGB order_colors[] = {
+            {235, 140,  40}, { 40, 200, 235}, {230,  60, 200}, {255, 255, 255}};
+        long counts[4] = {0, 0, 0, 0};
+        for (int i = 0; i < W*H; ++i) {
+            const GeoPixel& p = geo[i];
+            if (p.outcome == 1) {
+                const int n = std::min<int>(p.ring_order, 3);
+                image[i] = order_colors[n];
+                ++counts[n];
+            } else {
+                image[i] = (p.outcome == 2) ? RGB{0, 0, 0} : RGB{28, 28, 34};
+            }
+        }
+        std::cerr << "Ring orders (disk pixels): n=0 " << counts[0] << ", n=1 " << counts[1]
+                  << ", n=2 " << counts[2] << ", n>=3 " << counts[3] << "\n";
+        return image;
+    }
+
     // For an escaping ray the footprint fields hold (dtheta, dphi) on the
     // celestial sphere, so the background can be averaged over the area the
     // pixel really sees instead of point-sampled at its centre.

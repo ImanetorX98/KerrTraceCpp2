@@ -329,6 +329,12 @@ if(BUILD_TESTING)
     add_test(NAME kerrtrace.golden COMMAND kerrtrace_golden_regression
         ${CMAKE_SOURCE_DIR}/tests/golden/phase1_rays.txt)
     set_tests_properties(kerrtrace.golden PROPERTIES TIMEOUT 300)
+    add_executable(kerrtrace_ring_order_regression tests/ring_order_regression.cpp)
+    target_include_directories(kerrtrace_ring_order_regression PRIVATE ${CMAKE_SOURCE_DIR})
+    target_compile_options(kerrtrace_ring_order_regression PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
+    add_test(NAME kerrtrace.ring_order COMMAND kerrtrace_ring_order_regression)
+    set_tests_properties(kerrtrace.ring_order PROPERTIES TIMEOUT 600)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME kerrtrace.cli COMMAND ${Python3_EXECUTABLE}

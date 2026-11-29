@@ -191,7 +191,7 @@ static std::vector<GeoPixel> trace_geodesics(
             const int px_ = int(flat % uint32_t(W));
             GeoPixel out = geo[flat];
 
-            int hits = 0, escapes = 0;
+            int hits = 0, escapes = 0, min_order = 255;
             double acc_r = 0.0, acc_red = 0.0, acc_cov = 0.0;
             double acc_phi_c = 0.0, acc_phi_s = 0.0;
             double acc_fp[4] = {0,0,0,0};
@@ -207,6 +207,7 @@ static std::vector<GeoPixel> trace_geodesics(
                                                   ox, oy, disk_transp);
                     if (sub.disk_hit) {
                         ++hits;
+                        min_order = std::min(min_order, sub.ring_order);
                         acc_r   += sub.r_hit;
                         acc_red += sub.redshift;
                         acc_cov += sub.coverage;
@@ -236,9 +237,13 @@ static std::vector<GeoPixel> trace_geodesics(
             if (hits == 0) {
                 out.outcome  = geo[flat].outcome == 2u ? 2u : 0u;
                 out.coverage = 0.0f;
+                out.ring_order = 0;
             } else {
                 const double inv = 1.0 / double(hits);
                 out.outcome   = 1u;
+                // The outermost image among the sub-beams: a rim pixel shading
+                // a mix of orders is dominated by the lowest one.
+                out.ring_order = uint8_t(std::max(0, std::min(min_order, 255)));
                 out.r         = float(acc_r * inv);
                 out.redshift  = float(acc_red * inv);
                 // Azimuths are averaged as unit vectors: a plain mean would be

@@ -1,5 +1,5 @@
 // Versioned golden values for phase 1: per pixel outcome, r, redshift,
-// magnification, phi on the disk, escape direction and coverage, for a set of
+// magnification, phi on the disk, escape direction, coverage and ring order, for a set of
 // frames covering every chart, solver and spacetime the CPU renderer has.
 //
 //   kerrtrace_golden_regression tests/golden/phase1_rays.txt            compare
@@ -59,11 +59,12 @@ std::vector<Case> cases() {
 }
 
 // One value per field, in file order.
-constexpr int NF = 8;
+constexpr int NF = 9;
 const char* const kFields[NF] = {"outcome", "r", "redshift", "magnif", "phi_disk",
-                                 "theta_esc", "phi_esc", "coverage"};
+                                 "theta_esc", "phi_esc", "coverage", "ring_order"};
 std::array<double, NF> fields(const GeoPixel& p) {
-    return {double(p.outcome), p.r, p.redshift, p.magnif, p.phi_disk, p.theta_esc, p.phi_esc, p.coverage};
+    return {double(p.outcome), p.r, p.redshift, p.magnif, p.phi_disk, p.theta_esc, p.phi_esc,
+            p.coverage, double(p.ring_order)};
 }
 
 std::vector<std::array<double, NF>> trace(const Case& c) {

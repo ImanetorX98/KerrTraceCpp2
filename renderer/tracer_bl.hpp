@@ -73,6 +73,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
     double rh=g.r_horizon(), dlam=std::max(ctl.step_init, 1e-10);
     const double rh_cut = rh * 1.03;
     Vec4d fsal=Vec4d::invalid();
+    EquatorCrossings crossings(s.theta - M_PI/2.0);
     const int max_steps = std::max(1, ctl.max_steps);
     for (int it=0; it<max_steps; ++it) {
         const GeodesicState s_prev = s;
@@ -156,6 +157,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
 
         if (best_event == StepEvent::DISK) {
             TraceResult out{Outcome::DISK_HIT, disk_r_hit, disk_redshift_hit, disk_phi_hit};
+            out.ring_order = crossings.count;
             const double alpha = clamp(best_alpha, 0.0, 1.0);
             const double opacity = cp_ptr ? clamp(cp_ptr->disk_opacity, 0.0, 1.0) : 1.0;
             if (opacity < (1.0 - 1e-9)) {
@@ -192,6 +194,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
             const double ph_esc = s_prev.phi   + best_alpha * (s.phi   - s_prev.phi);
             return {Outcome::ESCAPED, r_escape, 1.0, 0.0, th_esc, ph_esc};
         }
+        crossings.advance(s.theta - M_PI/2.0);
     }
     return {Outcome::ESCAPED, s.r, 1.0, 0.0, s.theta, s.phi};
 }

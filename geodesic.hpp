@@ -68,6 +68,25 @@ inline bool sign_change(double f0, double f1) {
     return ((f0 <= 0.0 && f1 >= 0.0) || (f0 >= 0.0 && f1 <= 0.0));
 }
 
+// Completed crossings of the equatorial plane along a ray, for the ring order of
+// a disk hit (the n-th image comes from the (n+1)-th crossing, Gralla, Lupsasca
+// & Marrone 2020). q is the signed distance from the plane (theta - pi/2, or Z
+// in Kerr-Schild). A crossing counts once, when the side changes: a step that
+// ends exactly on the plane and the one leaving it are one crossing, and a ray
+// that starts on the plane takes the side it first moves to. A step that
+// touches the plane and comes back to the same side is not a crossing.
+struct EquatorCrossings {
+    int count = 0;
+    int side = 0;   // +1 / -1: side last seen off the plane; 0 until then
+    explicit EquatorCrossings(double q0) { advance(q0); }
+    void advance(double q) {
+        const int s = (q > 0.0) - (q < 0.0);
+        if (s == 0) return;
+        if (side != 0 && s != side) ++count;
+        side = s;
+    }
+};
+
 inline double refine_event_alpha_hermite(double y0, double y1,
                                          double dy0, double dy1,
                                          double h, double target,

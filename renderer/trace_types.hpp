@@ -25,6 +25,7 @@ struct TraceResult {
     double phi_disk=0.0;   // BL azimuthal angle at disk crossing (0 if not a disk hit)
     double theta_esc=0.0, phi_esc=0.0;
     Outcome behind_out=Outcome::HORIZON; // event reached after disk hit when disk_opacity < 1
+    int ring_order=0;      // equatorial crossings before the disk hit: 0 direct image, 1 first ring...
 };
 
 struct IntegratorControls {

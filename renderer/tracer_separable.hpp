@@ -191,6 +191,7 @@ static TraceResult trace_single_separable_kerr(GeodesicState s_bl, const KNdSMet
     double h = std::max(ctl.step_init, 1e-10) / sigma0;
     const double h_min = 1e-12 * h;
 
+    EquatorCrossings crossings(s.theta - M_PI/2.0);
     const int max_steps = std::max(1, ctl.max_steps);
     for (int it = 0; it < max_steps; ++it) {
         const SeparableState s_prev = s;
@@ -284,8 +285,11 @@ static TraceResult trace_single_separable_kerr(GeodesicState s_bl, const KNdSMet
             }
         }
 
-        if (best_event == StepEvent::DISK)
-            return {Outcome::DISK_HIT, disk_r_hit, disk_red_hit, disk_phi_hit};
+        if (best_event == StepEvent::DISK) {
+            TraceResult out{Outcome::DISK_HIT, disk_r_hit, disk_red_hit, disk_phi_hit};
+            out.ring_order = crossings.count;
+            return out;
+        }
         if (best_event == StepEvent::HORIZON) {
             const double r_h = s_prev.r + best_alpha * (s.r - s_prev.r);
             return {Outcome::HORIZON, r_h, 0.0};
@@ -296,6 +300,7 @@ static TraceResult trace_single_separable_kerr(GeodesicState s_bl, const KNdSMet
                 [](const SeparableState& v) { return v.ur; });
             return {Outcome::ESCAPED, r_escape, 1.0, 0.0, x.theta, x.phi};
         }
+        crossings.advance(s.theta - M_PI/2.0);
     }
 
     // The step cap is not evidence of escape: let BL decide.

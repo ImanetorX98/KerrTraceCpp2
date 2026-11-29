@@ -15,7 +15,10 @@
 // ── Per-pixel geodesic result (Phase 1 output) ───────────────
 struct GeoPixel {
     uint8_t outcome;    // 0 = escaped, 1 = disk_hit, 2 = horizon
-    uint8_t _pad[3];    // _pad[0]: debug solver tag (EllipticFallbackReason) when --debug-elliptic
+    uint8_t _pad[2];    // _pad[0]: debug solver tag (EllipticFallbackReason) when --debug-elliptic;
+                        // _pad[1]: what lies behind a disk hit (0 sky A, 2 horizon, 3 sky B)
+    uint8_t ring_order; // equatorial crossings before the disk hit: 0 = direct image,
+                        // 1 = first photon ring...; saturates at 255; 0 if not a disk hit
     float   r;          // BL radius at disk crossing (or final r)
     float   redshift;   // g = ν_obs/ν_em
     float   magnif;     // flux magnification (bundle mode; 1 in single-ray)
@@ -54,6 +57,8 @@ static_assert(sizeof(GeoPixel) == 64, "GeoPixel size mismatch");
 // meaning changes, even if the size does not.
 static const char   KGEO_MAGIC[4]  = {'K','G','E','O'};
 static const uint32_t KGEO_BYTE_ORDER_TAG = 0x01020304u;
+// 6: ring_order takes the last padding byte (always 0 in version 5 files,
+//    which still load, with provenance ring_order_recorded = false).
 // 5: self-describing header (byte order, record and meta sizes, schema) and the
 //    provenance block. Version 4 files still load, with provenance incomplete.
 // 4: split the sky footprint out of the disk footprint, so a partly covered rim
@@ -63,7 +68,7 @@ static const uint32_t KGEO_BYTE_ORDER_TAG = 0x01020304u;
 // per record against 44 and cannot be read; the layout is not self-describing, so
 // the version is the only guard. It was left at 1 through the v0.2.3 layout change,
 // which is what made that drift silent.
-static const uint32_t KGEO_VERSION = 5;
+static const uint32_t KGEO_VERSION = 6;
 
 struct KGeoMeta {
     uint32_t W, H;
@@ -79,7 +84,8 @@ inline std::string kgeo_geopixel_schema() {
     struct F { const char* name; const char* type; size_t offset, bytes; };
 #define KGEO_F(field, type) F{#field, type, offsetof(GeoPixel, field), sizeof(GeoPixel::field)}
     const F fields[] = {
-        KGEO_F(outcome, "u1"), KGEO_F(_pad, "u1"), KGEO_F(r, "f4"), KGEO_F(redshift, "f4"),
+        KGEO_F(outcome, "u1"), KGEO_F(_pad, "u1"), KGEO_F(ring_order, "u1"),
+        KGEO_F(r, "f4"), KGEO_F(redshift, "f4"),
         KGEO_F(magnif, "f4"), KGEO_F(phi_disk, "f4"), KGEO_F(theta_esc, "f4"), KGEO_F(phi_esc, "f4"),
         KGEO_F(fp_dr_a, "f4"), KGEO_F(fp_dphi_a, "f4"), KGEO_F(fp_dr_b, "f4"), KGEO_F(fp_dphi_b, "f4"),
         KGEO_F(coverage, "f4"), KGEO_F(sky_dth_a, "f4"), KGEO_F(sky_dph_a, "f4"),
@@ -220,7 +226,7 @@ inline bool load_kgeo(const char* path, std::vector<GeoPixel>& geo, KGeoMeta& me
         if (!f.read(reinterpret_cast<char*>(&candidate), sizeof(candidate))) return false;
         prov.set("kgeo_version", 4);
         prov.set("provenance_complete", false);
-    } else if (version == 5) {
+    } else if (version == 5 || version == 6) {
         uint32_t tag = 0, hdr = 0, record_size = 0, meta_size = 0, json_len = 0;
         for (uint32_t* v : {&tag, &hdr, &record_size, &meta_size})
             f.read(reinterpret_cast<char*>(v), sizeof(*v));
@@ -234,8 +240,18 @@ inline bool load_kgeo(const char* path, std::vector<GeoPixel>& geo, KGeoMeta& me
         std::string json(json_len, '\0');
         if (!f.read(json.data(), json_len)) return false;
         prov = KGeoProvenance::from_json(json);
+        // Version 5 had three padding bytes where version 6 has _pad[2] and
+        // ring_order; the last one was always written as 0.
+        std::string expected = kgeo_geopixel_schema();
+        if (version == 5) {
+            const std::string v6 = "_pad:u1:1:2,ring_order:u1:3:1", v5 = "_pad:u1:1:3";
+            const size_t at = expected.find(v6);
+            if (at == std::string::npos) return false;
+            expected.replace(at, v6.size(), v5);
+            prov.set("ring_order_recorded", false);
+        }
         const std::string* fields = prov.find("fields");
-        if (!fields || *fields != "\"" + kgeo_geopixel_schema() + "\"") return false;
+        if (!fields || *fields != "\"" + expected + "\"") return false;
     } else {
         return false;
     }
