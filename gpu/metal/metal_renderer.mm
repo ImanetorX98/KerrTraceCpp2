@@ -27,6 +27,7 @@ struct MetalCache {
     id<MTLComputePipelineState> pso_single  = nil; // trace_pixel_single
     id<MTLComputePipelineState> pso_bundle  = nil; // trace_pixel_bundle
     id<MTLComputePipelineState> pso_unified = nil; // trace_pixel (legacy)
+    id<MTLComputePipelineState> pso_list    = nil; // trace_pixel_list (ring refinement)
     id<MTLCommandQueue>        queue   = nil;
     bool                       precise = false;
 };
@@ -87,6 +88,7 @@ static void ensure_metal_cache(bool precise_math)
     id<MTLComputePipelineState> pso_single  = make_pso(@"trace_pixel_single");
     id<MTLComputePipelineState> pso_bundle  = make_pso(@"trace_pixel_bundle");
     id<MTLComputePipelineState> pso_unified = make_pso(@"trace_pixel");
+    id<MTLComputePipelineState> pso_list    = make_pso(@"trace_pixel_list");
 
     if (!pso_single && !pso_unified)
         throw std::runtime_error("PSO creation failed: no usable kernel found in tracer.metal");
@@ -100,12 +102,128 @@ static void ensure_metal_cache(bool precise_math)
     g_cache.pso_single  = pso_single;
     g_cache.pso_bundle  = pso_bundle;
     g_cache.pso_unified = pso_unified;
+    g_cache.pso_list    = pso_list;
     g_cache.queue       = queue;
     g_cache.precise     = precise_math;
     g_cache_valid       = true;
 }
 
+
+// The equirectangular background as an RGBA8 texture plus its sampler.
+static void make_background(id<MTLDevice> device, const uint8_t* bg_rgb, int bg_w, int bg_h,
+                            id<MTLTexture> __strong& bgTex, id<MTLSamplerState> __strong& bgSamp)
+{
+    // ── Background texture (RGB8 -> RGBA8, sampled in shader) ─
+    const bool has_bg = (bg_rgb != nullptr && bg_w > 0 && bg_h > 0);
+    const int tex_w = has_bg ? bg_w : 1;
+    const int tex_h = has_bg ? bg_h : 1;
+    std::vector<uint8_t> rgba((size_t)tex_w * (size_t)tex_h * 4u, 0u);
+    if (has_bg) {
+        for (size_t i = 0, n = (size_t)bg_w * (size_t)bg_h; i < n; ++i) {
+            rgba[4*i + 0] = bg_rgb[3*i + 0];
+            rgba[4*i + 1] = bg_rgb[3*i + 1];
+            rgba[4*i + 2] = bg_rgb[3*i + 2];
+            rgba[4*i + 3] = 255u;
+        }
+    } else {
+        rgba[3] = 255u;
+    }
+
+    MTLTextureDescriptor* td =
+        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                           width:(NSUInteger)tex_w
+                                                          height:(NSUInteger)tex_h
+                                                       mipmapped:NO];
+    td.usage = MTLTextureUsageShaderRead;
+    td.storageMode = MTLStorageModeShared;
+    bgTex = [device newTextureWithDescriptor:td];
+    if (!bgTex)
+        throw std::runtime_error("Failed to create Metal background texture");
+
+    MTLRegion region = MTLRegionMake2D(0, 0, tex_w, tex_h);
+    [bgTex replaceRegion:region
+             mipmapLevel:0
+               withBytes:rgba.data()
+             bytesPerRow:(NSUInteger)(tex_w * 4)];
+
+    MTLSamplerDescriptor* sd = [[MTLSamplerDescriptor alloc] init];
+    sd.minFilter = MTLSamplerMinMagFilterLinear;
+    sd.magFilter = MTLSamplerMinMagFilterLinear;
+    sd.sAddressMode = MTLSamplerAddressModeRepeat;
+    sd.tAddressMode = MTLSamplerAddressModeClampToEdge;
+    bgSamp = [device newSamplerStateWithDescriptor:sd];
+    if (!bgSamp)
+        throw std::runtime_error("Failed to create Metal sampler state");
+
+}
+
 } // namespace
+
+std::vector<uint32_t> metal_render_pixels(
+    const KNdSParams_C&  kp,
+    const CameraParams_C& cp,
+    const std::vector<uint32_t>& pixels,
+    const uint8_t* bg_rgb,
+    int bg_w,
+    int bg_h)
+{
+    if (pixels.empty()) return {};
+    bool precise_math = true;
+    if (const char* env = std::getenv("KERR_METAL_PRECISE_MATH"))
+        precise_math = (std::atoi(env) != 0);
+    ensure_metal_cache(precise_math);
+    id<MTLDevice> device = g_cache.device;
+    id<MTLComputePipelineState> pso = g_cache.pso_list;
+    if (!pso) throw std::runtime_error("trace_pixel_list kernel missing from tracer.metal");
+
+    const NSUInteger npix = NSUInteger(cp.width) * NSUInteger(cp.height);
+    id<MTLBuffer> outBuf = [device newBufferWithLength:npix * sizeof(uint32_t)
+                                               options:MTLResourceStorageModeShared];
+    id<MTLBuffer> kpBuf = [device newBufferWithBytes:&kp length:sizeof(kp)
+                                             options:MTLResourceStorageModeShared];
+    id<MTLBuffer> cpBuf = [device newBufferWithBytes:&cp length:sizeof(cp)
+                                             options:MTLResourceStorageModeShared];
+    struct RenderParams_C { uint32_t width, height, x_offset, tile_w, y_offset, tile_h; };
+    const RenderParams_C rp{(uint32_t)cp.width, (uint32_t)cp.height, 0, 1, 0, 1};
+    id<MTLBuffer> rpBuf = [device newBufferWithBytes:&rp length:sizeof(rp)
+                                             options:MTLResourceStorageModeShared];
+    id<MTLBuffer> listBuf = [device newBufferWithBytes:pixels.data()
+                                                length:pixels.size() * sizeof(uint32_t)
+                                               options:MTLResourceStorageModeShared];
+    id<MTLTexture> bgTex = nil;
+    id<MTLSamplerState> bgSamp = nil;
+    make_background(device, bg_rgb, bg_w, bg_h, bgTex, bgSamp);
+
+    // Chunks keep each command buffer well inside the GPU watchdog: boundary
+    // pixels are the expensive ones (they sit next to the shadow).
+    constexpr uint32_t CHUNK = 16384;
+    for (uint32_t first = 0; first < (uint32_t)pixels.size(); first += CHUNK) {
+        const uint32_t n = std::min<uint32_t>(CHUNK, (uint32_t)pixels.size() - first);
+        id<MTLCommandBuffer> cmd = [g_cache.queue commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
+        [enc setComputePipelineState:pso];
+        [enc setBuffer:outBuf  offset:0 atIndex:0];
+        [enc setBuffer:kpBuf   offset:0 atIndex:1];
+        [enc setBuffer:cpBuf   offset:0 atIndex:2];
+        [enc setBuffer:rpBuf   offset:0 atIndex:3];
+        [enc setBuffer:listBuf offset:first * sizeof(uint32_t) atIndex:4];
+        [enc setBytes:&n length:sizeof(n) atIndex:5];
+        [enc setTexture:bgTex atIndex:0];
+        [enc setSamplerState:bgSamp atIndex:0];
+        [enc dispatchThreads:MTLSizeMake(n, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
+        [enc endEncoding];
+        [cmd commit];
+        [cmd waitUntilCompleted];
+        if (cmd.status != MTLCommandBufferStatusCompleted) {
+            NSString* why = cmd.error ? cmd.error.localizedDescription : @"unknown Metal failure";
+            throw std::runtime_error(std::string("Metal pixel-list command failed: ") + [why UTF8String]);
+        }
+    }
+    const uint32_t* all = static_cast<const uint32_t*>([outBuf contents]);
+    std::vector<uint32_t> out(pixels.size());
+    for (size_t i = 0; i < pixels.size(); ++i) out[i] = all[pixels[i]];
+    return out;
+}
 
 std::vector<uint32_t> metal_render(
     const KNdSParams_C&  kp,
@@ -170,47 +288,9 @@ std::vector<uint32_t> metal_render(
         uint32_t tile_h;
     };
 
-    // ── Background texture (RGB8 -> RGBA8, sampled in shader) ─
-    const bool has_bg = (bg_rgb != nullptr && bg_w > 0 && bg_h > 0);
-    const int tex_w = has_bg ? bg_w : 1;
-    const int tex_h = has_bg ? bg_h : 1;
-    std::vector<uint8_t> rgba((size_t)tex_w * (size_t)tex_h * 4u, 0u);
-    if (has_bg) {
-        for (size_t i = 0, n = (size_t)bg_w * (size_t)bg_h; i < n; ++i) {
-            rgba[4*i + 0] = bg_rgb[3*i + 0];
-            rgba[4*i + 1] = bg_rgb[3*i + 1];
-            rgba[4*i + 2] = bg_rgb[3*i + 2];
-            rgba[4*i + 3] = 255u;
-        }
-    } else {
-        rgba[3] = 255u;
-    }
-
-    MTLTextureDescriptor* td =
-        [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                                           width:(NSUInteger)tex_w
-                                                          height:(NSUInteger)tex_h
-                                                       mipmapped:NO];
-    td.usage = MTLTextureUsageShaderRead;
-    td.storageMode = MTLStorageModeShared;
-    id<MTLTexture> bgTex = [device newTextureWithDescriptor:td];
-    if (!bgTex)
-        throw std::runtime_error("Failed to create Metal background texture");
-
-    MTLRegion region = MTLRegionMake2D(0, 0, tex_w, tex_h);
-    [bgTex replaceRegion:region
-             mipmapLevel:0
-               withBytes:rgba.data()
-             bytesPerRow:(NSUInteger)(tex_w * 4)];
-
-    MTLSamplerDescriptor* sd = [[MTLSamplerDescriptor alloc] init];
-    sd.minFilter = MTLSamplerMinMagFilterLinear;
-    sd.magFilter = MTLSamplerMinMagFilterLinear;
-    sd.sAddressMode = MTLSamplerAddressModeRepeat;
-    sd.tAddressMode = MTLSamplerAddressModeClampToEdge;
-    id<MTLSamplerState> bgSamp = [device newSamplerStateWithDescriptor:sd];
-    if (!bgSamp)
-        throw std::runtime_error("Failed to create Metal sampler state");
+    id<MTLTexture> bgTex = nil;
+    id<MTLSamplerState> bgSamp = nil;
+    make_background(device, bg_rgb, bg_w, bg_h, bgTex, bgSamp);
 
     // ── Dispatch ──────────────────────────────────────────────
     // (queue is the cached g_cache.queue)

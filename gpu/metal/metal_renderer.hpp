@@ -83,6 +83,17 @@ struct CameraParams_C {
 /// Renders the image on the default Metal GPU device.
 /// Returns the RGBA pixel buffer (width × height × 4 bytes, ABGR order).
 /// Throws std::runtime_error if Metal is unavailable.
+/// Renders only the listed pixels (flat indices into the width x height frame),
+/// with the single-ray kernel; returns their colours in list order (ABGR).
+/// Used by ring refinement, once per sub-pixel offset in cp.pixel_offset_*.
+std::vector<uint32_t> metal_render_pixels(
+    const KNdSParams_C&  kp,
+    const CameraParams_C& cp,
+    const std::vector<uint32_t>& pixels,
+    const uint8_t* bg_rgb = nullptr,
+    int bg_w = 0,
+    int bg_h = 0);
+
 std::vector<uint32_t> metal_render(
     const KNdSParams_C&  kp,
     const CameraParams_C& cp,

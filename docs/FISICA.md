@@ -92,7 +92,9 @@ Metal; on Metal every path counts: BL, KS, semi-analytic, elliptic).
 Each order is ~e^pi narrower than the previous one (Schwarzschild), so from
 n = 2 on a ring is narrower than a pixel and one ray per pixel draws it dotted;
 `--ring-refine K` traces the pixels on a ring-order boundary again with K x K
-rays and averages their colours in linear light.
+rays and averages their colours in linear light. On Metal the order map comes
+from one extra ring-order-view frame, and the boundary pixels are traced again
+by the `trace_pixel_list` kernel.
 Checked against an independent Schwarzschild prediction from the Binet
 equation (`kerrtrace.ring_order`).
 

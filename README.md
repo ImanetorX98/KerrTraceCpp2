@@ -176,10 +176,11 @@ Useful flags:
   0 direct image orange, 1 cyan, 2 magenta, 3+ white; prints the pixel counts)
 - `--ring-tint` (CPU and Metal, diagnostic: shade normally, then recolour the photon-ring
   images, n=1 icy blue and n>=2 violet, at the same luminance)
-- `--ring-refine K` (CPU: pixels on a boundary between ring orders, ~0.5% of a
-  720p frame, are traced again with KxK rays and their colours averaged; the
-  sub-pixel n>=2 rings come out continuous instead of dotted. 4 is a good
-  default, ~+25% render time; 1 = off)
+- `--ring-refine K` (CPU and Metal: pixels on a boundary between ring orders,
+  ~0.5% of a 720p frame, are traced again with KxK rays and their colours
+  averaged; the sub-pixel n>=2 rings come out continuous instead of dotted.
+  4 is a good default: ~+25% on the CPU, 0.3 s -> 1.1 s on Metal at 720p;
+  1 = off)
 - `--4k`, `--2k`, `--720p`, `--custom-res W H`
 
 Experimental note:
