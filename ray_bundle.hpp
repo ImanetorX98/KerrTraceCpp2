@@ -344,6 +344,10 @@ struct BundleResult {
     double coverage = 1.0;
     /// Equatorial crossings before the disk hit (ring order, see EquatorCrossings).
     int ring_order = 0;
+    /// The ray fell into the horizon. Without it a horizon ray looked like an
+    /// escape towards (theta, phi) = (0, 0), and the shadow was filled with the
+    /// sky at the north pole whenever a background was set.
+    bool horizon = false;
     bool   behind_escaped = false;   ///< the uncovered part sees the background
     double behind_theta = 0.0, behind_phi = 0.0;
 };
@@ -442,7 +446,11 @@ static BundleResult trace_bundle(int px, int py,
         while (true) {
             step_used = dlam;
             if (bundle_adaptive(g, bs, dlam, tol)) break;
-            if (!std::isfinite(dlam) || ++rejects > 64) return {};
+            if (!std::isfinite(dlam) || ++rejects > 64) {
+                // Stuck integrator: an escape where the ray is, as trace_single does.
+                BundleResult stuck{false, bs.geo.r, 1.0, 1.0, bs.geo.theta, bs.geo.phi};
+                return stuck;
+            }
         }
 
         const double r = bs.geo.r;
@@ -649,7 +657,9 @@ static BundleResult trace_bundle(int px, int py,
             return out;
         }
         if (best_event == StepEvent::HORIZON) {
-            return {};
+            BundleResult h{};
+            h.horizon = true;
+            return h;
         }
         if (best_event == StepEvent::ESCAPE) {
             const double th_esc = bs_prev.geo.theta + best_alpha * (bs.geo.theta - bs_prev.geo.theta);
@@ -667,5 +677,6 @@ static BundleResult trace_bundle(int px, int py,
         }
         crossings.advance(bs.geo.theta - M_PI/2.0);
     }
-    return {false, bs.geo.r, 1.0, 1.0};
+    // Step cap: an escape where the ray is, as trace_single does.
+    return {false, bs.geo.r, 1.0, 1.0, bs.geo.theta, bs.geo.phi};
 }

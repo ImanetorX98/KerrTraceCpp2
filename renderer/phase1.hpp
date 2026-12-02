@@ -196,7 +196,7 @@ static std::vector<GeoPixel> trace_geodesics(
             const int px_ = int(flat % uint32_t(W));
             GeoPixel out = geo[flat];
 
-            int hits = 0, escapes = 0, min_order = 255;
+            int hits = 0, escapes = 0, horizons = 0, min_order = 255;
             double acc_r = 0.0, acc_red = 0.0, acc_cov = 0.0;
             double acc_phi_c = 0.0, acc_phi_s = 0.0;
             double acc_fp[4] = {0,0,0,0};
@@ -228,6 +228,8 @@ static std::vector<GeoPixel> trace_geodesics(
                             acc_sky[0] += sub.sky_dth_a; acc_sky[1] += sub.sky_dph_a;
                             acc_sky[2] += sub.sky_dth_b; acc_sky[3] += sub.sky_dph_b;
                         }
+                    } else if (sub.horizon) {
+                        ++horizons;   // not sky: its (0, 0) direction must not be averaged in
                     } else {
                         ++escapes;
                         acc_th_e  += sub.theta_esc;

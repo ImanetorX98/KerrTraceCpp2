@@ -193,6 +193,20 @@ void ring_tint_tests() {
     c=ColorParams{};c.ring_refine=4;
     check(metal_cpu_reason(c,false,false)==nullptr,"Metal runs ring refinement itself");
 }
+// A bundle ray into the horizon is a horizon pixel, not an escape towards the
+// north pole: that filled the shadow with the sky's top row when a background
+// was set (found 2026-12-02 while auditing sky lookups, D8).
+void bundle_horizon_tests() {
+    KNdSMetric g(1,.9,0,0);
+    Camera cam(60,82,0,30,64,36);
+    const BundleResult b=trace_bundle(32,18,cam,g,g.r_isco(),12,63);
+    check(b.horizon && !b.disk_hit,"a bundle ray into the shadow reports the horizon");
+    const IntegratorControls ctl;
+    const KndsFrameSetup setup{cam,g,g.r_isco(),12,63,ctl,0,0,nullptr,false};
+    GeoPixel pix{};
+    BundlePixelTracer{setup,DiskTransparency{}}(32,18,pix);
+    check(pix.outcome==2,"a bundle pixel in the shadow is stored as horizon, not sky");
+}
 void backend_tests() {
     ColorParams c;
     check(!metal_cpu_reason(c,false,false),"Metal accepts supported blackbody shading");
@@ -241,6 +255,6 @@ void cuda_trace_tests() {
 }
 }
 int main() {
-    physics_tests();colour_law_tests();ring_tint_tests();io_tests();backend_tests();cuda_trace_tests();
+    physics_tests();colour_law_tests();ring_tint_tests();bundle_horizon_tests();io_tests();backend_tests();cuda_trace_tests();
     return failures?1:0;
 }
