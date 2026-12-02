@@ -179,7 +179,7 @@
             <button *ngFor="let b of (info?.backends ?? ['cpu'])"
                     class="backend-btn"
                     [class.active]="params.backend === b"
-                    (click)="params.backend = b">
+                    (click)="setBackend(b)">
               <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px"
                         [fontIcon]="b === 'metal' ? 'memory' : b === 'cuda' ? 'developer_board' : 'computer'">
               </mat-icon>
@@ -373,6 +373,24 @@
             <span [innerHTML]="bg === 'black.png' ? 'Black' : bg"></span>
           </mat-option>
         </mat-select>
+        <div class="switch-row" style="margin-top:8px"
+             matTooltip="Lo sfondo copre mezzo giro di cielo e nell'altra metà è ripetuto specchiato: i bordi combaciano sempre. Per le foto che non sono panorami 360° senza cucitura (tutte quelle in assets/backgrounds)."
+             tabindex="0" role="switch" [attr.aria-checked]="params.bg_mirror"
+             (click)="params.bg_mirror = !params.bg_mirror"
+             (keydown.enter)="params.bg_mirror = !params.bg_mirror"
+             (keydown.space)="$event.preventDefault(); params.bg_mirror = !params.bg_mirror">
+          <label>Sfondo specchiato (senza cucitura)</label>
+          <button class="switch" type="button" tabindex="-1" [class.on]="params.bg_mirror"></button>
+        </div>
+        <div class="switch-row"
+             [matTooltip]="params.backend === 'cpu' ? 'Salva la geometria (.kgeo) per ricolorare senza ritracciare.' : 'Salvare la geometria richiede la CPU: con questa opzione il frame non gira sulla GPU.'"
+             tabindex="0" role="switch" [attr.aria-checked]="params.save_geo"
+             (click)="params.save_geo = !params.save_geo"
+             (keydown.enter)="params.save_geo = !params.save_geo"
+             (keydown.space)="$event.preventDefault(); params.save_geo = !params.save_geo">
+          <label>Salva geometria (.kgeo){{ params.backend !== 'cpu' ? ' — usa la CPU' : '' }}</label>
+          <button class="switch" type="button" tabindex="-1" [class.on]="params.save_geo"></button>
+        </div>
 
         <ng-container *ngIf="params.scene_mode === 'black_hole'">
           <hr class="divider">
@@ -401,6 +419,41 @@
             <button class="backend-btn"
                     [class.active]="params.disk_palette === 'interstellar'"
                     (click)="params.disk_palette = 'interstellar'">Interstellar</button>
+          </div>
+
+          <div *ngIf="params.disk_palette === 'blackbody'" class="param-row"
+               matTooltip="Temperatura di colore T ∝ (6M/r)^q. 0.75 è la legge del disco sottile; 0.5 riproduce le immagini precedenti.">
+            <label>Esponente temperatura q</label>
+            <num-input [(value)]="params.disk_temp_exponent"
+                       [min]="0.0" [max]="2.0" [step]="0.05" [decimals]="2">
+            </num-input>
+          </div>
+
+          <h2>Anelli di fotoni</h2>
+          <div class="switch-row"
+               matTooltip="Diagnostica: colora ogni pixel del disco per ordine dell'immagine (arancio diretta, azzurro n=1, magenta n=2, bianco n≥3)."
+               tabindex="0" role="switch" [attr.aria-checked]="params.ring_order_view"
+               (click)="params.ring_order_view = !params.ring_order_view"
+               (keydown.enter)="params.ring_order_view = !params.ring_order_view"
+               (keydown.space)="$event.preventDefault(); params.ring_order_view = !params.ring_order_view">
+            <label>Vista per ordine</label>
+            <button class="switch" type="button" tabindex="-1" [class.on]="params.ring_order_view"></button>
+          </div>
+          <div class="switch-row"
+               matTooltip="Diagnostica: colorazione normale, poi gli anelli n=1 in azzurro e n≥2 in viola alla stessa luminosità."
+               tabindex="0" role="switch" [attr.aria-checked]="params.ring_tint"
+               (click)="params.ring_tint = !params.ring_tint"
+               (keydown.enter)="params.ring_tint = !params.ring_tint"
+               (keydown.space)="$event.preventDefault(); params.ring_tint = !params.ring_tint">
+            <label>Tinta per ordine</label>
+            <button class="switch" type="button" tabindex="-1" [class.on]="params.ring_tint"></button>
+          </div>
+          <div class="param-row" style="margin-bottom:10px"
+               matTooltip="Ritraccia con K×K raggi i pixel dove cambia l'ordine dell'anello: gli anelli sottili diventano continui. 1 = spento, 4 consigliato.">
+            <label>Raffinamento anelli K</label>
+            <num-input [(value)]="params.ring_refine"
+                       [min]="1" [max]="16" [step]="1" [decimals]="0">
+            </num-input>
           </div>
 
           <h2>Luminosity profile</h2>
@@ -511,6 +564,13 @@
             </div>
           </div>
           <div *ngIf="params.disk_palette === 'interstellar'">
+            <div class="param-row"
+                 matTooltip="Posizione dei colori lungo il disco secondo una temperatura T ∝ r^-q: 0.75 tiene il bianco vicino al bordo interno; 0 è la rampa lineare precedente.">
+              <label>Esponente rampa colori</label>
+              <num-input [(value)]="params.interstellar_ramp_exponent"
+                         [min]="0.0" [max]="2.0" [step]="0.05" [decimals]="2">
+              </num-input>
+            </div>
             <div class="param-row">
               <label>Ω0</label>
               <num-input [(value)]="params.interstellar_omega0"

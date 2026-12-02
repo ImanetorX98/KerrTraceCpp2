@@ -288,7 +288,14 @@ NASA. La stratified ha un `cell_hash` proprio **non ancora piastrellato**.
 `server/index.js` traduce il JSON del frontend in flag CLI e lancia il binario.
 Non parsa i `.kgeo`. Quindi **una nuova opzione va aggiunta in tre punti**:
 `renderer/cli.hpp` (parsing), `server/index.js` (inoltro), `frontend/src/app/` (controllo
-e tipo in `render.service.ts`).
+e tipo in `render.service.ts`). Un preset salvato prima di un'opzione nuova la riceve
+dalla migrazione in `app.ts`: per le opzioni che cambiano il colore, con il valore
+che riproduce il vecchio aspetto.
+
+**Il `.kgeo` costa la GPU.** Scrivere la geometria richiede la CPU, e il pianificatore
+manda allora tutto il frame alla CPU. Fino a dicembre 2026 il server aggiungeva
+`--geo-file` a ogni render, quindi un render "Metal" dall'interfaccia girava sempre
+sulla CPU. Ora è la casella "Salva geometria", attiva di default solo con il backend CPU.
 
 ---
 
