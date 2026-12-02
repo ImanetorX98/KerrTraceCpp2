@@ -76,7 +76,7 @@ struct BundlePixelTracer {
         auto res = trace_bundle(px, py, f.cam, f.g, f.r_disk_in, f.r_disk_out, f.r_escape,
                                 f.ctl.max_steps, f.ctl.step_init, f.ctl.tol,
                                 f.pixel_offset_x, f.pixel_offset_y, disk_transp);
-        pix.outcome   = res.disk_hit ? 1 : 0;
+        pix.outcome   = res.disk_hit ? 1 : res.horizon ? 2 : 0;
         pix.r         = res.disk_hit ? (float)res.r_hit : 0.0f;
         pix.redshift  = (float)res.redshift;
         pix.magnif    = (float)res.magnif;
