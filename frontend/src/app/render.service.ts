@@ -29,6 +29,14 @@ export interface RenderParams {
   integrator_tol: number;
   camera_spp: number;
   background: string;
+  bg_mirror: boolean;          // --bg-mirror: background mirrored in longitude (no seam)
+  save_geo: boolean;           // --geo-file: keep the .kgeo for recolouring (forces the CPU)
+  // Photon rings (diagnostics and refinement)
+  ring_order_view: boolean;    // --ring-order-view
+  ring_tint: boolean;          // --ring-tint
+  ring_refine: number;         // --ring-refine K (1 = off)
+  disk_temp_exponent: number;  // --disk-temp-exponent (blackbody, 0.75 physical, 0.5 legacy)
+  interstellar_ramp_exponent: number; // --disk-interstellar-ramp-exponent (0 = linear legacy)
   // Disk palette
   disk_palette: 'blackbody' | 'stratified' | 'interstellar';
   disk_radial_profile: 'page_thorne' | 'physical_nt';

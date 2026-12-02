@@ -912,7 +912,10 @@ function buildNavArgs(msg) {
   const bg = typeof msg.background === 'string' ? msg.background.trim() : '';
   if (bg && bg !== 'none') {
     const bgPath = path.join(ASSETS_DIR, bg);
-    if (fs.existsSync(bgPath)) args.push('--bg', bgPath);
+    if (fs.existsSync(bgPath)) {
+      args.push('--bg', bgPath);
+      if (msg.bg_mirror === true) args.push('--bg-mirror');
+    }
   }
   return args;
 }
@@ -1277,9 +1280,18 @@ app.post('/api/render', (req, res) => {
     const bgPath = path.join(ASSETS_DIR, requestedBg);
     if (fs.existsSync(bgPath)) {
       args.push('--bg', bgPath);
+      if (p.bg_mirror === true) args.push('--bg-mirror');
     } else {
       console.warn(`[render] background not found: ${requestedBg}`);
     }
+  }
+
+  // Photon rings: diagnostic views and refinement of the ring boundaries.
+  if (p.ring_order_view === true) args.push('--ring-order-view');
+  if (p.ring_tint === true) args.push('--ring-tint');
+  if (p.ring_refine !== undefined) {
+    const v = Math.floor(Number(p.ring_refine));
+    if (Number.isFinite(v) && v > 1) args.push('--ring-refine', String(Math.min(16, v)));
   }
 
   if (p.disk_brightness !== undefined) {
@@ -1415,12 +1427,20 @@ app.post('/api/render', (req, res) => {
       const v = Number(p.interstellar_outer_b);
       if (Number.isFinite(v)) args.push('--disk-interstellar-outer-b', String(v));
     }
+    if (p.interstellar_ramp_exponent !== undefined) {
+      const v = Number(p.interstellar_ramp_exponent);
+      if (Number.isFinite(v)) args.push('--disk-interstellar-ramp-exponent', String(Math.max(0, v)));
+    }
     if (p.interstellar_time !== undefined) {
       const v = Number(p.interstellar_time);
       if (Number.isFinite(v)) args.push('--disk-interstellar-time', String(v));
     }
   } else {
     args.push('--disk-blackbody');
+    if (p.disk_temp_exponent !== undefined) {
+      const v = Number(p.disk_temp_exponent);
+      if (Number.isFinite(v)) args.push('--disk-temp-exponent', String(Math.max(0, v)));
+    }
   }
 
   // Wormhole (DNEG metric)
@@ -1439,8 +1459,12 @@ app.post('/api/render', (req, res) => {
     }
   }
 
-  // Always save geodesic cache alongside every render
-  if (!p.anim) {
+  // Geodesic cache for recolouring. Writing it needs the CPU geometry
+  // pipeline, so the planner sends the whole frame to the CPU: it used to be
+  // added to every render, and a "Metal" render from the UI never ran on the
+  // GPU. Now it is asked for (save_geo), by default only on the CPU backend.
+  const saveGeo = (typeof p.save_geo === 'boolean') ? p.save_geo : String(p.backend || 'cpu') === 'cpu';
+  if (!p.anim && saveGeo) {
     const ts = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 15);
     const geoPath = path.join(OUT_DIR, `geo_${ts}.kgeo`);
     args.push('--geo-file', geoPath);

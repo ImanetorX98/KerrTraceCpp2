@@ -89,6 +89,13 @@ export class App implements OnInit, OnDestroy {
     integrator_tol: 2e-5,
     camera_spp: 1,
     background: 'black.png',
+    bg_mirror: false,
+    save_geo: true,
+    ring_order_view: false,
+    ring_tint: false,
+    ring_refine: 1,
+    disk_temp_exponent: 0.75,
+    interstellar_ramp_exponent: 0.75,
     scene_mode: 'black_hole',
     disk_palette: 'blackbody',
     disk_radial_profile: 'page_thorne',
@@ -459,6 +466,13 @@ export class App implements OnInit, OnDestroy {
       this.params.anti_fireflies = false;
       this.params.bundle_magnification = false;
     }
+  }
+
+  // Saving the .kgeo needs the CPU geometry pipeline, so on a GPU backend it
+  // would silently send the whole frame to the CPU: off by default there.
+  setBackend(b: string) {
+    this.params.backend = b;
+    this.params.save_geo = b === 'cpu';
   }
 
   toggleAntiFireflies() {
@@ -899,6 +913,16 @@ export class App implements OnInit, OnDestroy {
     if (typeof (next as any).radial_term_relativistic !== 'boolean') next.radial_term_relativistic = true;
     if (typeof (next as any).radial_term_b_denom !== 'boolean') next.radial_term_b_denom = true;
     if (typeof (next as any).bundle_magnification !== 'boolean') next.bundle_magnification = false;
+    // Fields added after a preset was saved take their defaults. The two colour
+    // exponents default to the old look (0.5, linear ramp) so an old preset
+    // renders as it did when it was saved.
+    if (typeof (next as any).bg_mirror !== 'boolean') next.bg_mirror = false;
+    if (typeof (next as any).save_geo !== 'boolean') next.save_geo = next.backend === 'cpu';
+    if (typeof (next as any).ring_order_view !== 'boolean') next.ring_order_view = false;
+    if (typeof (next as any).ring_tint !== 'boolean') next.ring_tint = false;
+    if (typeof (next as any).ring_refine !== 'number') next.ring_refine = 1;
+    if (typeof (next as any).disk_temp_exponent !== 'number') next.disk_temp_exponent = 0.5;
+    if (typeof (next as any).interstellar_ramp_exponent !== 'number') next.interstellar_ramp_exponent = 0;
     this.params = next;
     this.enforceSolverConstraints();
     if (!this.params.bundles) this.params.anti_fireflies = false;
@@ -1042,6 +1066,7 @@ export class App implements OnInit, OnDestroy {
       radial_term_zero_torque: this.params.radial_term_zero_torque,
       interstellar_p: this.params.interstellar_p,
       background: this.navBackground ?? this.params.background,
+      bg_mirror: this.params.bg_mirror,
     };
     this.svc.startNavBake(body).subscribe(r => {
       if (r.bakeId) {
@@ -1099,6 +1124,7 @@ export class App implements OnInit, OnDestroy {
       radial_term_zero_torque: this.params.radial_term_zero_torque,
       interstellar_p:          this.params.interstellar_p,
       background:              this.navBackground ?? this.params.background,
+      bg_mirror:               this.params.bg_mirror,
     });
   }
 
