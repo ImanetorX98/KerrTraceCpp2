@@ -126,6 +126,7 @@ struct CameraParams {
     float interstellar_ramp_exponent; // colour ramp by T ~ r^-q; 0 = linear
     int   ring_order_view;            // 1 = flat colour per photon-ring order
     int   ring_tint;                  // 1 = recolour n >= 1 images at the same luminance
+    int   bg_mirror;                  // 1 = background mirrored in longitude (--bg-mirror)
 };
 
 struct RenderParams {
@@ -1881,14 +1882,26 @@ static float4 blackbody_rgb(float T) {
     return float4(clamp(R,0.0f,1.0f), clamp(G,0.0f,1.0f), clamp(B,0.0f,1.0f), 1.0f);
 }
 
+// Mirrors BackgroundImage::sample (renderer/background.hpp): a direction past a
+// pole is brought back onto the sphere (theta reflected, phi + pi), and with
+// mirror the image covers half the sky and is repeated mirrored, its turning
+// points clamped to the edge texel instead of blending with the other edge.
 static float4 sample_background(texture2d<float, access::sample> bg_tex,
                                 sampler bg_samp,
-                                float theta, float phi) {
+                                float theta, float phi, int mirror) {
     constexpr float PI_F     = 3.14159265358979323846f;
     constexpr float TWO_PI_F = 6.28318530717958647692f;
+    theta = fmod(theta, TWO_PI_F);
+    if (theta < 0.0f) theta += TWO_PI_F;
+    if (theta > PI_F) { theta = TWO_PI_F - theta; phi += PI_F; }
     float pw = fmod(phi, TWO_PI_F);
     if (pw < 0.0f) pw += TWO_PI_F;
-    const float u = pw / TWO_PI_F;
+    float u = pw / TWO_PI_F;
+    if (mirror != 0) {
+        u = (u < 0.5f) ? 2.0f * u : 2.0f - 2.0f * u;
+        const float half_texel = 0.5f / float(bg_tex.get_width());
+        u = clamp(u, half_texel, 1.0f - half_texel);
+    }
     const float v = clamp(theta / PI_F, 0.0f, 1.0f);
     return bg_tex.sample(bg_samp, float2(u, v));
 }
@@ -2179,7 +2192,7 @@ static float4 sky_colour(texture2d<float, access::sample> bg_tex, sampler bg_sam
                          float theta, float phi, CameraParams cp) {
     // Slightly above 28/255 etc. so the truncating packers give exactly 28, 28, 34.
     if (cp.ring_order_view != 0) return float4(28.5f/255.0f, 28.5f/255.0f, 34.5f/255.0f, 1.0f);
-    return sample_background(bg_tex, bg_samp, theta, phi);
+    return sample_background(bg_tex, bg_samp, theta, phi, cp.bg_mirror);
 }
 
 static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,

@@ -16,6 +16,10 @@ struct FootprintSample { double s, t, w; };
 struct BackgroundImage {
     int w = 0, h = 0;
     std::vector<uint8_t> px;
+    // --bg-mirror: the image covers half the sky in longitude and is repeated
+    // mirrored over the other half, so its left and right edges always meet.
+    // For photos that are not seamless 360-degree panoramas.
+    bool mirror = false;
 
     bool load(const char* path) {
         int c;
@@ -24,6 +28,17 @@ struct BackgroundImage {
         px.assign(data, data + (size_t)w*h*3);
         stbi_image_free(data);
         return true;
+    }
+
+    // A direction past a pole (theta outside [0, pi], from a footprint sample or
+    // a ray through the axis) back onto the sphere: across the north pole
+    // theta -> -theta, across the south theta -> 2 pi - theta, and in both
+    // cases the longitude turns by pi. Clamping theta instead smeared the
+    // image's top or bottom row over it.
+    static void sphere_wrap(double& theta, double& phi) {
+        theta = std::fmod(theta, 2.0*M_PI);
+        if (theta < 0.0) theta += 2.0*M_PI;
+        if (theta > M_PI) { theta = 2.0*M_PI - theta; phi += M_PI; }
     }
 
     // Averages the lookup over the beam's footprint on the celestial sphere.
@@ -54,17 +69,25 @@ struct BackgroundImage {
 
     RGB sample(double theta, double phi) const {
         if (px.empty()) return {0,0,0};
+        sphere_wrap(theta, phi);
         double pw = std::fmod(phi, 2.0*M_PI);
         if (pw < 0) pw += 2.0*M_PI;
         // Texel i covers [i, i+1)/w with its centre at (i + 0.5)/w: the convention
         // of the Metal sampler (repeat in u, clamp in v). Scaling by (w-1) instead
         // put CPU and GPU up to half a texel apart across the sky and left a
         // one-texel jump at phi = 2pi.
-        const double uf = pw / (2.0*M_PI) * w - 0.5;
+        double u = pw / (2.0*M_PI);
+        if (mirror) u = (u < 0.5) ? 2.0*u : 2.0 - 2.0*u;   // 0 -> 1 -> 0 around the sky
+        const double uf = u * w - 0.5;
         const double vf = clamp(theta / M_PI, 0.0, 1.0) * h - 0.5;
         const double uf0 = std::floor(uf), vf0 = std::floor(vf);
-        int u0 = int(uf0) % w; if (u0 < 0) u0 += w;
-        const int u1 = (w > 1) ? ((u0 + 1) % w) : 0;
+        int u0 = int(uf0), u1 = u0 + 1;
+        if (mirror) {   // the turning points meet themselves, not the other edge
+            u0 = clamp(u0, 0, w - 1); u1 = clamp(u1, 0, w - 1);
+        } else {
+            u0 %= w; if (u0 < 0) u0 += w;
+            u1 = (w > 1) ? ((u0 + 1) % w) : 0;
+        }
         const int v0 = int(vf0), v1 = v0 + 1;   // at() clamps v to the edge rows
         const double fu = uf - uf0, fv = vf - vf0;
         auto at=[&](int u,int v)->const uint8_t*{

@@ -5,7 +5,9 @@
 //   1. each CPU tracer's escape direction at r = 63 agrees with the same ray
 //      followed to r = 1e5, where position and direction coincide;
 //   2. the bundle's sky footprint matches the change of escape direction
-//      between neighbouring pixels.
+//      between neighbouring pixels;
+//   3. the sampler brings directions past a pole back onto the sphere, and
+//      --bg-mirror removes the seam of a photo that is not a 360 panorama.
 #define KERRTRACE_NO_MAIN
 #ifndef OUT_DIR
 #define OUT_DIR "."
@@ -82,11 +84,64 @@ void footprint_matches_neighbours() {
     std::cout << "  " << n << " sky pixels; footprint off the neighbour step by >25%: " << off << '\n';
     check(n > 50 && off <= n / 20, "the bundle's sky footprint follows the escape direction");
 }
+
+// The sampler: a direction past a pole lands on the sphere, longitude wraps,
+// and --bg-mirror makes any image continuous around the sky.
+void sampler_on_the_sphere() {
+    BackgroundImage img;          // asymmetric test pattern
+    img.w = 64; img.h = 32; img.px.resize(size_t(img.w) * img.h * 3);
+    for (int v = 0; v < img.h; ++v) for (int u = 0; u < img.w; ++u)
+        for (int k = 0; k < 3; ++k)
+            img.px[(size_t(v)*img.w + u)*3 + k] = uint8_t((u*37 + v*91 + k*53) % 251);
+    auto same = [](RGB a, RGB b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
+    int bad_north = 0, bad_south = 0, bad_wrap = 0, n = 0;
+    for (double th : {0.05, 0.3, 1.2, 2.0, 3.0}) for (double ph : {0.1, 1.7, 3.0, 4.4, 6.0}) {
+        ++n;
+        bad_north += !same(img.sample(-th, ph), img.sample(th, ph + M_PI));
+        bad_south += !same(img.sample(2*M_PI - th, ph), img.sample(th, ph + M_PI));
+        bad_wrap  += !same(img.sample(th, ph + 2*M_PI), img.sample(th, ph));
+    }
+    check(bad_north == 0, "past the north pole: theta -> -theta, phi -> phi + pi");
+    check(bad_south == 0, "past the south pole: theta -> 2 pi - theta, phi -> phi + pi");
+    check(bad_wrap == 0, "longitude wraps with period 2 pi");
+
+    img.mirror = true;
+    int asym = 0;
+    for (double th : {0.3, 1.2, 2.0}) for (double ph : {0.01, 0.7, 2.0, 3.1})
+        asym += !same(img.sample(th, ph), img.sample(th, -ph));
+    check(asym == 0, "--bg-mirror is symmetric about phi = 0 and phi = pi");
+
+    // A real asset: the jump across phi = 0 against the step between two
+    // samples the same distance apart elsewhere.
+    BackgroundImage photo;
+    if (!photo.load(KERRTRACE_SOURCE_DIR "/assets/backgrounds/sfondo4.jpg")) {
+        check(false, "sfondo4.jpg loads");
+        return;
+    }
+    auto jump = [&](double ph0) {
+        const double d = 0.5 * 2 * M_PI / photo.w;   // half a texel each side
+        double acc = 0; int m = 0;
+        for (int v = 1; v < 100; ++v) {
+            const double th = v * M_PI / 100;
+            const RGB a = photo.sample(th, ph0 - d), b = photo.sample(th, ph0 + d);
+            acc += (std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b)) / 3.0; ++m;
+        }
+        return acc / m;
+    };
+    const double seam = jump(0.0), inside = jump(1.3);
+    photo.mirror = true;
+    const double seam_m = jump(0.0), turn_m = jump(M_PI);
+    std::cout << "  sfondo4 jump across phi = 0: " << seam << " levels (" << inside
+              << " elsewhere); with --bg-mirror " << seam_m << " at 0, " << turn_m << " at pi\n";
+    check(seam > 3 * inside, "sfondo4 has a seam at phi = 0 without --bg-mirror");
+    check(seam_m < 0.5 && turn_m < 0.5, "--bg-mirror removes it, at phi = 0 and at phi = pi");
+}
 } // namespace
 
 int main() {
     directions_at_infinity();
     footprint_matches_neighbours();
+    sampler_on_the_sphere();
     std::cout << (failures ? "FAILED" : "ALL PASSED") << '\n';
     return failures ? 1 : 0;
 }

@@ -91,18 +91,30 @@ int main() {
                 const double c[3]={std::cos(th),std::sin(th)*std::cos(ph),std::sin(th)*std::sin(ph)};
                 for(int k=0;k<3;++k) sky.px[(size_t(v)*sky.w+u)*3+k]=uint8_t(127.5+127*c[k]);
             }
-            const std::pair<CoordinateChart,RaySolverMode> paths[] = {
-                {CoordinateChart::BL, RaySolverMode::STANDARD}, {CoordinateChart::KS, RaySolverMode::STANDARD},
-                {CoordinateChart::BL, RaySolverMode::SEMI_ANALYTIC}};
-            for (const auto& [chart, solver] : paths) {
+            // Mirrored variant: a smooth image that is NOT periodic in longitude,
+            // so a GPU sampler without --bg-mirror support would show its seam.
+            BackgroundImage ramp; ramp.w=720; ramp.h=360; ramp.mirror=true; ramp.px.resize(size_t(ramp.w)*ramp.h*3);
+            for(int v=0;v<ramp.h;++v) for(int u=0;u<ramp.w;++u) {
+                const double s0=double(u)/(ramp.w-1), t0=double(v)/(ramp.h-1);
+                const uint8_t c[3]={uint8_t(40+200*s0),uint8_t(60+150*t0),uint8_t(200-150*s0*t0)};
+                for(int k=0;k<3;++k) ramp.px[(size_t(v)*ramp.w+u)*3+k]=c[k];
+            }
+            struct SkyCase { CoordinateChart chart; RaySolverMode solver; const BackgroundImage* img; const char* name; };
+            const SkyCase paths[] = {
+                {CoordinateChart::BL, RaySolverMode::STANDARD, &sky, "periodic"},
+                {CoordinateChart::KS, RaySolverMode::STANDARD, &sky, "periodic"},
+                {CoordinateChart::BL, RaySolverMode::SEMI_ANALYTIC, &sky, "periodic"},
+                {CoordinateChart::BL, RaySolverMode::STANDARD, &ramp, "mirrored ramp"}};
+            for (const auto& [chart, solver, img, name] : paths) {
+                const BackgroundImage& sky_img=*img;
                 ColorParams colors;
-                auto gpu=render_image(width,height,frame,sky,false,solver,chart,Integrator::RK4_DOUBLING,
+                auto gpu=render_image(width,height,frame,sky_img,false,solver,chart,Integrator::RK4_DOUBLING,
                     controls,1,1,0,0,IntersectionMode::HERMITE,0,false,false,false,colors);
                 const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
                 KGeoMeta meta;
                 auto geo=trace_geodesics(width,height,frame,false,solver,chart,Integrator::RK4_DOUBLING,
                     controls,0,0,1,0,0,&colors,&meta);
-                auto cpu=colorize_buffer(geo,width,height,colors,sky,1,frame.a,
+                auto cpu=colorize_buffer(geo,width,height,colors,sky_img,1,frame.a,
                     meta.r_isco,meta.r_disk_in,meta.r_disk_out);
                 double total=0; int n=0;
                 for(int y=1;y<height-1;++y) for(int x=1;x<width-1;++x) {
@@ -115,7 +127,7 @@ int main() {
                             +std::abs(int(gpu[i].b)-cpu[i].b))/3.0; ++n;
                 }
                 const double mae=total/std::max(n,1);
-                std::cout << "Metal sky lookup chart=" << int(chart) << " solver=" << solver_mode_name(solver)
+                std::cout << "Metal sky lookup (" << name << ") chart=" << int(chart) << " solver=" << solver_mode_name(solver)
                           << " on_gpu=" << on_gpu << " sky pixels=" << n << " RGB MAE=" << mae << '\n';
                 if(!on_gpu || n<500 || mae>1.5) ++failures;
             }

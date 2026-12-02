@@ -36,7 +36,7 @@ quando le due suite (`build/` Metal, `build_rcpu/` CPU) passano.
 
 ## Backlog
 
-Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo nero e rampa Interstellar), C4 e C4b: ordine degli anelli, `--ring-order-view`, `--ring-tint`, `--ring-refine`, su CPU e Metal (PR #8–#13).
+Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo nero e rampa Interstellar), C4 e C4b: ordine degli anelli, `--ring-order-view`, `--ring-tint`, `--ring-refine`, su CPU e Metal (PR #8–#13). D8: cielo letto per direzione di volo, poli, `--bg-mirror` (PR #15–#16); trovato e corretto anche l'orizzonte dei fasci (PR #14).
 
 | ID | voce | effort | note |
 |---|---|---|---|
@@ -52,7 +52,6 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 | B1 | Metal: secondo passaggio, riordino dei raggi, coda persistente | L / XL | dopo profiling aggiornato |
 | B3 | CUDA: visibilità Interstellar, fasci | L / XL | serve hardware NVIDIA |
 | D7 | schema unico dei parametri CLI / server / frontend | L / XL | |
-| D8 | resta: poli (θ fuori da [0, π] riportato sulla sfera) e opzione per specchiare gli sfondi con cucitura | S–M | la lettura per direzione di volo è fatta; le immagini in `assets/backgrounds` non sono panorami 2:1 |
 | E2 | filtro spaziale e temporale alla DNGR | L / XL | |
 | C5 | polarizzazione | XL | la premessa "campo B da Connors–Stark–Piran 1980" va corretta |
 | C6 | wormhole con potenziale, disco, rotazione | L / XL | |
