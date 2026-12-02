@@ -55,8 +55,8 @@ static TraceResult trace_terminal_no_disk(GeodesicState s, const KNdSMetric& g,
             return {Outcome::HORIZON, r_h, 0.0};
         }
         if (best_event == TailEvent::ESCAPE) {
-            const double th_esc = s_prev.theta + best_alpha * (s.theta - s_prev.theta);
-            const double ph_esc = s_prev.phi   + best_alpha * (s.phi   - s_prev.phi);
+            double th_esc, ph_esc;
+            sky_direction(g, s, th_esc, ph_esc);
             return {Outcome::ESCAPED, r_escape, 1.0, 0.0, th_esc, ph_esc};
         }
     }
@@ -190,8 +190,8 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
             return {Outcome::HORIZON, r_h, 0.0};
         }
         if (best_event == StepEvent::ESCAPE) {
-            const double th_esc = s_prev.theta + best_alpha * (s.theta - s_prev.theta);
-            const double ph_esc = s_prev.phi   + best_alpha * (s.phi   - s_prev.phi);
+            double th_esc, ph_esc;
+            sky_direction(g, s, th_esc, ph_esc);
             return {Outcome::ESCAPED, r_escape, 1.0, 0.0, th_esc, ph_esc};
         }
         crossings.advance(s.theta - M_PI/2.0);

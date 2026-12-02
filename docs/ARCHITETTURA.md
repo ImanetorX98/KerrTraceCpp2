@@ -54,7 +54,7 @@ KerrTraceCpp2/
 │   ├── tracer.cu                624  kernel CUDA + launcher
 │   └── tracer.cuh                26
 │
-├── tests/                             23 test nella build Metal, tutti via ctest
+├── tests/                             24 test nella build Metal, tutti via ctest
 │   ├── core_tests.cpp           124  unità pure
 │   ├── bump_detector.cpp        324  self-test
 │   ├── spin_orientation_regression.cpp   268
@@ -298,7 +298,7 @@ e tipo in `render.service.ts`).
 cmake -B build_rcpu -DUSE_METAL=OFF && cmake --build build_rcpu -j8   # CPU + kerr_tracer_metal
 cmake -B build      -DUSE_METAL=ON  && cmake --build build -j8        # Metal: kerr_tracer
 cmake -B build      -DUSE_CUDA=ON   && cmake --build build -j8        # CUDA (Linux/Windows, nvcc)
-ctest --test-dir build_rcpu && ctest --test-dir build                 # 23 test ciascuna
+ctest --test-dir build_rcpu && ctest --test-dir build                 # 24 test ciascuna
 ```
 
 Su questa macchina `build_cpu/` è una build vecchia, configurata con un cmake x86

@@ -822,6 +822,33 @@ static void geodesic_rhs_KS(float X, float Y, float Z,
     dpZ = force[2];
 }
 
+// Direction of travel of an escaping ray, as (theta, phi) on the sky; mirrors
+// sky_direction (geodesic.hpp). The background is at infinity, so it is looked
+// up by direction, not by where the ray crosses r = 1.05 r_obs (11 deg off).
+static void bl_sky_direction(float r, float theta, float phi, float pr, float pth,
+                             float pt, float pphi, float M, float a, float Q, float L,
+                             thread float& theta_sky, thread float& phi_sky) {
+    float dr, dth, dph, dpr, dpth;
+    geodesic_rhs(r, theta, pr, pth, pt, pphi, M, a, Q, L, dr, dth, dph, dpr, dpth);
+    const float st = sin(theta), ct = cos(theta), cph = cos(phi), sph = sin(phi);
+    const float vr = dr, vt = r * dth, vp = r * st * dph;
+    const float x = st*cph*vr + ct*cph*vt - sph*vp;
+    const float y = st*sph*vr + ct*sph*vt + cph*vp;
+    const float z = ct*vr - st*vt;
+    theta_sky = atan2(sqrt(x*x + y*y), z);
+    phi_sky = atan2(y, x);
+}
+
+// KS Cartesian axes are flat at infinity: no azimuth twist on a direction.
+static void ks_sky_direction(float X, float Y, float Z, float pT, float pX, float pY, float pZ,
+                             float M, float a, float Q,
+                             thread float& theta_sky, thread float& phi_sky) {
+    float dX, dY, dZ, dpX, dpY, dpZ;
+    geodesic_rhs_KS(X, Y, Z, pT, pX, pY, pZ, M, a, Q, dX, dY, dZ, dpX, dpY, dpZ);
+    theta_sky = atan2(sqrt(dX*dX + dY*dY), dZ);
+    phi_sky = atan2(dY, dX);
+}
+
 static void rk4_KS(thread float& X, thread float& Y, thread float& Z,
                    thread float& pX, thread float& pY, thread float& pZ,
                    float pT, float M, float a, float Q, float dlam) {
@@ -2335,8 +2362,8 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
         }
         if (best_event == 3) {
             res.outcome = 0;
-            res.theta_esc = prev_theta + best_alpha*(theta - prev_theta);
-            res.phi_esc = prev_phi + best_alpha*(phi - prev_phi);
+            bl_sky_direction(r, theta, phi, pr, pth, pt, pphi, M, a, Q, L,
+                             res.theta_esc, res.phi_esc);
             return res;
         }
 
@@ -2566,12 +2593,9 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
             const float X_esc = prevX + best_alpha*(X - prevX);
             const float Y_esc = prevY + best_alpha*(Y - prevY);
             const float Z_esc = prevZ + best_alpha*(Z - prevZ);
-            float r_esc, th_esc, ph_esc;
-            KS_to_BL_spatial(X_esc, Y_esc, Z_esc, a, r_esc, th_esc, ph_esc);
-            ph_esc -= ks_azimuth_twist(r_esc, a, M, Q);
+            (void)X_esc; (void)Y_esc; (void)Z_esc;
             res.outcome = 0;
-            res.theta_esc = th_esc;
-            res.phi_esc = ph_esc;
+            ks_sky_direction(X, Y, Z, pT, pX, pY, pZ, M, a, Q, res.theta_esc, res.phi_esc);
             return res;
         }
 
@@ -2949,7 +2973,16 @@ static inline void trace_pixel_impl(
                     float w = (abs(denom) > 1e-8f) ? ((r_escape - s_prev.r) / denom) : 1.0f;
                     w = clamp(w, 0.0f, 1.0f);
                     const SeparableState x = sep_locate_event(sc, s_prev, step_used, w, 1, r_escape);
-                    float4 bgc = clamp(sky_colour(bg_tex, bg_samp, x.theta, x.phi, cp), 0.0f, 1.0f);
+                    // Direction of travel; Mino velocities share Sigma, which cancels.
+                    SeparableRate dx;
+                    kerr_sep_rhs(sc, x, dx);
+                    const float sx = sin(x.theta), cx = cos(x.theta), cpx = cos(x.phi), spx = sin(x.phi);
+                    const float vr = dx.r, vt = x.r * dx.theta, vp = x.r * sx * dx.phi;
+                    const float ex = sx*cpx*vr + cx*cpx*vt - spx*vp;
+                    const float ey = sx*spx*vr + cx*spx*vt + cpx*vp;
+                    const float ez = cx*vr - sx*vt;
+                    float4 bgc = clamp(sky_colour(bg_tex, bg_samp, atan2(sqrt(ex*ex + ey*ey), ez),
+                                                  atan2(ey, ex), cp), 0.0f, 1.0f);
                     colour = (0xFFu << 24)
                            | (uint32_t(bgc.b*255.0f) << 16)
                            | (uint32_t(bgc.g*255.0f) << 8)
@@ -3123,9 +3156,9 @@ static inline void trace_pixel_impl(
                     const float X_esc = prevX + best_alpha*(X - prevX);
                     const float Y_esc = prevY + best_alpha*(Y - prevY);
                     const float Z_esc = prevZ + best_alpha*(Z - prevZ);
-                    float r_esc, th_esc, ph_esc;
-                    KS_to_BL_spatial(X_esc, Y_esc, Z_esc, a, r_esc, th_esc, ph_esc);
-                    ph_esc -= ks_azimuth_twist(r_esc, a, M, Q);
+                    (void)X_esc; (void)Y_esc; (void)Z_esc;
+                    float th_esc, ph_esc;
+                    ks_sky_direction(X, Y, Z, pT, pX, pY, pZ, M, a, Q, th_esc, ph_esc);
                     float4 bgc = clamp(sky_colour(bg_tex, bg_samp, th_esc, ph_esc, cp), 0.0f, 1.0f);
                     colour = (0xFFu << 24)
                            | (uint32_t(bgc.b*255.0f) << 16)

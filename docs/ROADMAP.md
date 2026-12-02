@@ -52,7 +52,7 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 | B1 | Metal: secondo passaggio, riordino dei raggi, coda persistente | L / XL | dopo profiling aggiornato |
 | B3 | CUDA: visibilità Interstellar, fasci | L / XL | serve hardware NVIDIA |
 | D7 | schema unico dei parametri CLI / server / frontend | L / XL | |
-| D8 | campionamento sferico del cielo, cuciture | M | |
+| D8 | resta: poli (θ fuori da [0, π] riportato sulla sfera) e opzione per specchiare gli sfondi con cucitura | S–M | la lettura per direzione di volo è fatta; le immagini in `assets/backgrounds` non sono panorami 2:1 |
 | E2 | filtro spaziale e temporale alla DNGR | L / XL | |
 | C5 | polarizzazione | XL | la premessa "campo B da Connors–Stark–Piran 1980" va corretta |
 | C6 | wormhole con potenziale, disco, rotazione | L / XL | |

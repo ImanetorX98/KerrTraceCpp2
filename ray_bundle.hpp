@@ -385,27 +385,40 @@ static void init_bundle(const Camera& cam,
     dpphi[1] = (s_bp.pphi - s_bm.pphi) * inv;
 }
 
-// Footprint on the celestial sphere: same projection as at the disk, with
-// r = r_escape as the crossing surface. Neighbouring rays reach it at different
-// affine parameter, so the flow along the ray is projected out first:
-//     dr + r' dl = 0  =>  dl = -dr/r' ,
-//     dtheta_sky = dtheta + theta' dl ,   dphi_sky = dphi + phi' dl .
+// Footprint on the celestial sphere: how the escape direction changes across
+// the pixel, in (dtheta, dphi) per pixel.
 static void sky_footprint(const KNdSMetric& g, const GeodesicState& st,
-                          const double W[5][2], double dang,
+                          const double W[5][2], const double dpt[2], const double dpphi[2],
+                          double dang,
                           double& dth_a, double& dph_a,
                           double& dth_b, double& dph_b) {
-    dth_a = dph_a = dth_b = dph_b = 0.0;
-    double f_r, f_th, f_pr, f_pth;
-    geodesic_rhs(g, st.r, st.theta, st.pr, st.ptheta, st.pt, st.pphi,
-                 f_r, f_th, f_pr, f_pth);
-    if (!(std::abs(f_r) > 1e-14)) return;
-    const double f_phi = dphi_vel(g, st.r, st.theta, st.pt, st.pphi);
-    const double dl_a = -W[0][0] / f_r;
-    const double dl_b = -W[0][1] / f_r;
-    dth_a = (W[1][0] + f_th  * dl_a) * dang;
-    dph_a = (W[2][0] + f_phi * dl_a) * dang;
-    dth_b = (W[1][1] + f_th  * dl_b) * dang;
-    dph_b = (W[2][1] + f_phi * dl_b) * dang;
+    // The sky is looked up by direction of travel (sky_direction), so the
+    // footprint is the change of that direction across the pixel: the state is
+    // moved along each Jacobi column (with its dp_t, dp_phi) and differenced.
+    // A direction barely changes along the ray this far out, so the lambda
+    // offset between neighbours needs no projection here.
+    double out[2][2] = {{0, 0}, {0, 0}};
+    for (int col = 0; col < 2; ++col) {
+        const double e = 1e-3;
+        double th[2], ph[2];
+        for (int k = 0; k < 2; ++k) {
+            const double sgn = k ? -e : e;
+            GeodesicState p = st;
+            p.r += sgn*W[0][col]; p.theta += sgn*W[1][col]; p.phi += sgn*W[2][col];
+            p.pr += sgn*W[3][col]; p.ptheta += sgn*W[4][col];
+            p.pt += sgn*dpt[col];  p.pphi += sgn*dpphi[col];
+            sky_direction(g, p, th[k], ph[k]);
+        }
+        out[col][0] = (th[0] - th[1]) / (2*e) * dang;
+        out[col][1] = std::remainder(ph[0] - ph[1], 2*M_PI) / (2*e) * dang;
+    }
+    if (!(std::isfinite(out[0][0]) && std::isfinite(out[0][1]) &&
+          std::isfinite(out[1][0]) && std::isfinite(out[1][1]))) {
+        dth_a = dph_a = dth_b = dph_b = 0.0;
+        return;
+    }
+    dth_a = out[0][0]; dph_a = out[0][1];
+    dth_b = out[1][0]; dph_b = out[1][1];
 }
 
 // ── Main bundle trace ─────────────────────────────────────────
@@ -640,13 +653,12 @@ static BundleResult trace_bundle(int px, int py,
                     if (cont.geo.r <= rh_cut) break;               // swallowed
                     if (cont.geo.r >= r_escape || r_prev >= r_escape) {
                         out.behind_escaped = true;
-                        out.behind_theta   = cont.geo.theta;
-                        out.behind_phi     = cont.geo.phi;
+                        sky_direction(g, cont.geo, out.behind_theta, out.behind_phi);
                         // The uncovered part of the pixel looks at the sky, so it
                         // needs the sky footprint as much as a fully escaping
                         // ray does; without it the background behind the rim was
                         // the only thing left point-sampled.
-                        sky_footprint(g, cont.geo, cont.W, dang,
+                        sky_footprint(g, cont.geo, cont.W, cont.dpt, cont.dpphi, dang,
                                       out.sky_dth_a, out.sky_dph_a,
                                       out.sky_dth_b, out.sky_dph_b);
                         break;
@@ -662,15 +674,15 @@ static BundleResult trace_bundle(int px, int py,
             return h;
         }
         if (best_event == StepEvent::ESCAPE) {
-            const double th_esc = bs_prev.geo.theta + best_alpha * (bs.geo.theta - bs_prev.geo.theta);
-            const double ph_esc = bs_prev.geo.phi   + best_alpha * (bs.geo.phi   - bs_prev.geo.phi);
+            double th_esc, ph_esc;
+            sky_direction(g, bs.geo, th_esc, ph_esc);
             BundleResult out{false, r_escape, 1.0, 1.0, th_esc, ph_esc};
             // The background is an equirectangular bitmap, i.e. a resolved
             // texture, so what it needs from the beam is a resampling footprint
             // -- A.3.1's treatment of extended structures. The magnification
             // factor in the same appendix is for unresolved point stars, which
             // this renderer does not have.
-            sky_footprint(g, bs.geo, bs.W, dang,
+            sky_footprint(g, bs.geo, bs.W, bs.dpt, bs.dpphi, dang,
                           out.sky_dth_a, out.sky_dph_a,
                           out.sky_dth_b, out.sky_dph_b);
             return out;

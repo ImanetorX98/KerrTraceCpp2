@@ -107,6 +107,14 @@ static void jacobian_bl_to_ks(double r, double theta, double phi, double a_spin,
 // 0.155 rad at a = 0.998 -- zero at a = 0, growing with spin -- which rotated the
 // procedural disk textures and the star field between charts. G vanishes at
 // infinity, so the effect on an escaping ray is the camera-radius value alone.
+// Direction of travel of an escaping ray (see sky_direction in geodesic.hpp).
+// KS Cartesian axes are already the flat ones at infinity: the BL azimuth
+// twist is NOT subtracted from a direction (doing so put it 0.8 deg off at
+// r = 63, a = 0.9; without it the error against r -> infinity is 0.025 deg).
+struct KSState;
+static void ks_sky_direction(const KNdSMetric& g, const KSState& s,
+                             double& theta_sky, double& phi_sky);
+
 static double ks_azimuth_twist(double r, double a_spin, double M, double Q) {
     if (std::abs(a_spin) < 1e-15) return 0.0;
     const double disc = M*M - a_spin*a_spin - Q*Q;
@@ -219,6 +227,14 @@ static void geodesic_rhs_ks(const KNdSMetric& g, const KSState& s,
     dpZ = -(Hxyz(s.X, s.Y, s.Z + eZ) - Hxyz(s.X, s.Y, s.Z - eZ)) / (2.0 * eZ);
 }
 
+static void ks_sky_direction(const KNdSMetric& g, const KSState& s,
+                             double& theta_sky, double& phi_sky) {
+    double dX, dY, dZ, dpX, dpY, dpZ;
+    geodesic_rhs_ks(g, s, dX, dY, dZ, dpX, dpY, dpZ);
+    theta_sky = std::atan2(std::sqrt(dX*dX + dY*dY), dZ);
+    phi_sky   = std::atan2(dY, dX);
+}
+
 static void rk4_step_ks(const KNdSMetric& g, KSState& s, double dlam) {
     double dX1, dY1, dZ1, dpX1, dpY1, dpZ1;
     double dX2, dY2, dZ2, dpX2, dpY2, dpZ2;
@@ -327,10 +343,9 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
             step_used = dlam;
             if (rk4_adaptive_ks(g, s, dlam, ctl.tol)) break;
             if (!std::isfinite(dlam) || ++rejects > 64) {
-                double r_tmp, th_tmp, ph_tmp;
-                KNdSMetric::KS_to_BL_spatial(s.X, s.Y, s.Z, g.a, r_tmp, th_tmp, ph_tmp);
-                ph_tmp -= ks_azimuth_twist(r_tmp, g.a, g.M, g.Q);
-                return {Outcome::ESCAPED, r_tmp, 1.0, 0.0, th_tmp, ph_tmp};
+                double th_tmp, ph_tmp;
+                ks_sky_direction(g, s, th_tmp, ph_tmp);
+                return {Outcome::ESCAPED, KNdSMetric::r_KS(s.X, s.Y, s.Z, g.a), 1.0, 0.0, th_tmp, ph_tmp};
             }
         }
 
@@ -464,18 +479,16 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
             const double X_esc = s_prev.X + best_alpha * (s.X - s_prev.X);
             const double Y_esc = s_prev.Y + best_alpha * (s.Y - s_prev.Y);
             const double Z_esc = s_prev.Z + best_alpha * (s.Z - s_prev.Z);
-            double r_esc, th_esc, ph_esc;
-            KNdSMetric::KS_to_BL_spatial(X_esc, Y_esc, Z_esc, g.a, r_esc, th_esc, ph_esc);
-            ph_esc -= ks_azimuth_twist(r_esc, g.a, g.M, g.Q);
-            return {Outcome::ESCAPED, r_esc, 1.0, 0.0, th_esc, ph_esc};
+            double th_esc, ph_esc;
+            ks_sky_direction(g, s, th_esc, ph_esc);
+            return {Outcome::ESCAPED, KNdSMetric::r_KS(X_esc, Y_esc, Z_esc, g.a), 1.0, 0.0, th_esc, ph_esc};
         }
 
         prev_r_ks = r_now;
         crossings.advance(s.Z);
     }
 
-    double r_end, th_end, ph_end;
-    KNdSMetric::KS_to_BL_spatial(s.X, s.Y, s.Z, g.a, r_end, th_end, ph_end);
-    ph_end -= ks_azimuth_twist(r_end, g.a, g.M, g.Q);
-    return {Outcome::ESCAPED, r_end, 1.0, 0.0, th_end, ph_end};
+    double th_end, ph_end;
+    ks_sky_direction(g, s, th_end, ph_end);
+    return {Outcome::ESCAPED, KNdSMetric::r_KS(s.X, s.Y, s.Z, g.a), 1.0, 0.0, th_end, ph_end};
 }
