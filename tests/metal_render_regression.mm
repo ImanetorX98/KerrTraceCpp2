@@ -81,6 +81,39 @@ int main() {
                       << " ring pixels=" << rings << " differ=" << differ << '\n';
             if(!on_gpu || rings==0 || differ>width*height/100) ++failures;
         }
+        // --ring-refine on the GPU: few pixels change, and the refined GPU frame
+        // is closer to the refined CPU frame than the unrefined one is.
+        {
+            ColorParams colors; colors.palette=DiskPalette::INTERSTELLAR;
+            auto gpu_at=[&](int k){ colors.ring_refine=k;
+                return render_image(width,height,frame,background,false,RaySolverMode::STANDARD,
+                    CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,1,1,0,0,
+                    IntersectionMode::HERMITE,0,false,false,false,colors); };
+            const auto g1=gpu_at(1);
+            const auto g4=gpu_at(4);
+            const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
+            colors.ring_refine=4;
+            KGeoMeta meta;
+            const auto geo=trace_geodesics(width,height,frame,false,RaySolverMode::STANDARD,
+                CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,&colors,&meta);
+            const auto c4=colorize_and_refine(geo,width,height,frame,false,RaySolverMode::STANDARD,
+                CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,colors,background,
+                meta,false,nullptr);
+            int changed=0; double before=0, after=0;
+            for(int i=0;i<width*height;++i) {
+                const bool ch=g1[i].r!=g4[i].r||g1[i].g!=g4[i].g||g1[i].b!=g4[i].b;
+                if(!ch) continue;
+                ++changed;
+                auto d=[](RGB x,RGB y){return (std::abs(x.r-y.r)+std::abs(x.g-y.g)+std::abs(x.b-y.b))/3.0;};
+                before+=d(g1[i],c4[i]); after+=d(g4[i],c4[i]);
+            }
+            std::cout << "Metal ring refinement on_gpu=" << on_gpu << " changed=" << changed
+                      << " |GPU-CPU| on them: unrefined " << before/std::max(changed,1)
+                      << ", refined " << after/std::max(changed,1) << '\n';
+            // A 96x54 frame is mostly boundary near the shadow; the CPU test checks
+            // the fraction on a larger frame.
+            if(!on_gpu || changed==0 || changed>width*height/8 || !(after<0.5*before)) ++failures;
+        }
         return failures?1:0;
     }
 }

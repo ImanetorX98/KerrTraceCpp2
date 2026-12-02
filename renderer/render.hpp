@@ -14,23 +14,48 @@
 // thinner by ~e^pi per order, so from n = 2 on they are narrower than a pixel
 // and one ray per pixel draws them as dotted lines; the rim of the direct image
 // (n = 0 against the sky) is left to the bundle edge resampling.
-static std::vector<uint32_t> ring_boundary_pixels(const std::vector<GeoPixel>& geo, int W, int H) {
-    auto key = [&](const GeoPixel& p) { return p.outcome == 1 ? 4 + int(p.ring_order) : int(p.outcome); };
-    auto order = [&](const GeoPixel& p) { return p.outcome == 1 ? int(p.ring_order) : 0; };
+// key: outcome (0 sky, 2 horizon, 3 sky B) or 4 + ring order for a disk hit.
+static std::vector<uint32_t> ring_boundary_from_keys(const std::vector<int>& key, int W, int H) {
+    auto order = [](int k) { return k >= 4 ? k - 4 : 0; };
     std::vector<uint32_t> out;
     for (int y = 0; y < H; ++y) for (int x = 0; x < W; ++x) {
-        const GeoPixel& p = geo[size_t(y)*W + x];
+        const int p = key[size_t(y)*W + x];
         bool edge = false;
         for (int dy = -1; dy <= 1 && !edge; ++dy) for (int dx = -1; dx <= 1 && !edge; ++dx) {
             const int qx = x + dx, qy = y + dy;
             if ((dx == 0 && dy == 0) || qx < 0 || qy < 0 || qx >= W || qy >= H) continue;
-            const GeoPixel& q = geo[size_t(qy)*W + qx];
-            edge = key(p) != key(q) && (order(p) >= 1 || order(q) >= 1);
+            const int q = key[size_t(qy)*W + qx];
+            edge = p != q && (order(p) >= 1 || order(q) >= 1);
         }
         if (edge) out.push_back(uint32_t(y*W + x));
     }
     return out;
 }
+
+static std::vector<uint32_t> ring_boundary_pixels(const std::vector<GeoPixel>& geo, int W, int H) {
+    std::vector<int> key(geo.size());
+    for (size_t i = 0; i < geo.size(); ++i)
+        key[i] = geo[i].outcome == 1 ? 4 + int(geo[i].ring_order) : int(geo[i].outcome);
+    return ring_boundary_from_keys(key, W, H);
+}
+
+// Linear-light average of k*k colour samples per pixel, back to display values.
+struct LinearAccumulator {
+    double gamma;
+    std::vector<double> acc;
+    LinearAccumulator(size_t n, double g) : gamma(std::max(g, 1e-6)), acc(n * 3, 0.0) {}
+    void add(size_t i, RGB c) {
+        acc[3*i + 0] += std::pow(c.r / 255.0, gamma);
+        acc[3*i + 1] += std::pow(c.g / 255.0, gamma);
+        acc[3*i + 2] += std::pow(c.b / 255.0, gamma);
+    }
+    RGB mean(size_t i, int samples) const {
+        auto back = [&](double l) {
+            return (uint8_t)std::lround(255.0 * std::pow(clamp(l / samples, 0.0, 1.0), 1.0 / gamma));
+        };
+        return {back(acc[3*i]), back(acc[3*i + 1]), back(acc[3*i + 2])};
+    }
+};
 
 // Phase 2 on the CPU, then --ring-refine: the boundary pixels are traced again
 // on a k x k grid of sub-pixel offsets, each sub-ray coloured on its own, and
@@ -53,26 +78,58 @@ static std::vector<RGB> colorize_and_refine(
               << "% of frame), " << k << "x" << k << " rays each\n";
     if (pixels.empty()) return image;
 
-    const double gamma = std::max(cp.gamma, 1e-6);
-    std::vector<double> acc(pixels.size() * 3, 0.0);
+    LinearAccumulator acc(pixels.size(), cp.gamma);
     for (int j = 0; j < k; ++j) for (int i = 0; i < k; ++i) {
         const double ox = ox0 + (i + 0.5) / k - 0.5, oy = oy0 + (j + 0.5) / k - 0.5;
         const auto sub = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                          ox, oy, M_bh, Q_bh, Lam, &cp, nullptr, false, &pixels);
         const auto rgb = colorize_buffer(sub, int(sub.size()), 1, cp, bg, M_bh, fp.a, meta.r_isco,
                                          meta.r_disk_in, meta.r_disk_out, false, bg_b);
-        for (size_t n = 0; n < pixels.size(); ++n) {
-            acc[3*n + 0] += std::pow(rgb[n].r / 255.0, gamma);
-            acc[3*n + 1] += std::pow(rgb[n].g / 255.0, gamma);
-            acc[3*n + 2] += std::pow(rgb[n].b / 255.0, gamma);
-        }
+        for (size_t n = 0; n < pixels.size(); ++n) acc.add(n, rgb[n]);
     }
-    const double inv = 1.0 / double(k * k);
-    auto back = [&](double l) { return (uint8_t)std::lround(255.0 * std::pow(clamp(l * inv, 0.0, 1.0), 1.0 / gamma)); };
-    for (size_t n = 0; n < pixels.size(); ++n)
-        image[pixels[n]] = {back(acc[3*n]), back(acc[3*n + 1]), back(acc[3*n + 2])};
+    for (size_t n = 0; n < pixels.size(); ++n) image[pixels[n]] = acc.mean(n, k * k);
     return image;
 }
+
+#if defined(USE_METAL)
+// --ring-refine on Metal. The ring-order view gives the outcome and order of
+// every pixel as exact flat colours (one extra frame); the boundary is found
+// as on the CPU, and those pixels only are traced again at each of the k x k
+// sub-pixel offsets, then averaged in linear light.
+static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
+                               const CameraParams_C& cpc, int k, int W, int H,
+                               const uint8_t* bg_ptr, int bg_w, int bg_h) {
+    CameraParams_C view = cpc;
+    view.ring_order_view = 1;
+    view.ring_tint = 0;
+    const auto flat = metal_render(kpc, view, nullptr, 0, 0);
+    // The view's flat colours (colorize.hpp / disk_color_abgr), packed as ABGR.
+    auto abgr = [](uint32_t r, uint32_t g, uint32_t b) { return (b << 16) | (g << 8) | r; };
+    const uint32_t order_code[4] = {abgr(235, 140, 40), abgr(40, 200, 235),
+                                    abgr(230, 60, 200), abgr(255, 255, 255)};
+    std::vector<int> key(flat.size());
+    for (size_t i = 0; i < flat.size(); ++i) {
+        const uint32_t c = flat[i] & 0x00FFFFFFu;
+        key[i] = c == 0 ? 2 : 0;                     // horizon black, else sky
+        for (int n = 0; n < 4; ++n) if (c == order_code[n]) key[i] = 4 + n;
+    }
+    const auto pixels = ring_boundary_from_keys(key, W, H);
+    std::cerr << "Ring refinement (Metal): " << pixels.size() << " pixels ("
+              << std::fixed << std::setprecision(2) << 100.0 * double(pixels.size()) / double(W*H)
+              << "% of frame), " << k << "x" << k << " rays each\n";
+    if (pixels.empty()) return;
+    LinearAccumulator acc(pixels.size(), cpc.gamma);
+    for (int j = 0; j < k; ++j) for (int i = 0; i < k; ++i) {
+        CameraParams_C sub = cpc;
+        sub.pixel_offset_x = cpc.pixel_offset_x + float((i + 0.5) / k - 0.5);
+        sub.pixel_offset_y = cpc.pixel_offset_y + float((j + 0.5) / k - 0.5);
+        const auto px32 = metal_render_pixels(kpc, sub, pixels, bg_ptr, bg_w, bg_h);
+        for (size_t n = 0; n < pixels.size(); ++n)
+            acc.add(n, {uint8_t(px32[n]), uint8_t(px32[n] >> 8), uint8_t(px32[n] >> 16)});
+    }
+    for (size_t n = 0; n < pixels.size(); ++n) image[pixels[n]] = acc.mean(n, k * k);
+}
+#endif
 
 // ── Full render (trace + colorize, for animation / single frame) ──
 static thread_local const char* last_render_backend = "cpu";
@@ -302,6 +359,8 @@ static std::vector<RGB> render_image(
             std::vector<RGB> image(px32.size());
             for (size_t i=0; i<image.size(); ++i)
                 image[i] = {uint8_t(px32[i]), uint8_t(px32[i] >> 8), uint8_t(px32[i] >> 16)};
+            if (cp.ring_refine > 1 && !cp.ring_order_view)
+                metal_refine_rings(image, kpc, cpc, cp.ring_refine, W, H, bg_ptr, bg_w, bg_h);
             last_render_backend = "gpu-metal";
             return image;
         } catch (const std::exception& error) {

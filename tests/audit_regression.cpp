@@ -191,7 +191,7 @@ void ring_tint_tests() {
     ColorParams c;c.ring_tint=true;c.ring_order_view=true;
     check(metal_cpu_reason(c,false,false)==nullptr,"Metal runs the ring-order view and tint itself");
     c=ColorParams{};c.ring_refine=4;
-    check(metal_cpu_reason(c,false,false)!=nullptr,"Metal sends ring refinement to the CPU");
+    check(metal_cpu_reason(c,false,false)==nullptr,"Metal runs ring refinement itself");
 }
 void backend_tests() {
     ColorParams c;

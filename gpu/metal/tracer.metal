@@ -3209,3 +3209,30 @@ kernel void trace_pixel_bundle(
     if (local.chart == 1 && abs(kp.Lambda) > 1e-8f) local.chart = 0;
     trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid);
 }
+
+// Only the listed pixels (flat indices into the full frame), one thread each:
+// ring refinement traces the pixels on a ring-order boundary again at each
+// sub-pixel offset. Each thread runs the single-ray path on a one-pixel tile,
+// so it writes the same output slot a full-frame dispatch would.
+kernel void trace_pixel_list(
+    device uint32_t*   output    [[buffer(0)]],
+    constant KNdSParams& kp      [[buffer(1)]],
+    constant CameraParams& cp    [[buffer(2)]],
+    constant RenderParams& rp    [[buffer(3)]],
+    device const uint32_t* pixels [[buffer(4)]],
+    constant uint&     npixels   [[buffer(5)]],
+    texture2d<float, access::sample> bg_tex [[texture(0)]],
+    sampler             bg_samp   [[sampler(0)]],
+    uint                tid       [[thread_position_in_grid]])
+{
+    if (tid >= npixels) return;
+    const uint flat = pixels[tid];
+    RenderParams one = rp;
+    one.x_offset = flat % rp.width;
+    one.y_offset = flat / rp.width;
+    one.tile_w = 1;
+    one.tile_h = 1;
+    CameraParams local = cp;
+    local.use_bundles = 0;
+    trace_pixel_impl(output, kp, local, one, bg_tex, bg_samp, uint2(0, 0));
+}
