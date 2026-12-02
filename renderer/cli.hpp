@@ -43,6 +43,7 @@ static int run_cli(int argc, char** argv) {
     IntersectionMode intersection_mode=IntersectionMode::HERMITE;
     int metal_kernel_mode=0; // 0=auto, 1=unified, 2=single, 3=bundle (Metal only)
     std::string bg_path;
+    bool bg_mirror = false;   // --bg-mirror: background mirrored in longitude
 
     // ── Single-frame / base params ───────────────────────────
     double arg_a=0.5, arg_disk_out=12.0, arg_theta=80.0, arg_phi=0.0, arg_r_obs=-1e300;
@@ -196,6 +197,7 @@ static int run_cli(int argc, char** argv) {
 
         // Single-frame physics
         if (arg=="--bg"       && i+1<argc) bg_path     = argv[++i];
+        if (arg=="--bg-mirror") bg_mirror = true;
         if (arg=="--a"        && i+1<argc) arg_a        = std::stod(argv[++i]);
         if (arg=="--disk-out" && i+1<argc) arg_disk_out = std::stod(argv[++i]);
         if (arg=="--theta"    && i+1<argc) arg_theta    = std::stod(argv[++i]);
@@ -419,6 +421,7 @@ static int run_cli(int argc, char** argv) {
     camera_spp = std::max(1, camera_spp);
 
     BackgroundImage bg;
+    bg.mirror = bg_mirror;
     if (!bg_path.empty()) {
         if (bg.load(bg_path.c_str()))
             std::cout << "Background: " << bg_path
@@ -428,6 +431,7 @@ static int run_cli(int argc, char** argv) {
     }
 
     BackgroundImage bg_b_img;
+    bg_b_img.mirror = bg_mirror;
     if (!bg_b_path.empty()) {
         if (bg_b_img.load(bg_b_path.c_str()))
             std::cout << "Background B (Universe B): " << bg_b_path

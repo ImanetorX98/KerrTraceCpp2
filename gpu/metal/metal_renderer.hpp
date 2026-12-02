@@ -78,6 +78,7 @@ struct CameraParams_C {
     float interstellar_ramp_exponent; // colour ramp by T ~ r^-q; 0 = linear
     int   ring_order_view;            // 1 = flat colour per photon-ring order
     int   ring_tint;                  // 1 = recolour n >= 1 images at the same luminance
+    int   bg_mirror;                  // 1 = background mirrored in longitude (--bg-mirror)
 };
 
 /// Renders the image on the default Metal GPU device.

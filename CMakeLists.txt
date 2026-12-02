@@ -339,6 +339,8 @@ if(BUILD_TESTING)
     target_include_directories(kerrtrace_sky_direction_regression PRIVATE ${CMAKE_SOURCE_DIR})
     target_compile_options(kerrtrace_sky_direction_regression PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
+    target_compile_definitions(kerrtrace_sky_direction_regression PRIVATE
+        KERRTRACE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME kerrtrace.sky_direction COMMAND kerrtrace_sky_direction_regression)
     set_tests_properties(kerrtrace.sky_direction PROPERTIES TIMEOUT 600)
     find_package(Python3 COMPONENTS Interpreter)

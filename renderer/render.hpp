@@ -348,7 +348,8 @@ static std::vector<RGB> render_image(
                            (float)cp.temp_exponent,
                            (float)cp.interstellar_ramp_exponent,
                            cp.ring_order_view ? 1 : 0,
-                           cp.ring_tint ? 1 : 0};
+                           cp.ring_tint ? 1 : 0,
+                           bg.mirror ? 1 : 0};
         const uint8_t* bg_ptr = bg.px.empty() ? nullptr : bg.px.data();
         const int bg_w = bg.px.empty() ? 0 : bg.w;
         const int bg_h = bg.px.empty() ? 0 : bg.h;

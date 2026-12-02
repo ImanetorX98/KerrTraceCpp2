@@ -61,6 +61,11 @@ the lensing of the background was lost. The direction is within ~0.03 deg of
 r -> infinity. In KS the Cartesian velocity is used as it is: KS axes are flat
 at infinity, and subtracting the BL azimuth twist would put it 0.8 deg off.
 The bundle's sky footprint is the change of that direction across the pixel.
+The sampler brings a direction past a pole back onto the sphere (theta
+reflected, phi + pi) instead of clamping it to the image's edge row, and
+`--bg-mirror` covers half the sky with the image and the other half with its
+mirror, for photos whose left and right edges do not meet (all of
+`assets/backgrounds`: 3:2 photos, seams 2-7x the neighbour step).
 
 ### Disk colour temperature
 Blackbody palette: `T = 6500 K · temp_scale · (6M/r)^q · g`, with `q = 3/4` by

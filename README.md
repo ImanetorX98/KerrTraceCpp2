@@ -164,6 +164,10 @@ Useful flags:
 - `--semi-analytic` / `--elliptic` (legacy alias for `--solver-mode semi-analytic`)
 - `--elliptic-closed` (alias for `--solver-mode elliptic-closed`)
 - `--bg <path>`
+- `--bg-mirror` (background mirrored in longitude: the image covers half the
+  sky and is repeated mirrored over the other half, so its left and right edges
+  always meet. Use it with photos that are not seamless 2:1 360-degree
+  panoramas, such as the images in `assets/backgrounds`)
 - `--legacy-noise` (CPU only: the pre-v0.3 sin hash for the Interstellar/NASA
   disk texture, to reproduce older frames; the default integer hash gives the
   same bits on CPU and Metal)
