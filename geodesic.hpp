@@ -183,6 +183,29 @@ inline void geodesic_rhs(const KNdSMetric& g,
            - g.hamiltonian(r, theta-eps_th, pr, ptheta, pt, pphi)) / (2.0*eps_th);
 }
 
+// ── Direction on the sky of an escaping ray ─────────────────
+// The background is at infinity, so it is looked up by the ray's direction of
+// travel, not by where it crosses the escape sphere: that sphere (1.05 r_obs)
+// is centred on the hole, not on the camera, and the position on it differed
+// from the direction by 11 deg median, 16 deg at most (a=0.9, r_obs=60): the
+// sky looked like a sphere just outside the camera. Far from the hole the BL
+// velocity mapped onto flat Cartesian axes is the asymptotic direction to
+// ~0.01 deg (the deflection left beyond r is ~M/r, and a^2/r^2 is negligible).
+inline void sky_direction(const KNdSMetric& g, const GeodesicState& s,
+                          double& theta_sky, double& phi_sky) {
+    double dr, dth, dpr, dpth;
+    geodesic_rhs(g, s.r, s.theta, s.pr, s.ptheta, s.pt, s.pphi, dr, dth, dpr, dpth);
+    const double dph = dphi_vel(g, s.r, s.theta, s.pt, s.pphi);
+    const double st = std::sin(s.theta), ct = std::cos(s.theta);
+    const double cp = std::cos(s.phi), sp = std::sin(s.phi);
+    const double vr = dr, vt = s.r * dth, vp = s.r * st * dph;   // orthonormal r, theta, phi
+    const double x = st*cp*vr + ct*cp*vt - sp*vp;
+    const double y = st*sp*vr + ct*sp*vt + cp*vp;
+    const double z = ct*vr - st*vt;
+    theta_sky = std::atan2(std::sqrt(x*x + y*y), z);
+    phi_sky   = std::atan2(y, x);
+}
+
 // ── Classic RK4 single step ───────────────────────────────────
 inline void rk4_step(const KNdSMetric& g, GeodesicState& s, double dlam) {
     double dr1,dth1,dpr1,dpth1;

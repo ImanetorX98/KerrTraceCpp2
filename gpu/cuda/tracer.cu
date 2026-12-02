@@ -406,6 +406,25 @@ __device__ double d_crossing(double y0,double y1,double f0,double f1,double h,in
     return -1.0;
 }
 
+// Direction of travel of an escaping ray (mirrors sky_direction, geodesic.hpp):
+// the background is at infinity, so it is looked up by direction, not by the
+// position on r = 1.05 r_obs, which was 11 deg off.
+__device__ void d_sky_direction_BL(double r,double th,double ph,double pr,double pth,double pt,double pp,
+                                   double M,double a,double Q,double L,double& ts,double& ps) {
+    double dr,dth,dpr,dpth; d_rhs(r,th,pr,pth,pt,pp,M,a,Q,L,dr,dth,dpr,dpth);
+    const double dph=d_phi_velocity(r,th,pt,pp,M,a,Q,L);
+    const double st=sin(th),ct=cos(th),cf=cos(ph),sf=sin(ph);
+    const double vr=dr,vt=r*dth,vp=r*st*dph;
+    const double x=st*cf*vr+ct*cf*vt-sf*vp, y=st*sf*vr+ct*sf*vt+cf*vp, z=ct*vr-st*vt;
+    ts=atan2(sqrt(x*x+y*y),z); ps=atan2(y,x);
+}
+// KS Cartesian axes are flat at infinity: no azimuth twist on a direction.
+__device__ void d_sky_direction_KS(double X,double Y,double Z,double pT,double pX,double pY,double pZ,
+                                   double M,double a,double Q,double& ts,double& ps) {
+    double dX,dY,dZ,dpX,dpY,dpZ; d_rhs_KS(X,Y,Z,pT,pX,pY,pZ,M,a,Q,dX,dY,dZ,dpX,dpY,dpZ);
+    ts=atan2(sqrt(dX*dX+dY*dY),dZ); ps=atan2(dY,dX);
+}
+
 __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CUDA cp) {
     GeoPixel result{};
     result.redshift=1.0f; result.magnif=1.0f; result.coverage=1.0f;result._pad[1]=2;
@@ -415,6 +434,7 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
     const double beta=cp.fov_h*(.5*(cp.height-1)-py-cp.pixel_offset_y)/span;
     double gl[4][4];d_gLL(cp.r_obs,cp.theta_obs,M,a,Q,L,gl);
     const double obs_ut=rsqrt(-gl[0][0]);
+    double sky_th=0.0,sky_ph=0.0; bool have_sky=false;   // escape direction of travel
     const double nph=-sin(alpha)*cos(beta);
     const double ep=rsqrt(gl[3][3]-gl[0][3]*gl[0][3]/gl[0][0]);
     const double put=obs_ut-nph*gl[0][3]/gl[0][0]*ep;
@@ -465,6 +485,7 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
                 }
             }
             if(outcome>=0) {
+                if(outcome==0) {d_sky_direction_KS(X,Y,Z,pt,pX,pY,pZ,M,a,Q,sky_th,sky_ph);have_sky=true;}
                 X=x0+event*(X-x0);Y=y0+event*(Y-y0);Z=z0+event*(Z-z0);
                 result.outcome=uint8_t(outcome);break;
             }
@@ -502,9 +523,12 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
                     }
                 }
             }
-            if(outcome>=0){r=r0+event*(r-r0);th=t0+event*(th-t0);ph=f0+event*(ph-f0);result.outcome=uint8_t(outcome);break;}
+            if(outcome>=0){
+                if(outcome==0){d_sky_direction_BL(r,th,ph,pr,pth,pt,pp,M,a,Q,L,sky_th,sky_ph);have_sky=true;}
+                r=r0+event*(r-r0);th=t0+event*(th-t0);ph=f0+event*(ph-f0);result.outcome=uint8_t(outcome);break;}
         }
     }
+    if(have_sky){th=sky_th;ph=sky_ph;}
     result.r=float(r);result.theta_esc=float(th);result.phi_esc=float(ph);
     if(result.outcome==2)result.redshift=0.0f;
     return result;

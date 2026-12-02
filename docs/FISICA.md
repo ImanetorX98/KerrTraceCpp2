@@ -50,6 +50,18 @@ Jacobi matrix `W[:,0]` = deviation in α, `W[:,1]` = deviation in β.
 `|det J|` at disk crossing → magnification → flux correction.
 Reference: James et al. (2015) CQG 32 065001.
 
+### Sky lookup
+The background is at infinity, so an escaping ray reads it at its direction of
+travel when it reaches r_escape = 1.05 r_obs (`sky_direction` in `geodesic.hpp`,
+mirrored by `ks_sky_direction`, the separable tracer, Metal and CUDA), not at
+its position on that sphere. The sphere is centred on the hole, not on the
+camera, and the position was 11 deg off in the median, 16 deg at most (a=0.9,
+r_obs=60): the sky behaved like a sphere just outside the camera, and most of
+the lensing of the background was lost. The direction is within ~0.03 deg of
+r -> infinity. In KS the Cartesian velocity is used as it is: KS axes are flat
+at infinity, and subtracting the BL azimuth twist would put it 0.8 deg off.
+The bundle's sky footprint is the change of that direction across the pixel.
+
 ### Disk colour temperature
 Blackbody palette: `T = 6500 K · temp_scale · (6M/r)^q · g`, with `q = 3/4` by
 default: for a thin disk `σT⁴ = F ∝ r^-3` away from the inner edge, so

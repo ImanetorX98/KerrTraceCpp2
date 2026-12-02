@@ -335,6 +335,12 @@ if(BUILD_TESTING)
         $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
     add_test(NAME kerrtrace.ring_order COMMAND kerrtrace_ring_order_regression)
     set_tests_properties(kerrtrace.ring_order PROPERTIES TIMEOUT 600)
+    add_executable(kerrtrace_sky_direction_regression tests/sky_direction_regression.cpp)
+    target_include_directories(kerrtrace_sky_direction_regression PRIVATE ${CMAKE_SOURCE_DIR})
+    target_compile_options(kerrtrace_sky_direction_regression PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
+    add_test(NAME kerrtrace.sky_direction COMMAND kerrtrace_sky_direction_regression)
+    set_tests_properties(kerrtrace.sky_direction PROPERTIES TIMEOUT 600)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME kerrtrace.cli COMMAND ${Python3_EXECUTABLE}

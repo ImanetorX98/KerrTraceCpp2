@@ -298,7 +298,18 @@ static TraceResult trace_single_separable_kerr(GeodesicState s_bl, const KNdSMet
             const SeparableState x = sep_locate_event(c, s_prev, step_used, best_alpha,
                 [r_escape](const SeparableState& v) { return v.r - r_escape; },
                 [](const SeparableState& v) { return v.ur; });
-            return {Outcome::ESCAPED, r_escape, 1.0, 0.0, x.theta, x.phi};
+            // Direction of travel (see sky_direction): Mino-time velocities
+            // share the factor Sigma, which drops out of a direction.
+            SeparableRate d;
+            kerr_sep_rhs(c, x, d);
+            const double st = std::sin(x.theta), ct = std::cos(x.theta);
+            const double cph = std::cos(x.phi), sph = std::sin(x.phi);
+            const double vr = d.r, vt = x.r * d.theta, vp = x.r * st * d.phi;
+            const double X = st*cph*vr + ct*cph*vt - sph*vp;
+            const double Y = st*sph*vr + ct*sph*vt + cph*vp;
+            const double Z = ct*vr - st*vt;
+            return {Outcome::ESCAPED, r_escape, 1.0, 0.0,
+                    std::atan2(std::sqrt(X*X + Y*Y), Z), std::atan2(Y, X)};
         }
         crossings.advance(s.theta - M_PI/2.0);
     }

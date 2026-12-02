@@ -81,6 +81,46 @@ int main() {
                       << " ring pixels=" << rings << " differ=" << differ << '\n';
             if(!on_gpu || rings==0 || differ>width*height/100) ++failures;
         }
+        // Sky lookup by direction of travel on every GPU path, against the CPU,
+        // with a smooth periodic background (colour = direction) so texture
+        // sampling details do not matter. Position-based lookup was 11 deg off.
+        {
+            BackgroundImage sky; sky.w=720; sky.h=360; sky.px.resize(size_t(sky.w)*sky.h*3);
+            for(int v=0;v<sky.h;++v) for(int u=0;u<sky.w;++u) {
+                const double th=(v+0.5)/sky.h*M_PI, ph=(u+0.5)/sky.w*2*M_PI;
+                const double c[3]={std::cos(th),std::sin(th)*std::cos(ph),std::sin(th)*std::sin(ph)};
+                for(int k=0;k<3;++k) sky.px[(size_t(v)*sky.w+u)*3+k]=uint8_t(127.5+127*c[k]);
+            }
+            const std::pair<CoordinateChart,RaySolverMode> paths[] = {
+                {CoordinateChart::BL, RaySolverMode::STANDARD}, {CoordinateChart::KS, RaySolverMode::STANDARD},
+                {CoordinateChart::BL, RaySolverMode::SEMI_ANALYTIC}};
+            for (const auto& [chart, solver] : paths) {
+                ColorParams colors;
+                auto gpu=render_image(width,height,frame,sky,false,solver,chart,Integrator::RK4_DOUBLING,
+                    controls,1,1,0,0,IntersectionMode::HERMITE,0,false,false,false,colors);
+                const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
+                KGeoMeta meta;
+                auto geo=trace_geodesics(width,height,frame,false,solver,chart,Integrator::RK4_DOUBLING,
+                    controls,0,0,1,0,0,&colors,&meta);
+                auto cpu=colorize_buffer(geo,width,height,colors,sky,1,frame.a,
+                    meta.r_isco,meta.r_disk_in,meta.r_disk_out);
+                double total=0; int n=0;
+                for(int y=1;y<height-1;++y) for(int x=1;x<width-1;++x) {
+                    bool interior=true;   // sky pixels away from any silhouette
+                    for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx)
+                        interior=interior && geo[(y+dy)*width+x+dx].outcome==0;
+                    if(!interior) continue;
+                    const int i=y*width+x;
+                    total+=(std::abs(int(gpu[i].r)-cpu[i].r)+std::abs(int(gpu[i].g)-cpu[i].g)
+                            +std::abs(int(gpu[i].b)-cpu[i].b))/3.0; ++n;
+                }
+                const double mae=total/std::max(n,1);
+                std::cout << "Metal sky lookup chart=" << int(chart) << " solver=" << solver_mode_name(solver)
+                          << " on_gpu=" << on_gpu << " sky pixels=" << n << " RGB MAE=" << mae << '\n';
+                if(!on_gpu || n<500 || mae>1.5) ++failures;
+            }
+        }
+
         // --ring-refine on the GPU: few pixels change, and the refined GPU frame
         // is closer to the refined CPU frame than the unrefined one is.
         {

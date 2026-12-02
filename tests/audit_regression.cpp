@@ -235,7 +235,7 @@ void cuda_trace_tests() {
         KNdSParams_CUDA kp{1,spin,0,0,g.r_horizon(),g.r_isco(),12};
         CameraParams_CUDA cp{40,camera.theta_obs,camera.phi_obs,camera.fov_h,width,height,
             chart,60000,1,1,1e-9,.25,-.25};
-        int different=0,common=0;double max_dr=0,max_g=0;
+        int different=0,common=0,escapes=0;double max_dr=0,max_g=0,max_sky=0;
         for(int y=0;y<height;++y)for(int x=0;x<width;++x) {
             auto gpu=d_trace_one(x,y,kp,cp);
             auto s=camera.pixel_ray(x,y,g,.25,-.25);
@@ -246,11 +246,19 @@ void cuda_trace_tests() {
                 ++common;max_dr=std::max(max_dr,std::abs(gpu.r-cpu.r));
                 max_g=std::max(max_g,std::abs(gpu.redshift-cpu.redshift));
             }
+            if(gpu.outcome==0 && cpu.out==Outcome::ESCAPED) {   // sky by direction of travel
+                ++escapes;
+                const double c=std::sin(gpu.theta_esc)*std::sin(cpu.theta_esc)
+                    *std::cos(gpu.phi_esc-cpu.phi_esc)+std::cos(gpu.theta_esc)*std::cos(cpu.theta_esc);
+                max_sky=std::max(max_sky,std::acos(std::min(1.0,c))*180/M_PI);
+            }
         }
         std::cout<<"CUDA host trace spin="<<spin<<" chart="<<chart<<" outcome differences="<<different
-                 <<" common="<<common<<" max dr="<<max_dr<<" max dg="<<max_g<<'\n';
+                 <<" common="<<common<<" max dr="<<max_dr<<" max dg="<<max_g
+                 <<" escapes="<<escapes<<" max sky angle="<<max_sky<<" deg\n";
         check(different<=2 && common>150 && max_dr<.002 && max_g<.001,
               "actual CUDA tracing function agrees with CPU, including subpixel offsets");
+        check(escapes>100 && max_sky<0.05,"CUDA looks the sky up by the same direction of travel as the CPU");
     }
 }
 }
