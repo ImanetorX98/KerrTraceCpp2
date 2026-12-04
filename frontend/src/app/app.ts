@@ -411,6 +411,10 @@ export class App implements OnInit, OnDestroy {
   setSceneMode(mode: 'black_hole' | 'wormhole') {
     this.params.scene_mode = mode;
     this.params.wormhole = (mode === 'wormhole');
+    // The throat shows the whole local sky in a ring and the whole remote sky
+    // inside, so a mirrored background puts its fold in view and doubles every
+    // feature left and right. Off on entering the wormhole; still selectable.
+    if (mode === 'wormhole') this.params.bg_mirror = false;
     if (mode === 'black_hole') {
       this.syncIntegrationChartForMetric(true);
     }
