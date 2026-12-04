@@ -130,7 +130,7 @@ nome o dimensione, incrementa comunque `KGEO_VERSION`.
 | `outcome` | 0 = fuga, 1 = disco, 2 = orizzonte, 3 = universo B |
 | `r`, `phi_disk` | punto d'impatto sul disco |
 | `redshift` | rapporto di frequenza fra camera statica finita ed emettitore |
-| `magnif` | `\|det J\|` del fascio (1 in single-ray) |
+| `magnif` | `\|det ∂(r, r φ)/∂(α, β)\|` del fascio: area sul disco per steradiante, in M²/sr, non una magnificazione adimensionale (1 in single-ray) |
 | `theta_esc`, `phi_esc` | direzione di fuga, per lo sfondo |
 | `fp_dr_*`, `fp_dphi_*` | impronta del pixel **sul disco** |
 | `sky_dth_*`, `sky_dph_*` | impronta del pixel **sulla sfera celeste** |

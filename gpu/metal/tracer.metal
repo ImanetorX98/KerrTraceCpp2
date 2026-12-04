@@ -2645,6 +2645,103 @@ static RayTraceResultBL trace_standard_chart_from_angles(float alpha, float beta
                                          max_steps, step_init, integrator_tol, cp_cfg);
 }
 
+// The bundle's |det J| at a disk hit, from four rays half a pixel away;
+// mirrors trace_bundle() in ray_bundle.hpp. With anti-fireflies on it also
+// caps the shading redshift at the neighbours' median.
+static float bundle_disk_magnif(float alpha, float beta, RayTraceResultBL c,
+                                KNdSParams kp, CameraParams cp,
+                                thread float& shade_redshift) {
+    float magnif = 1.0f;
+    const bool anti_fireflies = (cp.anti_fireflies != 0);
+    const float M = kp.M, a = kp.a, Q = kp.Q, L = kp.Lambda;
+    const float eps = cp.fov_h / float(max(cp.width, 1)) * 0.5f;
+    if (eps > 1e-8f) {
+        const RayTraceResultBL ap = trace_standard_chart_from_angles(
+            alpha + eps, beta, M, a, Q, L,
+            cp.r_obs, cp.theta_obs, cp.phi_obs,
+            kp.r_horizon, kp.r_isco, kp.r_disk_out,
+            cp.chart, cp.intersection_mode, cp.integrator_mode,
+            cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+        const RayTraceResultBL am = trace_standard_chart_from_angles(
+            alpha - eps, beta, M, a, Q, L,
+            cp.r_obs, cp.theta_obs, cp.phi_obs,
+            kp.r_horizon, kp.r_isco, kp.r_disk_out,
+            cp.chart, cp.intersection_mode, cp.integrator_mode,
+            cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+        const RayTraceResultBL bp = trace_standard_chart_from_angles(
+            alpha, beta + eps, M, a, Q, L,
+            cp.r_obs, cp.theta_obs, cp.phi_obs,
+            kp.r_horizon, kp.r_isco, kp.r_disk_out,
+            cp.chart, cp.intersection_mode, cp.integrator_mode,
+            cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+        const RayTraceResultBL bm = trace_standard_chart_from_angles(
+            alpha, beta - eps, M, a, Q, L,
+            cp.r_obs, cp.theta_obs, cp.phi_obs,
+            kp.r_horizon, kp.r_isco, kp.r_disk_out,
+            cp.chart, cp.intersection_mode, cp.integrator_mode,
+            cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+
+        if (ap.outcome == 1 && am.outcome == 1 && bp.outcome == 1 && bm.outcome == 1) {
+            const float dr_da = (ap.r_hit - am.r_hit) / (2.0f * eps);
+            const float dr_db = (bp.r_hit - bm.r_hit) / (2.0f * eps);
+            const float dphi_da = wrap_delta_phi(ap.phi_hit - am.phi_hit) / (2.0f * eps);
+            const float dphi_db = wrap_delta_phi(bp.phi_hit - bm.phi_hit) / (2.0f * eps);
+            // The footprint lives in (dr, r dphi): |det| is a disk area per
+            // unit solid angle, as on the CPU.
+            const float jac_center = abs(dr_da * dphi_db - dr_db * dphi_da) * c.r_hit;
+
+            if (!anti_fireflies) {
+                magnif = max(jac_center, 1e-12f);
+            } else {
+                const float dr_da_pp = (ap.r_hit - c.r_hit) / eps;
+                const float dr_db_pp = (bp.r_hit - c.r_hit) / eps;
+                const float dphi_da_pp = wrap_delta_phi(ap.phi_hit - c.phi_hit) / eps;
+                const float dphi_db_pp = wrap_delta_phi(bp.phi_hit - c.phi_hit) / eps;
+                const float jac_pp = abs(dr_da_pp * dphi_db_pp - dr_db_pp * dphi_da_pp) * c.r_hit;
+
+                const float dr_da_mm = (c.r_hit - am.r_hit) / eps;
+                const float dr_db_mm = (c.r_hit - bm.r_hit) / eps;
+                const float dphi_da_mm = wrap_delta_phi(c.phi_hit - am.phi_hit) / eps;
+                const float dphi_db_mm = wrap_delta_phi(c.phi_hit - bm.phi_hit) / eps;
+                const float jac_mm = abs(dr_da_mm * dphi_db_mm - dr_db_mm * dphi_da_mm) * c.r_hit;
+
+                const float jac_robust = median3v(jac_center, jac_pp, jac_mm);
+                const float r_med = median5v(c.r_hit, ap.r_hit, am.r_hit, bp.r_hit, bm.r_hit);
+                const float red_med = median5v(c.redshift, ap.redshift, am.redshift,
+                                               bp.redshift, bm.redshift);
+                const float r_dev = max(max(abs(ap.r_hit - c.r_hit), abs(am.r_hit - c.r_hit)),
+                                        max(abs(bp.r_hit - c.r_hit), abs(bm.r_hit - c.r_hit)));
+                const float red_dev = max(max(abs(ap.redshift - c.redshift), abs(am.redshift - c.redshift)),
+                                          max(abs(bp.redshift - c.redshift), abs(bm.redshift - c.redshift)));
+                const float phi_dev = max(max(abs(wrap_delta_phi(ap.phi_hit - c.phi_hit)),
+                                              abs(wrap_delta_phi(am.phi_hit - c.phi_hit))),
+                                          max(abs(wrap_delta_phi(bp.phi_hit - c.phi_hit)),
+                                              abs(wrap_delta_phi(bm.phi_hit - c.phi_hit))));
+                const float r_tol = max(0.35f, 0.06f * max(c.r_hit, 1.0f));
+                const float red_tol = max(0.35f, 0.35f * max(abs(red_med), 1.0f));
+                const bool unstable =
+                    !isfinite(jac_robust) || !isfinite(r_med) || !isfinite(red_med) ||
+                    (jac_robust <= 1e-12f) ||
+                    (r_dev > r_tol) ||
+                    (red_dev > red_tol) ||
+                    (phi_dev > 1.20f);
+
+                magnif = max(jac_robust, 1e-12f);
+                if (unstable) {
+                    // At branch discontinuities we damp spikes instead of replacing hit data.
+                    magnif = max(magnif, 2.0f);
+                }
+                if (isfinite(red_med)) {
+                    const float red_cap = red_med + red_tol;
+                    shade_redshift = min(shade_redshift, red_cap);
+                }
+            }
+        }
+    }
+
+    return magnif;
+}
+
 // ── Main compute implementation (shared by all entry kernels) ─
 static inline void trace_pixel_impl(
     device uint32_t*   output,
@@ -2692,94 +2789,9 @@ static inline void trace_pixel_impl(
         }
 
         if (c.outcome == 1) {
-            const bool anti_fireflies = (cp.anti_fireflies != 0);
-            float shade_r_hit = c.r_hit;
             float shade_redshift = c.redshift;
-            float magnif = 1.0f;
-            const float eps = cp.fov_h / float(max(cp.width, 1)) * 0.5f;
-            if (eps > 1e-8f) {
-                const RayTraceResultBL ap = trace_standard_chart_from_angles(
-                    alpha + eps, beta, M, a, Q, L,
-                    cp.r_obs, cp.theta_obs, cp.phi_obs,
-                    kp.r_horizon, kp.r_isco, kp.r_disk_out,
-                    cp.chart, cp.intersection_mode, cp.integrator_mode,
-                    cp.max_steps, cp.step_init, cp.integrator_tol, cp);
-                const RayTraceResultBL am = trace_standard_chart_from_angles(
-                    alpha - eps, beta, M, a, Q, L,
-                    cp.r_obs, cp.theta_obs, cp.phi_obs,
-                    kp.r_horizon, kp.r_isco, kp.r_disk_out,
-                    cp.chart, cp.intersection_mode, cp.integrator_mode,
-                    cp.max_steps, cp.step_init, cp.integrator_tol, cp);
-                const RayTraceResultBL bp = trace_standard_chart_from_angles(
-                    alpha, beta + eps, M, a, Q, L,
-                    cp.r_obs, cp.theta_obs, cp.phi_obs,
-                    kp.r_horizon, kp.r_isco, kp.r_disk_out,
-                    cp.chart, cp.intersection_mode, cp.integrator_mode,
-                    cp.max_steps, cp.step_init, cp.integrator_tol, cp);
-                const RayTraceResultBL bm = trace_standard_chart_from_angles(
-                    alpha, beta - eps, M, a, Q, L,
-                    cp.r_obs, cp.theta_obs, cp.phi_obs,
-                    kp.r_horizon, kp.r_isco, kp.r_disk_out,
-                    cp.chart, cp.intersection_mode, cp.integrator_mode,
-                    cp.max_steps, cp.step_init, cp.integrator_tol, cp);
-
-                if (ap.outcome == 1 && am.outcome == 1 && bp.outcome == 1 && bm.outcome == 1) {
-                    const float dr_da = (ap.r_hit - am.r_hit) / (2.0f * eps);
-                    const float dr_db = (bp.r_hit - bm.r_hit) / (2.0f * eps);
-                    const float dphi_da = wrap_delta_phi(ap.phi_hit - am.phi_hit) / (2.0f * eps);
-                    const float dphi_db = wrap_delta_phi(bp.phi_hit - bm.phi_hit) / (2.0f * eps);
-                    const float jac_center = abs(dr_da * dphi_db - dr_db * dphi_da);
-
-                    if (!anti_fireflies) {
-                        magnif = max(jac_center, 1e-12f);
-                    } else {
-                        const float dr_da_pp = (ap.r_hit - c.r_hit) / eps;
-                        const float dr_db_pp = (bp.r_hit - c.r_hit) / eps;
-                        const float dphi_da_pp = wrap_delta_phi(ap.phi_hit - c.phi_hit) / eps;
-                        const float dphi_db_pp = wrap_delta_phi(bp.phi_hit - c.phi_hit) / eps;
-                        const float jac_pp = abs(dr_da_pp * dphi_db_pp - dr_db_pp * dphi_da_pp);
-
-                        const float dr_da_mm = (c.r_hit - am.r_hit) / eps;
-                        const float dr_db_mm = (c.r_hit - bm.r_hit) / eps;
-                        const float dphi_da_mm = wrap_delta_phi(c.phi_hit - am.phi_hit) / eps;
-                        const float dphi_db_mm = wrap_delta_phi(c.phi_hit - bm.phi_hit) / eps;
-                        const float jac_mm = abs(dr_da_mm * dphi_db_mm - dr_db_mm * dphi_da_mm);
-
-                        const float jac_robust = median3v(jac_center, jac_pp, jac_mm);
-                        const float r_med = median5v(c.r_hit, ap.r_hit, am.r_hit, bp.r_hit, bm.r_hit);
-                        const float red_med = median5v(c.redshift, ap.redshift, am.redshift,
-                                                       bp.redshift, bm.redshift);
-                        const float r_dev = max(max(abs(ap.r_hit - c.r_hit), abs(am.r_hit - c.r_hit)),
-                                                max(abs(bp.r_hit - c.r_hit), abs(bm.r_hit - c.r_hit)));
-                        const float red_dev = max(max(abs(ap.redshift - c.redshift), abs(am.redshift - c.redshift)),
-                                                  max(abs(bp.redshift - c.redshift), abs(bm.redshift - c.redshift)));
-                        const float phi_dev = max(max(abs(wrap_delta_phi(ap.phi_hit - c.phi_hit)),
-                                                      abs(wrap_delta_phi(am.phi_hit - c.phi_hit))),
-                                                  max(abs(wrap_delta_phi(bp.phi_hit - c.phi_hit)),
-                                                      abs(wrap_delta_phi(bm.phi_hit - c.phi_hit))));
-                        const float r_tol = max(0.35f, 0.06f * max(c.r_hit, 1.0f));
-                        const float red_tol = max(0.35f, 0.35f * max(abs(red_med), 1.0f));
-                        const bool unstable =
-                            !isfinite(jac_robust) || !isfinite(r_med) || !isfinite(red_med) ||
-                            (jac_robust <= 1e-12f) ||
-                            (r_dev > r_tol) ||
-                            (red_dev > red_tol) ||
-                            (phi_dev > 1.20f);
-
-                        magnif = max(jac_robust, 1e-12f);
-                        if (unstable) {
-                            // At branch discontinuities we damp spikes instead of replacing hit data.
-                            magnif = max(magnif, 2.0f);
-                        }
-                        if (isfinite(red_med)) {
-                            const float red_cap = red_med + red_tol;
-                            shade_redshift = min(shade_redshift, red_cap);
-                        }
-                    }
-                }
-            }
-
-            colour = disk_color_abgr(shade_r_hit, c.phi_hit, shade_redshift, magnif,
+            const float magnif = bundle_disk_magnif(alpha, beta, c, kp, cp, shade_redshift);
+            colour = disk_color_abgr(c.r_hit, c.phi_hit, shade_redshift, magnif,
                                      M, a, kp.r_isco, kp.r_disk_out, cp, c.ring_order);
             output[py * width + px] = colour;
             return;
