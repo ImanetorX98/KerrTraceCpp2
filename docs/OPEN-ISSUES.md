@@ -5,7 +5,7 @@ Solo ciò che è aperto oggi, con un rimando alla voce del backlog in
 le misure nel commit o nella PR. Il diario storico con le diagnosi è in
 [STORICO-PROBLEMI-2026-09.md](STORICO-PROBLEMI-2026-09.md).
 
-Ultimo allineamento: 28 novembre 2026.
+Ultimo allineamento: 4 dicembre 2026.
 
 ## Fisica e resa
 
@@ -13,6 +13,11 @@ Ultimo allineamento: 28 novembre 2026.
   lo spin attraverso lo zero il disco si ribalta.
 - **Residui Metal sul bordo del disco visto di taglio** (A6): 21 pixel con errore
   > 48 livelli a 4K, da differenze di traiettoria FP32.
+- **`--bundle-magnification` è di fatto un oscuramento costante.** Moltiplica la
+  luminanza per `clamp(1/|det J|, 0.05, max)`, ma `|det J|` è un'area per
+  steradiante (C3): 375–10⁶ M²/sr con la camera a r = 60, quindi il fattore è 0.05
+  ovunque. Opzione artistica, spenta di default; da ridefinire o togliere, non da
+  normalizzare alla mediana.
 
 ## Solver ellittico (`--elliptic-closed`)
 

@@ -21,7 +21,8 @@ struct GeoPixel {
                         // 1 = first photon ring...; saturates at 255; 0 if not a disk hit
     float   r;          // BL radius at disk crossing (or final r)
     float   redshift;   // g = ν_obs/ν_em
-    float   magnif;     // flux magnification (bundle mode; 1 in single-ray)
+    float   magnif;     // bundle |det d(r, r phi)/d(alpha, beta)|: disk area per
+                        // steradian, M^2/sr, not a magnification; 1 in single-ray
     float   phi_disk;   // BL azimuthal angle at disk crossing (0 if not disk hit)
     float   theta_esc;  // direction at escape (background lookup)
     float   phi_esc;

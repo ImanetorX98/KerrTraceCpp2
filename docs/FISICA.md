@@ -47,7 +47,15 @@ RK4-doubling: 1 full step + 2 half steps, Richardson factor = 2⁴−1 = 15.
 Variational equations `d(δz)/dλ = M(z)·δz` alongside main geodesic.
 `M = J_s · Hess(H)`, Hessian by central finite differences.
 Jacobi matrix `W[:,0]` = deviation in α, `W[:,1]` = deviation in β.
-`|det J|` at disk crossing → magnification → flux correction.
+All'attraversamento del disco la deviazione è proiettata sulla superficie
+d'intersezione e presa nel piano del disco come `(δr, r δφ)`. `magnif = |det J|`
+con `J = ∂(r, r φ)/∂(α, β)` è quindi un'area sul disco per unità di angolo solido
+(M²/sr): non una magnificazione adimensionale e non normalizzata, ~10³–10⁶ per una
+camera a r = 60 M. Serve come impronta per filtrare l'emissione, non come fattore
+di flusso: per Liouville la brillanza di un disco risolto è g⁴ volte quella
+emessa, qualunque sia l'impronta. Metal calcola lo stesso determinante da quattro
+raggi a mezzo pixel di distanza (`bundle_disk_magnif`). Entrambi sono confrontati
+con raggi singoli vicini (`kerrtrace.magnif`, `kerrtrace.metal_magnif`).
 Reference: James et al. (2015) CQG 32 065001.
 
 ### Sky lookup

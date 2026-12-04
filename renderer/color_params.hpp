@@ -82,7 +82,9 @@ struct ColorParams {
     bool   zero_torque_taper = false; // multiply intensity by (1-sqrt(r_isco/r)): zero at ISCO, physical inner BC
     // Artificial: let the ray-bundle magnification modulate the disk luminance.
     // OFF by default because it is not physical for a resolved disk (see
-    // magnif_luma_scale).  When on, the value is normalised frame-wide first.
+    // magnif_luma_scale).  No normalisation: |det J| is an area per steradian,
+    // hundreds or more, so 1/|det J| sits on the 0.05 floor for any camera
+    // that is not right next to the disk.
     bool   bundle_magnif_luma = false;
     double bundle_magnif_max  = 5.0;   // ceiling of the 1/|det J| factor when on
     // Average the disk emission over the bundle's footprint instead of sampling

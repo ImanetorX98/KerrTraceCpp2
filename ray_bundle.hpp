@@ -7,7 +7,7 @@
 //  deforms as it propagates through the curved spacetime; its
 //  shape at the disk tells us:
 //    • which region of the disk contributes to this pixel
-//    • how much magnification / demagnification is applied
+//    • how much disk area one unit of solid angle covers
 //    • a smooth, flicker-free luminosity estimate
 //
 //  ── Implementation: variational (Jacobi-field) equations ─────
@@ -37,7 +37,11 @@
 //
 //  At disk crossing the 4×2 matrix W projects onto the disk's
 //  (r, φ) plane, giving a 2×2 Jacobi map J.
-//  |det J| is the solid-angle / disk-area ratio → magnification.
+//  |det J| is disk area per unit solid angle, in M^2/sr: the
+//  in-plane displacement (dr, r dphi) per screen angle (alpha, beta).
+//  Not a dimensionless magnification and not normalised; values of
+//  10^3 to 10^6 are ordinary for a camera at r = 60
+//  (tests/magnif_regression.cpp checks it against neighbouring rays).
 //
 //  References:
 //    James et al. (2015) CQG 32 065001  [DNGR / Interstellar]
@@ -320,7 +324,7 @@ struct BundleResult {
     bool   disk_hit    = false;
     double r_hit       = 0.0;
     double redshift    = 1.0;
-    double magnif      = 1.0;  ///< |det J|  — solid-angle magnification
+    double magnif      = 1.0;  ///< |det d(r, r phi)/d(alpha, beta)|: disk area per steradian
     double theta_esc   = 0.0;  ///< final θ on escape (for background lookup)
     double phi_esc     = 0.0;  ///< final φ on escape
     double phi_disk    = 0.0;  ///< BL azimuthal angle at disk crossing
@@ -515,13 +519,7 @@ static BundleResult trace_bundle(int px, int py,
                 const double red = g.disk_frequency_shift(
                     r_hit, bs.geo.pt, bs.geo.pphi, observer_frequency);
 
-                // ── Jacobi map  J: screen (α,β) → disk (r,φ) ────
-                // Project the (r,θ) sub-block of W onto the disk tangent plane.
-                // At equatorial crossing (θ≈π/2), φ-variation ≈ W[1]/sinθ·(dφ/dθ)
-                // but more directly: use W[0] (δr) and approximate δφ from W[1]
-                // via the disk metric: dφ ≈ (dθ/dr_disk) · W[1] ... complex.
-                // Simpler: use only the 2×2 sub-block (δr, δθ) as proxy for
-                // (δr_disk, δφ_disk)  — gives the right shape up to a constant.
+                // ── Jacobi map  J: screen (α,β) → disk (r, r φ) ────
                 // Footprint in the plane of the disk.
                 //
                 // Two corrections over the old code, both needed. First, the
