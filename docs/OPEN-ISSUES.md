@@ -47,11 +47,3 @@ Corretto in B2; restano, da togliere solo dopo validazione:
 
 - **CUDA** non è mai stato compilato ed eseguito su una GPU NVIDIA: i test
   coprono solo il codice host.
-
-## Pulizia (D5)
-
-- Build vecchie: `build_cpu/` (configurata con un cmake x86 che non gira più),
-  `build/kerr_tracer_metal` (avanzo di un layout precedente), `build_audit/`,
-  `build_edge/`, `build_fixes/`.
-- Rami remoti già integrati in `main`; `falling-camera-wip` invece non lo è e va
-  tenuto.
