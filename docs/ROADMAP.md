@@ -36,11 +36,10 @@ quando le due suite (`build/` Metal, `build_rcpu/` CPU) passano.
 
 ## Backlog
 
-Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo nero e rampa Interstellar), C4 e C4b: ordine degli anelli, `--ring-order-view`, `--ring-tint`, `--ring-refine`, su CPU e Metal (PR #8–#13). D8: cielo letto per direzione di volo, poli, `--bg-mirror` (PR #15–#16); trovato e corretto anche l'orizzonte dei fasci (PR #14). C3: `magnif` è un'area sul disco per steradiante, validata contro raggi vicini; Metal ometteva il fattore r (PR #18).
+Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo nero e rampa Interstellar), C4 e C4b: ordine degli anelli, `--ring-order-view`, `--ring-tint`, `--ring-refine`, su CPU e Metal (PR #8–#13). D8: cielo letto per direzione di volo, poli, `--bg-mirror` (PR #15–#16); trovato e corretto anche l'orizzonte dei fasci (PR #14). C3: `magnif` è un'area sul disco per steradiante, validata contro raggi vicini; Metal ometteva il fattore r (PR #18). D5: tolte sei build vecchie, sei rami remoti e due locali già in `main`, il worktree `navigate-stable-test` e i `.kgeo` v1 illeggibili; restano `falling-camera-wip` e il worktree `feature/photon-ring-multipass` (riferimento per C4c).
 
 | ID | voce | effort | note |
 |---|---|---|---|
-| D5 | inventario e pulizia di build e rami vecchi | S | mostrare l'elenco prima di cancellare; tenere `falling-camera-wip` |
 | B4 | export NumPy integrato nella CLI | M | oggi c'è `kgeo_to_npy` |
 | A3 | palette NASA e stratificata su Metal | M / L | |
 | A2 | blackbody Metal "slavato" | M diagnosi | non riprodotto: prima un caso |

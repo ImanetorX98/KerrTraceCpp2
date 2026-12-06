@@ -305,12 +305,13 @@ sulla CPU. Ora è la casella "Salva geometria", attiva di default solo con il ba
 cmake -B build_rcpu -DUSE_METAL=OFF && cmake --build build_rcpu -j8   # CPU + kerr_tracer_metal
 cmake -B build      -DUSE_METAL=ON  && cmake --build build -j8        # Metal: kerr_tracer
 cmake -B build      -DUSE_CUDA=ON   && cmake --build build -j8        # CUDA (Linux/Windows, nvcc)
-ctest --test-dir build_rcpu && ctest --test-dir build                 # 24 test ciascuna
+ctest --test-dir build_rcpu && ctest --test-dir build                 # 26 test ciascuna
 ```
 
-Su questa macchina `build_cpu/` è una build vecchia, configurata con un cmake x86
-che non gira più: non usarla (vedi D5). Dopo un build controllare la data del
-binario.
+Le uniche build sono `build/` e `build_rcpu/`; il server usa solo le cartelle
+`build*` con un `kerrtrace-binaries.json`. Le build vecchie (`build_cpu/`,
+`build_audit/`…) sono state tolte in D5: non ricrearle con quei nomi. Dopo un
+build controllare la data del binario.
 
 **Quale binario ha Metal.** Con `USE_METAL=ON` è `kerr_tracer`; con `USE_METAL=OFF`
 su macOS è il `kerr_tracer_metal` costruito accanto. Una cartella riconfigurata da
