@@ -36,11 +36,10 @@ quando le due suite (`build/` Metal, `build_rcpu/` CPU) passano.
 
 ## Backlog
 
-Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo nero e rampa Interstellar), C4 e C4b: ordine degli anelli, `--ring-order-view`, `--ring-tint`, `--ring-refine`, su CPU e Metal (PR #8–#13). D8: cielo letto per direzione di volo, poli, `--bg-mirror` (PR #15–#16); trovato e corretto anche l'orizzonte dei fasci (PR #14). C3: `magnif` è un'area sul disco per steradiante, validata contro raggi vicini; Metal ometteva il fattore r (PR #18). D5: tolte sei build vecchie, sei rami remoti e due locali già in `main`, il worktree `navigate-stable-test` e i `.kgeo` v1 illeggibili; restano `falling-camera-wip` e il worktree `feature/photon-ring-multipass` (riferimento per C4c).
+Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo nero e rampa Interstellar), C4 e C4b: ordine degli anelli, `--ring-order-view`, `--ring-tint`, `--ring-refine`, su CPU e Metal (PR #8–#13). D8: cielo letto per direzione di volo, poli, `--bg-mirror` (PR #15–#16); trovato e corretto anche l'orizzonte dei fasci (PR #14). C3: `magnif` è un'area sul disco per steradiante, validata contro raggi vicini; Metal ometteva il fattore r (PR #18). D5: tolte sei build vecchie, sei rami remoti e due locali già in `main`, il worktree `navigate-stable-test` e i `.kgeo` v1 illeggibili; restano `falling-camera-wip` e il worktree `feature/photon-ring-multipass` (riferimento per C4c). B4: `kerr_tracer --npy <prefisso>` scrive `.npy` e `.json` identici a `kgeo_to_npy`, senza `.kgeo` intermedio; lo scrittore è uno solo, `tools/kgeo_npy.hpp` (PR #21). A 1080p la conversione costava 0.07 s contro 23.5 s di tracciamento: si risparmia il file intermedio (133 MB), non tempo.
 
 | ID | voce | effort | note |
 |---|---|---|---|
-| B4 | export NumPy integrato nella CLI | M | oggi c'è `kgeo_to_npy` |
 | A3 | palette NASA e stratificata su Metal | M / L | |
 | A2 | blackbody Metal "slavato" | M diagnosi | non riprodotto: prima un caso |
 | A6 | tolleranza minima Metal, residui sul bordo del disco | M | 21 pixel a 4K, disco di taglio |

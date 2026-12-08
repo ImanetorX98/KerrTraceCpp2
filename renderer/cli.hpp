@@ -5,6 +5,7 @@
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
 #include "provenance.hpp"
+#include "../tools/kgeo_npy.hpp"
 
 // ── File I/O ──────────────────────────────────────────────────
 static void write_png(const char* path, const std::vector<RGB>& img, int W, int H) {
@@ -101,6 +102,7 @@ static int run_cli(int argc, char** argv) {
     // ── Two-phase modes ───────────────────────────────────────
     bool        geo_only    = false;
     std::string geo_file;         // path for .kgeo output (geo_only) or input (color_only)
+    std::string npy_prefix;       // --npy: also write <prefix>.npy + <prefix>.json (kgeo_npy.hpp)
     bool        color_only  = false;
 
     // ── Bake mode ─────────────────────────────────────────────
@@ -343,6 +345,7 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--geo-only")             geo_only  = true;
         if (arg=="--geo-file" && i+1<argc) geo_file  = argv[++i];
         if (arg=="--color-only"&& i+1<argc){ color_only=true; geo_file=argv[++i]; }
+        if (arg=="--npy"      && i+1<argc) npy_prefix = argv[++i];
 
         // Bake mode (batch stdin loop: one process, many frames)
         if (arg=="--bake-mode") bake_mode = true;
@@ -486,6 +489,10 @@ static int run_cli(int argc, char** argv) {
             std::cerr << "Error: cannot load " << geo_file << "\n"; return 1;
         }
         warn_kgeo_visibility(provenance, cp);
+        if (!npy_prefix.empty()) {
+            if (!write_kgeo_npy(npy_prefix, geo, meta, provenance)) return 1;
+            std::cout << "NumPy saved: " << npy_prefix << ".npy\n";
+        }
         int gW=(int)meta.W, gH=(int)meta.H;
         std::cout << "Loaded: " << geo_file << "  " << gW << "x" << gH
                   << "  a=" << meta.a_bh << "  r_isco=" << meta.r_isco << "\n"
@@ -534,7 +541,7 @@ static int run_cli(int argc, char** argv) {
         return eff;
     };
     const BackendRequest backend_request{arg_spacetime, chart, solver_mode, intg, use_bundles,
-                                         Q_bh, Lam, gpu_fp64, geo_only || !geo_file.empty()};
+                                         Q_bh, Lam, gpu_fp64, geo_only || !geo_file.empty() || !npy_prefix.empty()};
     auto integration_mode_tag = [&]()->std::string {
         const CoordinateChart eff_chart = effective_chart_for_naming(chart);
         const char* out_chart_tag = (chart == CoordinateChart::GKS)
@@ -677,16 +684,23 @@ static int run_cli(int argc, char** argv) {
                       << std::fixed << std::setprecision(1)
                       << W*H/elapsed/1e3 << " kpix/s)\n";
 
-            std::string kgeo_path = geo_file.empty()
-                ? std::string(OUT_DIR)+"/"+res_tag
-                  +"_"+std::to_string(W)+"x"+std::to_string(H)
-                  +"_"+mode_backend_tag
-                  +"_"+make_ts()+".kgeo"
-                : geo_file;
-            save_kgeo(kgeo_path.c_str(), geo, meta,
-                      kgeo_provenance(W, H, fp, use_bundles, solver_mode, chart, intg, int_ctl,
-                                      M_bh, Q_bh, Lam, cp, "cpu"));
-            std::cout << "Geo saved: " << kgeo_path << "\n";
+            const KGeoProvenance prov = kgeo_provenance(W, H, fp, use_bundles, solver_mode, chart,
+                                                        intg, int_ctl, M_bh, Q_bh, Lam, cp, "cpu");
+            // --npy alone writes no .kgeo: the NumPy file replaces it.
+            if (!geo_file.empty() || npy_prefix.empty()) {
+                std::string kgeo_path = geo_file.empty()
+                    ? std::string(OUT_DIR)+"/"+res_tag
+                      +"_"+std::to_string(W)+"x"+std::to_string(H)
+                      +"_"+mode_backend_tag
+                      +"_"+make_ts()+".kgeo"
+                    : geo_file;
+                save_kgeo(kgeo_path.c_str(), geo, meta, prov);
+                std::cout << "Geo saved: " << kgeo_path << "\n";
+            }
+            if (!npy_prefix.empty()) {
+                if (!write_kgeo_npy(npy_prefix, geo, meta, kgeo_file_provenance(prov))) return 1;
+                std::cout << "NumPy saved: " << npy_prefix << ".npy\n";
+            }
         } else {
             // Full render (Phase 1 + Phase 2, optionally save .kgeo)
             std::vector<GeoPixel> geo;
@@ -694,7 +708,8 @@ static int run_cli(int argc, char** argv) {
                                       int_ctl, camera_spp, M_bh, Q_bh, Lam,
                                       intersection_mode, metal_kernel_mode, gpu_fp64,
                                       elliptic_fallback_black, anti_fireflies, cp,
-                                      geo_file.empty() ? nullptr : &geo, debug_elliptic,
+                                      (geo_file.empty() && npy_prefix.empty()) ? nullptr : &geo,
+                                      debug_elliptic,
                                       0.0, 0.0, bg_b);
             double elapsed=get_time()-t0;
             std::cout << "Time: " << elapsed << "s  ("
@@ -712,16 +727,23 @@ static int run_cli(int argc, char** argv) {
             std::cout << "Saved: " << outfile << "\n";
 
             // Optionally save geo file alongside PNG
-            if (!geo_file.empty() && !geo.empty()) {
+            if ((!geo_file.empty() || !npy_prefix.empty()) && !geo.empty()) {
                 KNdSMetric g_tmp(M_bh,fp.a,Q_bh,Lam);
                 KGeoMeta meta{(uint32_t)W,(uint32_t)H,
                               M_bh,fp.a,Q_bh,Lam,
                               g_tmp.r_isco(),g_tmp.r_isco(),fp.disk_out,
                               fp.theta,fp.phi,fp.r_obs};
-                save_kgeo(geo_file.c_str(), geo, meta,
-                          kgeo_provenance(W, H, fp, use_bundles, solver_mode, chart, intg, int_ctl,
-                                          M_bh, Q_bh, Lam, cp, last_render_backend));
-                std::cout << "Geo saved: " << geo_file << "\n";
+                const KGeoProvenance prov = kgeo_provenance(W, H, fp, use_bundles, solver_mode, chart,
+                                                            intg, int_ctl, M_bh, Q_bh, Lam, cp,
+                                                            last_render_backend);
+                if (!geo_file.empty()) {
+                    save_kgeo(geo_file.c_str(), geo, meta, prov);
+                    std::cout << "Geo saved: " << geo_file << "\n";
+                }
+                if (!npy_prefix.empty()) {
+                    if (!write_kgeo_npy(npy_prefix, geo, meta, kgeo_file_provenance(prov))) return 1;
+                    std::cout << "NumPy saved: " << npy_prefix << ".npy\n";
+                }
             }
         }
         return 0;

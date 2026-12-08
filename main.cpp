@@ -9,6 +9,7 @@
 //    Single frame    ./kerr_tracer [--720p] [--theta 80] ...
 //    Geo only        ./kerr_tracer --geo-only [--geo-file out/foo.kgeo]
 //    Color only      ./kerr_tracer --color-only out/foo.kgeo [--exposure 1.5]
+//    NumPy export    any of the above + --npy out/foo  -> out/foo.npy + out/foo.json
 //    Animation       ./kerr_tracer --anim --frames 120 --orbits 1 --720p
 // ============================================================
 #define STB_IMAGE_IMPLEMENTATION
