@@ -130,4 +130,42 @@ in posti diversi). Per riprodurre i frame precedenti: `--legacy-noise`, solo CPU
 (il pianificatore manda la palette Interstellar alla CPU quando è attivo); il
 frame 4K di riferimento rifatto con `--legacy-noise` è identico bit per bit a
 quello del vecchio binario. L'hash `cell_hash` della palette stratificata usa
-ancora il seno, ma quella palette gira solo sulla CPU.
+ancora il seno; dall'8 dicembre (A3) quella palette gira anche su Metal, che
+legge le celle da una tabella calcolata sulla CPU in double.
+
+## Aggiornamento 8 dicembre: i residui sono pixel su una discontinuità (A6)
+
+Stessa scena e cielo nero, Metal (carta KS, default) contro CPU a tolleranza
+1e-9. Metal impiega 1,5 s per frame, la CPU 138 s.
+
+| pixel 4K con errore > | |
+|---|---:|
+| 2 | 167 |
+| 16 | 22 |
+| 48 | 18 |
+
+I 18 pixel oltre 48 livelli sono **tutti** raggi con esito diverso: immagine
+diretta n = 0 contro l'anello n = 1 dietro il bordo anteriore del disco, nelle
+righe y = 1295–1304. Il raggio attraversa il piano a r ≈ 19,99, appena dentro
+il bordo esterno r_out = 20: appena fuori passa oltre e va a colpire il disco
+dall'altra parte, come anello. Nessun pixel con lo stesso esito supera 48 livelli.
+
+Sui 158 pixel con esito diverso, la distanza dal punto in cui cambia esito
+**anche la CPU** è al massimo 0,15 px (mediana 0,02 px). Lo stesso punto
+cambia esito fra carte BL e KS sulla CPU, a entrambe le tolleranze. Non è
+quindi un errore di traiettoria da ridurre con più precisione: è il
+campionamento di una discontinuità con un raggio per pixel.
+
+`--ring-refine 4` su entrambi abbassa l'errore massimo da 216 a 99 livelli; i
+pixel oltre 48 restano 15, perché lo stesso fenomeno si ripete un livello sotto:
+i sotto-raggi cadono a 0,005–0,03 px dalla discontinuità, e un solo sotto-raggio
+luminoso su 16 vale ~50–90 livelli dopo la media in luce lineare. Un margine di
+un pixel attorno all'insieme ricampionato è stato provato e scartato: a 4K non
+cambia nulla (15 pixel oltre 48, massimo 99) e raddoppia i raggi.
+
+Conclusione: nessuna modifica al tracciatore. `kerrtrace.metal_edge` riproduce la
+scena a 1280×720 e verifica che dove l'esito coincide coincida il colore, che
+ogni esito diverso stia entro 0,25 px da un cambio di esito della CPU, che gli
+esiti diversi restino sotto lo 0,05% e che `--ring-refine 4` abbassi l'errore
+massimo. Alzare la tolleranza minima FP32 a 1e-3 lo fa fallire (258 esiti
+diversi, fino a 1 px dalla discontinuità).
