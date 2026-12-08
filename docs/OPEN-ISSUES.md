@@ -11,8 +11,6 @@ Ultimo allineamento: 4 dicembre 2026.
 
 - **Verso di rotazione a `a = 0`** (C2). Il segno di Ω segue quello di a: animando
   lo spin attraverso lo zero il disco si ribalta.
-- **Residui Metal sul bordo del disco visto di taglio** (A6): 21 pixel con errore
-  > 48 livelli a 4K, da differenze di traiettoria FP32.
 - **`--bundle-magnification` è di fatto un oscuramento costante.** Moltiplica la
   luminanza per `clamp(1/|det J|, 0.05, max)`, ma `|det J|` è un'area per
   steradiante (C3): 375–10⁶ M²/sr con la camera a r = 60, quindi il fattore è 0.05
