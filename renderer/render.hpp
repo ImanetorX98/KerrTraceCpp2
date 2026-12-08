@@ -288,9 +288,10 @@ static std::vector<RGB> render_image(
     }
 
     if (can_use_gpu) {
-        KNdSMetric g(M_bh, fp.a, Q_bh, Lam);
+        KNdSMetric g(M_bh, fp.a, Q_bh, Lam, fp.disk_sense);
         const double r_isco = g.r_isco();
-        const double flux_ref = disk_flux_reference(r_isco, fp.disk_out, fp.a, cp);
+        const double flux_ref = disk_flux_reference(r_isco, fp.disk_out,
+                                                       disk_orbit_spin(fp.a, cp.disk_sense), cp);
         Camera cam(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H);
         KNdSParams_C kpc{(float)M_bh,(float)fp.a,(float)Q_bh,(float)Lam,
                          (float)g.r_horizon(),(float)r_isco,(float)fp.disk_out};
@@ -353,7 +354,8 @@ static std::vector<RGB> render_image(
                            bg.mirror ? 1 : 0,
                            cp.disk_rings, cp.disk_sectors,
                            (float)cp.disk_sigma, (float)cp.disk_hue_offset,
-                           (float)cp.nasa_gain};
+                           (float)cp.nasa_gain,
+                           fp.disk_sense};
         const uint8_t* bg_ptr = bg.px.empty() ? nullptr : bg.px.data();
         const int bg_w = bg.px.empty() ? 0 : bg.w;
         const int bg_h = bg.px.empty() ? 0 : bg.h;
@@ -431,10 +433,10 @@ static std::vector<RGB> render_image(
     const bool ks_chart_supported = (std::abs(Lam) <= 1e-15);
     if (plan.cpu_reason) std::cerr << "Info: CUDA using CPU: " << plan.cpu_reason << ".\n";
     if (plan.can_use_gpu) {
-        KNdSMetric g(M_bh, fp.a, Q_bh, Lam);
+        KNdSMetric g(M_bh, fp.a, Q_bh, Lam, fp.disk_sense);
         const double r_isco = g.r_isco();
         Camera cam(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H);
-        KNdSParams_CUDA metric{M_bh,fp.a,Q_bh,Lam,g.r_horizon(),r_isco,fp.disk_out};
+        KNdSParams_CUDA metric{M_bh,fp.a,Q_bh,Lam,g.r_horizon(),r_isco,fp.disk_out,fp.disk_sense};
         CameraParams_CUDA camera{cam.r_obs,cam.theta_obs,cam.phi_obs,cam.fov_h,
             W,H,chart_gpu==CoordinateChart::KS?1:0,ctl.max_steps,
             intersection_mode_code(intersection_mode),ctl.step_init,ctl.tol,

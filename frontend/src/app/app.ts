@@ -90,6 +90,7 @@ export class App implements OnInit, OnDestroy {
     camera_spp: 1,
     background: 'black.png',
     bg_mirror: false,
+    disk_sense: 0,
     save_geo: true,
     ring_order_view: false,
     ring_tint: false,
@@ -921,6 +922,7 @@ export class App implements OnInit, OnDestroy {
     // exponents default to the old look (0.5, linear ramp) so an old preset
     // renders as it did when it was saved.
     if (typeof (next as any).bg_mirror !== 'boolean') next.bg_mirror = false;
+    if (![-1, 0, 1].includes((next as any).disk_sense)) next.disk_sense = 0;
     if (typeof (next as any).save_geo !== 'boolean') next.save_geo = next.backend === 'cpu';
     if (typeof (next as any).ring_order_view !== 'boolean') next.ring_order_view = false;
     if (typeof (next as any).ring_tint !== 'boolean') next.ring_tint = false;
@@ -1071,6 +1073,7 @@ export class App implements OnInit, OnDestroy {
       interstellar_p: this.params.interstellar_p,
       background: this.navBackground ?? this.params.background,
       bg_mirror: this.params.bg_mirror,
+      disk_sense: this.params.disk_sense,
     };
     this.svc.startNavBake(body).subscribe(r => {
       if (r.bakeId) {
@@ -1129,6 +1132,7 @@ export class App implements OnInit, OnDestroy {
       interstellar_p:          this.params.interstellar_p,
       background:              this.navBackground ?? this.params.background,
       bg_mirror:               this.params.bg_mirror,
+      disk_sense:              this.params.disk_sense,
     });
   }
 

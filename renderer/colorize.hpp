@@ -63,6 +63,9 @@ static std::vector<RGB> colorize_buffer(
     const BackgroundImage* bg_b = nullptr)  // Universe B background (wormhole)
 {
     std::vector<RGB> image(W*H, {0,0,0});
+    // From here on the palettes need the spin only for the flux profile, and
+    // there as the orbit sees it.
+    a_bh = disk_orbit_spin(a_bh, cp.disk_sense);
     const double flux_ref = disk_flux_reference(r_isco, r_disk_out, a_bh, cp);
 
     if (debug_elliptic) {

@@ -41,8 +41,11 @@ void physics_tests() {
     ColorParams colors;colors.radial_profile=DiskRadialProfile::PHYSICAL_NT;
     const double isco=KNdSMetric(1,.5,0,0).r_isco();
     for(double radius : {5.,8.,12.}) {
-        const double plus=disk_flux_raw(radius,isco,.5,colors)/disk_flux_reference(isco,12,.5,colors);
-        const double minus=disk_flux_raw(radius,isco,-.5,colors)/disk_flux_reference(isco,12,-.5,colors);
+        // The flux takes the spin as the orbit sees it (C2); a corotating disk
+        // sees +|a| for either sign of a.
+        const double ap=disk_orbit_spin(.5,0), am=disk_orbit_spin(-.5,0);
+        const double plus=disk_flux_raw(radius,isco,ap,colors)/disk_flux_reference(isco,12,ap,colors);
+        const double minus=disk_flux_raw(radius,isco,am,colors)/disk_flux_reference(isco,12,am,colors);
         check(near(plus,minus),"normalized NT proxy is invariant under corotating spin reflection");
     }
     for(double spin : {0.,.5,-.5,.998}) {

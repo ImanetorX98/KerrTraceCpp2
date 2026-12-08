@@ -41,7 +41,7 @@ static std::vector<GeoPixel> trace_geodesics(
         eff_use_bundles = false;
     }
 
-    KNdSMetric g(M_bh, fp.a, Q_bh, Lam);
+    KNdSMetric g(M_bh, fp.a, Q_bh, Lam, fp.disk_sense);
     CoordinateChart eff_chart = resolve_runtime_chart_cpu(chart, Lam, eff_use_bundles);
     if (chart == CoordinateChart::GKS) {
         if (eff_use_bundles) {

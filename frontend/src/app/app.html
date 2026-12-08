@@ -79,6 +79,15 @@
                        [min]="-1" [max]="0.9999" [step]="0.001" [decimals]="3">
             </num-input>
           </div>
+          <div class="param-row"
+               matTooltip="Corotante: il disco gira come il buco nero (segno di a) e si ribalta quando a passa per zero. +φ / −φ: verso fisso, quindi con a di segno opposto il disco è retrogrado (ISCO più grande, fino a 9M) e un'animazione dello spin attraverso zero resta continua.">
+            <label>Verso del disco</label>
+            <mat-select [(ngModel)]="params.disk_sense" style="width:120px;font-size:13px">
+              <mat-option [value]="0">Corotante</mat-option>
+              <mat-option [value]="1">+φ fisso</mat-option>
+              <mat-option [value]="-1">−φ fisso</mat-option>
+            </mat-select>
+          </div>
           <div class="param-row">
             <label>Charge <i>Q/M</i></label>
             <num-input [value]="params.q"

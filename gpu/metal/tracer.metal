@@ -132,6 +132,7 @@ struct CameraParams {
     float disk_sigma;                 // stratified: Gaussian blend width, in cells
     float disk_hue_offset;            // stratified: hue offset [0,1)
     float nasa_gain;                  // NASA palette exposure gain
+    int   disk_sense;                 // disk orbit: +1 / -1, 0 = corotating (legacy)
 };
 
 struct RenderParams {
@@ -561,13 +562,21 @@ static void gLL_BL(float r, float theta,
     gll[3][3] = st2*(dth*r2a2*r2a2 - dr*a*a*st2) / pre;
 }
 
-static float keplerian_omega(float r, float M, float a, float Q, float L) {
-    // Q=Λ=0: exact Kerr formula
+// Mirrors KNdSMetric::orbit_sign: the disk orbits towards +phi (+1) or -phi
+// (-1); sense 0 is the legacy corotating disk, the sign of a.
+static inline float orbit_sign_f(float a, int sense) {
+    if (sense != 0) return sense > 0 ? 1.0f : -1.0f;
+    return a < 0.0f ? -1.0f : 1.0f;
+}
+
+// Returns -Omega_K of the disk's orbit (the redshift's convention).
+static float keplerian_omega(float r, float M, float a, float Q, float L, int sense) {
+    const float so = orbit_sign_f(a, sense);
+    // Q=Λ=0: exact Kerr formula, Omega = s sqrt(M) / (r^3/2 + s a sqrt(M))
     if (abs(L) < 1e-15f && abs(Q) < 1e-15f) {
-        const float s   = (a < 0.0f) ? 1.0f : -1.0f;
         const float sq  = sqrt(max(M, 0.0f));
-        const float den = r*sqrt(r) + abs(a)*sq;
-        return (abs(den) > 1e-12f) ? (s*sq/den) : 0.0f;
+        const float den = r*sqrt(r) + so*a*sq;
+        return (abs(den) > 1e-12f) ? (-so*sq/den) : 0.0f;
     }
     // General KNdS: circular orbit condition ∂_r g_φφ Ω² + 2∂_r g_tφ Ω + ∂_r g_tt = 0
     const float eps = 1e-5f * max(r, M);
@@ -580,7 +589,7 @@ static float keplerian_omega(float r, float M, float a, float Q, float L) {
     const float disc = dg_tph*dg_tph - dg_tt*dg_phph;
     if (disc < 0.0f || abs(dg_phph) < 1e-20f) return 0.0f;
     const float sq = sqrt(disc);
-    const float Omega_K = (a >= 0.0f)
+    const float Omega_K = (so > 0.0f)
         ? (-dg_tph + sq) / dg_phph
         : (-dg_tph - sq) / dg_phph;
     return -Omega_K;
@@ -1786,8 +1795,10 @@ static float physical_nt_flux_proxy_raw_f(float r, float r_isco, float a, Camera
     const float r32 = max(r_safe * sqrt(max(r_safe, 1.0e-8f)), 1.0e-8f);
     const float a2 = a * a;
     const float A = 1.0f - 2.0f / max(r_safe, 1.0e-8f) + a2 / max(r2, 1.0e-8f);
-    const float B = 1.0f - 3.0f / max(r_safe, 1.0e-8f) + 2.0f * abs(a) / r32;
-    const float C = 1.0f - 4.0f * abs(a) / r32 + 3.0f * a2 / max(r2, 1.0e-8f);
+    // The spin as the disk's orbit sees it (|a| for the legacy corotating disk).
+    const float ao = orbit_sign_f(a, cp.disk_sense) * a;
+    const float B = 1.0f - 3.0f / max(r_safe, 1.0e-8f) + 2.0f * ao / r32;
+    const float C = 1.0f - 4.0f * ao / r32 + 3.0f * a2 / max(r2, 1.0e-8f);
     const float zero_torque = (cp.radial_term_zero_torque != 0)
         ? clamp(1.0f - sqrt(clamp(r_isco / max(r_safe, 1.0e-8f), 0.0f, 1.0f)), 0.0f, 1.0f)
         : 1.0f;
@@ -1852,12 +1863,13 @@ static inline float magnif_luma_scale_f(float magnif, CameraParams cp) {
 static inline float robust_disk_redshift(float r_hit,
                                          float pt_cov,
                                          float pphi_cov,
-                                         float M, float a, float Q, float L, float observer_ut) {
+                                         float M, float a, float Q, float L, float observer_ut,
+                                         int disk_sense) {
     // Frequency-shift factor used by colour pipeline.
     constexpr float kRadicandFloor = 1e-8f;
     constexpr float kDenomFloor = 1e-8f;
     constexpr float kRedMax = 6.0f;
-    const float Omega = -keplerian_omega(r_hit, M, a, Q, L);  // physical prograde Ω > 0
+    const float Omega = -keplerian_omega(r_hit, M, a, Q, L, disk_sense);  // the disk's Ω
     float gll2[4][4];
     gLL_BL(r_hit, M_PI_2_F, M, a, Q, L, gll2);
     const float d2 = -(gll2[0][0] + 2.0f*gll2[0][3]*Omega + gll2[3][3]*Omega*Omega);
@@ -2167,7 +2179,7 @@ static uint32_t disk_color_shaded(float r_hit, float phi_hit,
         const float mask = interstellar_disk_soft_mask_f(r_hit, phi_hit, r_in, r_out, cp);
         if (mask <= 1e-6f) return pack_abgr(0.0f, 0.0f, 0.0f);
         const float omega = cp.interstellar_omega0 * pow(max(r_hit / r_in, 1e-6f), -1.5f);
-        const float phit = phi_hit - omega * cp.interstellar_time;
+        const float phit = phi_hit - (cp.disk_sense < 0 ? -omega : omega) * cp.interstellar_time;
         const float profile = pow(max(r_hit / r_in, 1e-6f), -max(0.1f, cp.interstellar_p));
         const float phit_w = fract01_f(phit / (2.0f * M_PI_F));
         const float n1 = 2.0f * fbm2d_tiled_f(r_hit * 0.7f, phit_w * 31.0f, 41.0f, 3, 0, 31) - 1.0f;
@@ -2199,7 +2211,7 @@ static uint32_t disk_color_shaded(float r_hit, float phi_hit,
         const float x = clamp((r_hit - r_in) / max(r_out - r_in, 1e-6f), 0.0f, 1.0f);
         const float t = cp.interstellar_time;
         const float omega = cp.interstellar_omega0 * pow(max(r_hit / r_in, 1e-6f), -1.5f);
-        const float phit = phi_hit - omega * t;
+        const float phit = phi_hit - (cp.disk_sense < 0 ? -omega : omega) * t;
         const float mask = interstellar_disk_soft_mask_f(r_hit, phi_hit, r_in, r_out, cp);
         if (mask <= 1e-6f) return pack_abgr(0.0f, 0.0f, 0.0f);
 
@@ -2463,7 +2475,7 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
                     if (disk_tile_pass_through(r_hit, phi_hit, r_isco, r_disk_out, cp_cfg, cells)) {
                         // Keep tracing: this Interstellar tile is intentionally transparent.
                     } else {
-                    const float red = robust_disk_redshift(r_hit, pt, pphi, M, a, Q, L, cp_cfg.observer_ut);
+                    const float red = robust_disk_redshift(r_hit, pt, pphi, M, a, Q, L, cp_cfg.observer_ut, cp_cfg.disk_sense);
 
                     res.r_hit = r_hit;
                     res.redshift = red;
@@ -2694,7 +2706,7 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
                     float pr_hit, pth_hit, pphi_hit;
                     KS_covector_to_BL(r_hit, th_hit, ph_hit, a, pXh, pYh, pZh,
                                       pr_hit, pth_hit, pphi_hit);
-                    const float red = robust_disk_redshift(r_hit, pT, pphi_hit, M, a, Q, L, cp_cfg.observer_ut);
+                    const float red = robust_disk_redshift(r_hit, pT, pphi_hit, M, a, Q, L, cp_cfg.observer_ut, cp_cfg.disk_sense);
 
                     res.r_hit = r_hit;
                     res.redshift = red;
@@ -3051,7 +3063,7 @@ static inline void trace_pixel_impl(
                 return;
             }
 
-            const float red = robust_disk_redshift(r_hit_ell, pt, pphi, M, a, Q, L, cp.observer_ut);
+            const float red = robust_disk_redshift(r_hit_ell, pt, pphi, M, a, Q, L, cp.observer_ut, cp.disk_sense);
             const float phi_hit_ell = (verify.outcome == 1) ? verify.phi_hit : cp.phi_obs;
             colour = disk_color_abgr(r_hit_ell, phi_hit_ell, red, 1.0f,
                                      M, a, kp.r_isco, kp.r_disk_out, cp, 0, cells);  // first crossing
@@ -3168,7 +3180,7 @@ static inline void trace_pixel_impl(
                         const float phi_hit = x.phi;
                         if (r_hit >= kp.r_isco && r_hit <= kp.r_disk_out &&
                             !disk_tile_pass_through(r_hit, phi_hit, kp.r_isco, kp.r_disk_out, cp, cells)) {
-                            const float red = robust_disk_redshift(r_hit, pt, pphi, M, a, Q, L, cp.observer_ut);
+                            const float red = robust_disk_redshift(r_hit, pt, pphi, M, a, Q, L, cp.observer_ut, cp.disk_sense);
                             colour = disk_color_abgr(r_hit, phi_hit, red, 1.0f,
                                                      M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count, cells);
                             done = true;
@@ -3282,7 +3294,7 @@ static inline void trace_pixel_impl(
                             float pr_hit, pth_hit, pphi_hit;
                             KS_covector_to_BL(r_hit, th_hit, ph_hit, a, pXh, pYh, pZh,
                                               pr_hit, pth_hit, pphi_hit);
-                            const float red = robust_disk_redshift(r_hit, pT, pphi_hit, M, a, Q, L, cp.observer_ut);
+                            const float red = robust_disk_redshift(r_hit, pT, pphi_hit, M, a, Q, L, cp.observer_ut, cp.disk_sense);
                             colour = disk_color_abgr(r_hit, ph_hit_bl, red, 1.0f,
                                                      M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count, cells);
                             best_alpha = alpha;

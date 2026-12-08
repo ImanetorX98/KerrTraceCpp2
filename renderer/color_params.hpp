@@ -50,6 +50,10 @@ struct ColorParams {
     // Interstellar/NASA texture noise: false = integer lattice hash (same bits on
     // CPU and Metal), true = the pre-v0.3 sin hash, CPU only, for older frames.
     bool   legacy_noise_hash = false;
+    // Sense of the disk's orbit (audit C2): +1 towards +phi, -1 towards -phi,
+    // 0 = corotating with the hole (legacy). Copy of FrameParams::disk_sense,
+    // which the geometry uses; the colour phase needs it for the flux profile.
+    int    disk_sense = 0;
     // Diagnostic view: colour each disk pixel by its ring order (0 direct image,
     // 1 first photon ring, 2, 3+) instead of shading it. Needs CPU geometry.
     bool   ring_order_view = false;

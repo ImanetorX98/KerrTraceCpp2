@@ -349,6 +349,12 @@ if(BUILD_TESTING)
         $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
     add_test(NAME kerrtrace.magnif COMMAND kerrtrace_magnif_regression)
     set_tests_properties(kerrtrace.magnif PROPERTIES TIMEOUT 600)
+    add_executable(kerrtrace_disk_sense_regression tests/disk_sense_regression.cpp)
+    target_include_directories(kerrtrace_disk_sense_regression PRIVATE ${CMAKE_SOURCE_DIR})
+    target_compile_options(kerrtrace_disk_sense_regression PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
+    add_test(NAME kerrtrace.disk_sense COMMAND kerrtrace_disk_sense_regression)
+    set_tests_properties(kerrtrace.disk_sense PROPERTIES TIMEOUT 600)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME kerrtrace.cli COMMAND ${Python3_EXECUTABLE}

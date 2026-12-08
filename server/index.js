@@ -884,6 +884,9 @@ function buildNavArgs(msg) {
   if (Number.isFinite(phi))   args.push('--phi',   String(phi));
   const a = Number(msg.a);
   if (Number.isFinite(a))     args.push('--a', String(a));
+  // Fixed sense of the disk's orbit (+1 / -1); absent = corotating (legacy).
+  const sense = Number(msg.disk_sense);
+  if (sense === 1 || sense === -1) args.push('--disk-sense', String(sense));
   const diskOut = Number(msg.disk_out);
   if (Number.isFinite(diskOut) && diskOut > 0) args.push('--disk-out', String(diskOut));
   const rObs = Number(msg.r_obs);
@@ -1245,6 +1248,9 @@ app.post('/api/render', (req, res) => {
   args.push('--intersection-hermite');
 
   if (p.a      !== undefined) args.push('--a',       String(p.a));
+  // Fixed sense of the disk's orbit (+1 / -1); absent = corotating (legacy).
+  if (Number(p.disk_sense) === 1 || Number(p.disk_sense) === -1)
+    args.push('--disk-sense', String(Number(p.disk_sense)));
   args.push('--disk-out', String(p.disk_out !== undefined ? p.disk_out : DEFAULT_DISK_OUT));
   if (p.theta  !== undefined) args.push('--theta',   String(p.theta));
   args.push('--r-obs', String(p.r_obs !== undefined ? p.r_obs : DEFAULT_R_OBS));

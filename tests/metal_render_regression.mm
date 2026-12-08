@@ -17,7 +17,7 @@ int main() {
         IntegratorControls controls; controls.max_steps=60000;
         int failures=0;
         for (auto chart : {CoordinateChart::BL, CoordinateChart::KS}) {
-            for (int variant : {0,1,2,3,4,5}) {
+            for (int variant : {0,1,2,3,4,5,6}) {
                 const bool custom = variant==1;
                 ColorParams colors;
                 if (custom) { colors.temp_scale=.65; colors.doppler_exp=2; }
@@ -30,8 +30,15 @@ int main() {
                 // every gap and no ray gets through.
                 if (variant==4) { colors.palette=DiskPalette::STRATIFIED; colors.disk_sigma=0.2; }
                 if (variant==5) colors.palette=DiskPalette::INTERSTELLAR_NASA;
+                // C2: a retrograde disk (orbit towards -phi on a > 0), with the NT
+                // profile, whose relativistic terms take the orbit spin.
+                FrameParams fv=frame;
+                if (variant==6) {
+                    fv.disk_sense=-1; colors.disk_sense=-1;
+                    colors.radial_profile=DiskRadialProfile::PHYSICAL_NT;
+                }
                 const BackgroundImage& sky = variant>=4 ? grey : background;
-                auto gpu=render_image(width,height,frame,sky,false,RaySolverMode::STANDARD,
+                auto gpu=render_image(width,height,fv,sky,false,RaySolverMode::STANDARD,
                     chart,Integrator::RK4_DOUBLING,controls,1,1,0,0,
                     IntersectionMode::HERMITE,0,false,false,false,colors);
                 if (std::string(last_render_backend)!="gpu-metal") {
@@ -39,9 +46,9 @@ int main() {
                     return 1;
                 }
                 KGeoMeta meta;
-                auto geo=trace_geodesics(width,height,frame,false,RaySolverMode::STANDARD,
+                auto geo=trace_geodesics(width,height,fv,false,RaySolverMode::STANDARD,
                     chart,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,&colors,&meta);
-                auto cpu=colorize_buffer(geo,width,height,colors,sky,1,frame.a,
+                auto cpu=colorize_buffer(geo,width,height,colors,sky,1,fv.a,
                     meta.r_isco,meta.r_disk_in,meta.r_disk_out);
                 double total=0, disk_total=0; int samples=0, large=0, disk_samples=0;
                 for(int y=1;y<height-1;++y) for(int x=1;x<width-1;++x) {
@@ -66,12 +73,15 @@ int main() {
                     << " interior=" << samples << " RGB MAE=" << mean << " large=" << large << '\n';
                 // Measured MAE 0.02-0.43; 1.5 still flags a colour law left behind
                 // in the shader (the old r^-1/2 blackbody gives 2.1-5.2).
-                if(samples<500 || mean>1.5 || large>samples*.05) ++failures;
-                if(variant>=4) {
+                // The retrograde NT disk measures 0.003-0.011: 0.2 catches the flux
+                // profile given |a| instead of the orbit spin (0.57).
+                const double limit = variant==6 ? 0.2 : 1.5;
+                if(samples<500 || mean>limit || large>samples*.05) ++failures;
+                if(variant==4 || variant==5) {
                     // The sky interiors are black on both sides: judge the disk alone,
                     // and make sure the frame has stratified gaps to see through.
                     ColorParams opaque; opaque.palette=DiskPalette::BLACKBODY;
-                    auto solid=trace_geodesics(width,height,frame,false,RaySolverMode::STANDARD,
+                    auto solid=trace_geodesics(width,height,fv,false,RaySolverMode::STANDARD,
                         chart,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,&opaque,nullptr);
                     // Where the CPU ray went through, the GPU one must too: grey sky,
                     // not the black of an empty cell. Boundaries included.
