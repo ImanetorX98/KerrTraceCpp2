@@ -147,10 +147,28 @@ static RGB hsv_to_rgb(double h, double s, double v) {
     return {(uint8_t)(rr*255+0.5), (uint8_t)(gg*255+0.5), (uint8_t)(bb*255+0.5)};
 }
 
-// Deterministic per-cell hash in [0,1) using a sin-based scramble
+// Deterministic per-cell hash in [0,1) using a sin-based scramble. The argument
+// reaches ~4e4 rad, where the low digits of the sine -- the hash -- differ
+// between float and double, so the GPU does not evaluate it: it reads the
+// values from stratified_cell_table.
 static double cell_hash(int cell_id, double salt_a, double salt_b) {
     double v = std::sin((double)cell_id * salt_a + salt_b) * 43758.5453;
     return v - std::floor(v);
+}
+
+// The stratified cells for the GPU, computed here in double: per cell h1, h2
+// and 1 when the cell is coloured (h3 >= 0.30), 0 when it is a gap. Deciding
+// the gaps here keeps a cell near the threshold on the same side on both.
+static std::vector<float> stratified_cell_table(const ColorParams& cp) {
+    const int NR = cp.disk_rings > 0 ? cp.disk_rings : 1;
+    const int NS = cp.disk_sectors > 0 ? cp.disk_sectors : 1;
+    std::vector<float> t(size_t(NR) * NS * 3);
+    for (int id = 0; id < NR * NS; ++id) {
+        t[3*id]     = (float)cell_hash(id, 127.1, 311.7);
+        t[3*id + 1] = (float)cell_hash(id, 269.5, 183.3);
+        t[3*id + 2] = cell_hash(id, 419.2, 371.9) >= 0.30 ? 1.0f : 0.0f;
+    }
+    return t;
 }
 
 // Returns true when the local segmented Interstellar disk cell blend is effectively

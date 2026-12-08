@@ -157,6 +157,15 @@ static void make_background(id<MTLDevice> device, const uint8_t* bg_rgb, int bg_
 
 }
 
+// The stratified cell table at buffer(6); one zero cell when there is none,
+// since Metal wants a buffer bound at every declared index.
+id<MTLBuffer> make_cell_buffer(id<MTLDevice> device, const std::vector<float>& cells) {
+    static const float none[3] = {0.0f, 0.0f, 0.0f};
+    const void* data = cells.empty() ? static_cast<const void*>(none) : cells.data();
+    const NSUInteger bytes = cells.empty() ? sizeof(none) : cells.size() * sizeof(float);
+    return [device newBufferWithBytes:data length:bytes options:MTLResourceStorageModeShared];
+}
+
 } // namespace
 
 std::vector<uint32_t> metal_render_pixels(
@@ -165,7 +174,8 @@ std::vector<uint32_t> metal_render_pixels(
     const std::vector<uint32_t>& pixels,
     const uint8_t* bg_rgb,
     int bg_w,
-    int bg_h)
+    int bg_h,
+    const std::vector<float>& stratified_cells)
 {
     if (pixels.empty()) return {};
     bool precise_math = true;
@@ -183,6 +193,7 @@ std::vector<uint32_t> metal_render_pixels(
                                              options:MTLResourceStorageModeShared];
     id<MTLBuffer> cpBuf = [device newBufferWithBytes:&cp length:sizeof(cp)
                                              options:MTLResourceStorageModeShared];
+    id<MTLBuffer> cellBuf = make_cell_buffer(device, stratified_cells);
     struct RenderParams_C { uint32_t width, height, x_offset, tile_w, y_offset, tile_h; };
     const RenderParams_C rp{(uint32_t)cp.width, (uint32_t)cp.height, 0, 1, 0, 1};
     id<MTLBuffer> rpBuf = [device newBufferWithBytes:&rp length:sizeof(rp)
@@ -208,6 +219,7 @@ std::vector<uint32_t> metal_render_pixels(
         [enc setBuffer:rpBuf   offset:0 atIndex:3];
         [enc setBuffer:listBuf offset:first * sizeof(uint32_t) atIndex:4];
         [enc setBytes:&n length:sizeof(n) atIndex:5];
+        [enc setBuffer:cellBuf offset:0 atIndex:6];
         [enc setTexture:bgTex atIndex:0];
         [enc setSamplerState:bgSamp atIndex:0];
         [enc dispatchThreads:MTLSizeMake(n, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
@@ -230,7 +242,8 @@ std::vector<uint32_t> metal_render(
     const CameraParams_C& cp,
     const uint8_t* bg_rgb,
     int bg_w,
-    int bg_h)
+    int bg_h,
+    const std::vector<float>& stratified_cells)
 {
     // ── Ensure cached device / compiled library / PSOs ────────
     bool precise_math = true;
@@ -278,6 +291,7 @@ std::vector<uint32_t> metal_render(
         newBufferWithBytes:&cp
         length:sizeof(cp)
         options:MTLResourceStorageModeShared];
+    id<MTLBuffer> cellBuf = make_cell_buffer(device, stratified_cells);
 
     struct RenderParams_C {
         uint32_t width;
@@ -391,6 +405,7 @@ std::vector<uint32_t> metal_render(
         [enc setBuffer:kpBuf   offset:0 atIndex:1];
         [enc setBuffer:cpBuf   offset:0 atIndex:2];
         [enc setBuffer:rpBuf   offset:0 atIndex:3];
+        [enc setBuffer:cellBuf offset:0 atIndex:6];
         [enc setTexture:bgTex atIndex:0];
         [enc setSamplerState:bgSamp atIndex:0];
 

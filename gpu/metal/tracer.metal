@@ -85,7 +85,7 @@ struct CameraParams {
     float gamma; // tonemap gamma
     float disk_brightness; // common disk brightness multiplier
     float disk_opacity; // not read: frames with opacity < 1 run on the CPU
-    int   disk_palette; // 0=blackbody, 1=stratified, 2=interstellar
+    int   disk_palette; // 0=blackbody, 1=stratified, 2=interstellar, 3=interstellar NASA
     int   disk_radial_profile; // 0=page_thorne, 1=physical_nt
     float interstellar_omega0;
     float interstellar_p;
@@ -127,6 +127,11 @@ struct CameraParams {
     int   ring_order_view;            // 1 = flat colour per photon-ring order
     int   ring_tint;                  // 1 = recolour n >= 1 images at the same luminance
     int   bg_mirror;                  // 1 = background mirrored in longitude (--bg-mirror)
+    int   disk_rings;                 // stratified: radial cells
+    int   disk_sectors;               // stratified: azimuthal cells
+    float disk_sigma;                 // stratified: Gaussian blend width, in cells
+    float disk_hue_offset;            // stratified: hue offset [0,1)
+    float nasa_gain;                  // NASA palette exposure gain
 };
 
 struct RenderParams {
@@ -2043,13 +2048,89 @@ static float interstellar_disk_soft_mask_f(float r, float phi,
     return clamp(inner_mask * outer_mask, 0.0f, 1.0f);
 }
 
+// ── Stratified palette: mirrors renderer/palettes.hpp ────────
+// The cells come from stratified_cell_table, computed on the CPU in double:
+// per cell h1, h2 and whether it is coloured. Their sin hash cannot be
+// evaluated in float (its argument reaches ~4e4 rad).
+
+// Mirrors hsv_to_rgb, rounded to 0..255 as there.
+static inline float3 hsv_to_rgb8(float h, float s, float v) {
+    h = h - floor(h);
+    const float hh = h * 6.0f;
+    const int hi = int(hh);
+    const float f = hh - float(hi);
+    const float p = v * (1.0f - s), q = v * (1.0f - s * f), t = v * (1.0f - s * (1.0f - f));
+    float3 c;
+    switch (hi % 6) {
+        case 0: c = float3(v, t, p); break;
+        case 1: c = float3(q, v, p); break;
+        case 2: c = float3(p, v, t); break;
+        case 3: c = float3(p, q, v); break;
+        case 4: c = float3(t, p, v); break;
+        default: c = float3(v, p, q); break;
+    }
+    return floor(c * 255.0f + 0.5f);
+}
+
+// Gaussian blend of the cells around (r, phi), skipping weights below `cull`.
+// Returns the weighted colour sum (0..255 units); w_opaque is the weight of the
+// coloured cells, w_all that of every cell including the gaps.
+static float3 stratified_blend(float r, float phi, float r_in, float r_out, CameraParams cp,
+                               float cull, thread float& w_opaque, thread float& w_all,
+    constant float* cells) {
+    const int NR = max(cp.disk_rings, 1);
+    const int NS = max(cp.disk_sectors, 1);
+    const float sigma = cp.disk_sigma > 0.0f ? cp.disk_sigma : 0.5f;
+    const float r_norm = clamp((r - r_in) / max(r_out - r_in, 1e-12f), 0.0f, 1.0f);
+    const float phi_norm = fract01_f(phi / (2.0f * M_PI_F));
+    const float ring_pos = r_norm * float(NR);
+    const float sec_pos = phi_norm * float(NS);
+    const float inv2sig2 = 1.0f / (2.0f * sigma * sigma);
+    const int SEARCH = int(ceil(3.0f * sigma)) + 1;
+    float3 acc = float3(0.0f);
+    w_opaque = 0.0f; w_all = 0.0f;
+    for (int ri = -SEARCH; ri <= NR + SEARCH; ++ri) {
+        const float dr = ring_pos - float(ri);
+        if (dr * dr * inv2sig2 > 16.0f) continue;
+        const int ri_c = clamp(ri, 0, NR - 1);
+        for (int si = -SEARCH; si <= NS + SEARCH; ++si) {
+            float ds = sec_pos - float(si);
+            ds = ds - floor((ds + float(NS) * 0.5f) / float(NS)) * float(NS);
+            const float w = exp(-(dr * dr + ds * ds) * inv2sig2);
+            if (w < cull) continue;
+            const int cell = ri_c * NS + ((si % NS) + NS) % NS;
+            w_all += w;
+            if (cells[3 * cell + 2] == 0.0f) continue;   // a gap
+            const float h1 = cells[3 * cell];
+            const float h2 = cells[3 * cell + 1];
+            const float hue = fmod(h1 * 0.14f + cp.disk_hue_offset, 1.0f);
+            acc += w * hsv_to_rgb8(hue, 0.70f + h2 * 0.30f, 0.50f + h1 * 0.50f);
+            w_opaque += w;
+        }
+    }
+    return acc;
+}
+
+// Mirrors stratified_disk_tile_transparent: the ray goes on through a gap.
+static inline bool stratified_tile_transparent_f(float r, float phi, float r_in, float r_out,
+                                                 CameraParams cp,
+    constant float* cells) {
+    float w_opaque, w_all;
+    stratified_blend(r, phi, r_in, r_out, cp, 1e-6f, w_opaque, w_all, cells);
+    if (w_all < 1e-9f) return true;
+    return w_opaque / w_all < 1e-3f;
+}
+
 // Rays the Interstellar rim lets through. Global disk opacity < 1 never reaches
 // the GPU: the CPU blends disk and sky behind it, a model a per-ray skip cannot
 // reproduce, so the planner (metal_cpu_reason) sends those frames to the CPU.
 static inline bool disk_tile_pass_through(float r_hit, float phi_hit,
                                           float r_isco, float r_disk_out,
-                                          CameraParams cp) {
-    if (cp.disk_palette == 2) {
+                                          CameraParams cp,
+    constant float* cells) {
+    if (cp.disk_palette == 1)
+        return stratified_tile_transparent_f(r_hit, phi_hit, r_isco, r_disk_out, cp, cells);
+    if (cp.disk_palette == 2 || cp.disk_palette == 3) {   // Interstellar, NASA
         const float mask = interstellar_disk_soft_mask_f(r_hit, phi_hit, r_isco, r_disk_out, cp);
         if (mask < max(0.0f, cp.interstellar_edge_transparency)) return true;
     }
@@ -2059,8 +2140,59 @@ static inline bool disk_tile_pass_through(float r_hit, float phi_hit,
 static uint32_t disk_color_shaded(float r_hit, float phi_hit,
                                   float redshift, float magnif,
                                   float M, float a, float r_isco, float r_disk_out,
-                                  CameraParams cp) {
+                                  CameraParams cp,
+    constant float* cells) {
     const float red = clamp(redshift, 0.0f, 20.0f);
+    const float exposure_c = max(cp.exposure, 0.0f);
+    const float gamma_c = max(cp.gamma, 1e-6f);
+    if (cp.disk_palette == 1) {   // stratified: mirrors disk_colour_stratified
+        float w_opaque, w_all;
+        const float3 acc = stratified_blend(r_hit, phi_hit, r_isco, r_disk_out, cp, 1e-4f,
+                                            w_opaque, w_all, cells);
+        if (w_opaque < 1e-6f) return pack_abgr(0.0f, 0.0f, 0.0f);
+        float I = disk_flux_norm_f(r_hit, r_isco, a, cp);
+        I = max(I, inner_emission_floor_value_f(r_hit, r_isco, r_disk_out, cp));
+        I *= doppler_intensity_scale(red, cp.enable_doppler, cp.doppler_exp);
+        I *= magnif_luma_scale_f(magnif, cp);
+        I *= max(0.0f, cp.disk_brightness);
+        const float3 c = acc / (w_opaque * 255.0f) * I;
+        return pack_abgr(tonemap_ch(c.x, exposure_c, gamma_c),
+                         tonemap_ch(c.y, exposure_c, gamma_c),
+                         tonemap_ch(c.z, exposure_c, gamma_c));
+    }
+    if (cp.disk_palette == 3) {   // NASA: mirrors disk_colour_interstellar_nasa
+        const float r_in = max(r_isco, 1e-6f);
+        const float r_out = max(r_disk_out, r_in + 1e-5f);
+        const float x = clamp((r_hit - r_in) / max(r_out - r_in, 1e-12f), 0.0f, 1.0f);
+        const float mask = interstellar_disk_soft_mask_f(r_hit, phi_hit, r_in, r_out, cp);
+        if (mask <= 1e-6f) return pack_abgr(0.0f, 0.0f, 0.0f);
+        const float omega = cp.interstellar_omega0 * pow(max(r_hit / r_in, 1e-6f), -1.5f);
+        const float phit = phi_hit - omega * cp.interstellar_time;
+        const float profile = pow(max(r_hit / r_in, 1e-6f), -max(0.1f, cp.interstellar_p));
+        const float phit_w = fract01_f(phit / (2.0f * M_PI_F));
+        const float n1 = 2.0f * fbm2d_tiled_f(r_hit * 0.7f, phit_w * 31.0f, 41.0f, 3, 0, 31) - 1.0f;
+        const float turbulence = 0.88f + cp.interstellar_turbulence_strength * 0.18f * n1;
+        const float bands = 1.0f + cp.interstellar_band_strength *
+            sin(cp.interstellar_band_frequency * log(max(r_hit / r_in, 1e-6f)) +
+                cp.interstellar_band_warp * n1);
+        const float t1 = smoothstep_range_f(0.04f, 0.25f, x);
+        float3 c = mix(float3(1.00f, 0.30f, 0.02f), float3(0.90f, 0.17f, 0.008f), t1);
+        const float t2 = smoothstep_range_f(0.22f, 0.80f, x);
+        c += (float3(0.55f, 0.09f, 0.003f) - c) * t2;
+        const float inner_sigma = max(1e-6f, cp.interstellar_inner_taper_scale * r_in);
+        const float inner_dr = max(0.0f, r_hit - r_in);
+        const float inner_taper = 1.0f - exp(-0.5f * (inner_dr/inner_sigma) * (inner_dr/inner_sigma));
+        float intensity = mask * profile * turbulence * bands * inner_taper;
+        intensity *= doppler_intensity_scale(red, cp.enable_doppler, cp.doppler_exp);
+        intensity *= max(0.0f, cp.nasa_gain);
+        intensity *= magnif_luma_scale_f(magnif, cp);
+        intensity *= cp.interstellar_hdr_intensity;
+        intensity *= max(0.0f, cp.disk_brightness);
+        intensity = max(intensity, 0.0f);
+        return pack_abgr(tonemap_ch(c.x * intensity, exposure_c, gamma_c),
+                         tonemap_ch(c.y * intensity, exposure_c, gamma_c),
+                         tonemap_ch(c.z * intensity, exposure_c, gamma_c));
+    }
     if (cp.disk_palette == 2) {
         const float r_in = max(r_isco, 1e-6f);
         const float r_out = max(r_disk_out, r_in + 1e-5f);
@@ -2167,7 +2299,8 @@ static inline uint32_t pack8(float3 v) {
 static uint32_t disk_color_abgr(float r_hit, float phi_hit,
                                 float redshift, float magnif,
                                 float M, float a, float r_isco, float r_disk_out,
-                                CameraParams cp, int ring_order) {
+                                CameraParams cp, int ring_order,
+    constant float* cells) {
     if (cp.ring_order_view != 0) {
         const int n = min(max(ring_order, 0), 3);
         const float3 order_colors[4] = {float3(235, 140, 40), float3(40, 200, 235),
@@ -2175,7 +2308,7 @@ static uint32_t disk_color_abgr(float r_hit, float phi_hit,
         return pack8(order_colors[n] - 0.5f);
     }
     const uint32_t shaded = disk_color_shaded(r_hit, phi_hit, redshift, magnif,
-                                              M, a, r_isco, r_disk_out, cp);
+                                              M, a, r_isco, r_disk_out, cp, cells);
     if (cp.ring_tint == 0 || ring_order < 1) return shaded;
     // Mirrors ring_tint_colour (renderer/colorize.hpp), on 0..255 values.
     const float r8 = float(shaded & 0xFFu), g8 = float((shaded >> 8) & 0xFFu),
@@ -2204,7 +2337,8 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
                                                       int max_steps,
                                                       float step_init,
                                                       float integrator_tol,
-                                                      CameraParams cp_cfg) {
+                                                      CameraParams cp_cfg,
+    constant float* cells) {
     RayTraceResultBL res{};
     res.outcome = 2;
     res.r_hit = 0.0f;
@@ -2326,7 +2460,7 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
                 const float phi_hit = interp_scalar_mode_f(
                     prev_phi, phi, dphi0, dphi1, step_used, alpha, intersection_mode);
                 if (r_hit >= r_isco && r_hit <= r_disk_out) {
-                    if (disk_tile_pass_through(r_hit, phi_hit, r_isco, r_disk_out, cp_cfg)) {
+                    if (disk_tile_pass_through(r_hit, phi_hit, r_isco, r_disk_out, cp_cfg, cells)) {
                         // Keep tracing: this Interstellar tile is intentionally transparent.
                     } else {
                     const float red = robust_disk_redshift(r_hit, pt, pphi, M, a, Q, L, cp_cfg.observer_ut);
@@ -2400,7 +2534,8 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
                                                       int max_steps,
                                                       float step_init,
                                                       float integrator_tol,
-                                                      CameraParams cp_cfg) {
+                                                      CameraParams cp_cfg,
+    constant float* cells) {
     RayTraceResultBL res{};
     res.outcome = 2;
     res.r_hit = 0.0f;
@@ -2553,7 +2688,7 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
                 // everything downstream wants the BL one.
                 const float ph_hit_bl = ph_hit - ks_azimuth_twist(r_hit, a, M, Q);
                 if (r_hit >= r_isco && r_hit <= r_disk_out) {
-                    if (disk_tile_pass_through(r_hit, ph_hit_bl, r_isco, r_disk_out, cp_cfg)) {
+                    if (disk_tile_pass_through(r_hit, ph_hit_bl, r_isco, r_disk_out, cp_cfg, cells)) {
                         // Keep tracing: this Interstellar tile is intentionally transparent.
                     } else {
                     float pr_hit, pth_hit, pphi_hit;
@@ -2630,19 +2765,20 @@ static RayTraceResultBL trace_standard_chart_from_angles(float alpha, float beta
                                                          int max_steps,
                                                          float step_init,
                                                          float integrator_tol,
-                                                         CameraParams cp_cfg) {
+                                                         CameraParams cp_cfg,
+    constant float* cells) {
     if (chart == 1 && abs(L) <= 1e-8f) {
         return trace_standard_ks_from_angles(alpha, beta, M, a, Q, L,
                                              r_obs, theta_obs, phi_obs,
                                              r_horizon, r_isco, r_disk_out,
                                              intersection_mode, integrator_mode,
-                                             max_steps, step_init, integrator_tol, cp_cfg);
+                                             max_steps, step_init, integrator_tol, cp_cfg, cells);
     }
     return trace_standard_bl_from_angles(alpha, beta, M, a, Q, L,
                                          r_obs, theta_obs, phi_obs,
                                          r_horizon, r_isco, r_disk_out,
                                          intersection_mode, integrator_mode,
-                                         max_steps, step_init, integrator_tol, cp_cfg);
+                                         max_steps, step_init, integrator_tol, cp_cfg, cells);
 }
 
 // The bundle's |det J| at a disk hit, from four rays half a pixel away;
@@ -2650,7 +2786,8 @@ static RayTraceResultBL trace_standard_chart_from_angles(float alpha, float beta
 // caps the shading redshift at the neighbours' median.
 static float bundle_disk_magnif(float alpha, float beta, RayTraceResultBL c,
                                 KNdSParams kp, CameraParams cp,
-                                thread float& shade_redshift) {
+                                thread float& shade_redshift,
+    constant float* cells) {
     float magnif = 1.0f;
     const bool anti_fireflies = (cp.anti_fireflies != 0);
     const float M = kp.M, a = kp.a, Q = kp.Q, L = kp.Lambda;
@@ -2661,25 +2798,25 @@ static float bundle_disk_magnif(float alpha, float beta, RayTraceResultBL c,
             cp.r_obs, cp.theta_obs, cp.phi_obs,
             kp.r_horizon, kp.r_isco, kp.r_disk_out,
             cp.chart, cp.intersection_mode, cp.integrator_mode,
-            cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+            cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
         const RayTraceResultBL am = trace_standard_chart_from_angles(
             alpha - eps, beta, M, a, Q, L,
             cp.r_obs, cp.theta_obs, cp.phi_obs,
             kp.r_horizon, kp.r_isco, kp.r_disk_out,
             cp.chart, cp.intersection_mode, cp.integrator_mode,
-            cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+            cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
         const RayTraceResultBL bp = trace_standard_chart_from_angles(
             alpha, beta + eps, M, a, Q, L,
             cp.r_obs, cp.theta_obs, cp.phi_obs,
             kp.r_horizon, kp.r_isco, kp.r_disk_out,
             cp.chart, cp.intersection_mode, cp.integrator_mode,
-            cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+            cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
         const RayTraceResultBL bm = trace_standard_chart_from_angles(
             alpha, beta - eps, M, a, Q, L,
             cp.r_obs, cp.theta_obs, cp.phi_obs,
             kp.r_horizon, kp.r_isco, kp.r_disk_out,
             cp.chart, cp.intersection_mode, cp.integrator_mode,
-            cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+            cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
 
         if (ap.outcome == 1 && am.outcome == 1 && bp.outcome == 1 && bm.outcome == 1) {
             const float dr_da = (ap.r_hit - am.r_hit) / (2.0f * eps);
@@ -2750,7 +2887,8 @@ static inline void trace_pixel_impl(
     RenderParams       rp,
     texture2d<float, access::sample> bg_tex,
     sampler            bg_samp,
-    uint2              gid)
+    uint2              gid,
+    constant float* cells)
 {
     const int px_local = (int)gid.x;
     const int py_local = (int)gid.y;
@@ -2779,7 +2917,7 @@ static inline void trace_pixel_impl(
             cp.r_obs, cp.theta_obs, cp.phi_obs,
             kp.r_horizon, kp.r_isco, kp.r_disk_out,
             cp.chart, cp.intersection_mode, cp.integrator_mode,
-            cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+            cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
 
         if (c.outcome == 0) {
             const float4 bgc = clamp(sky_colour(bg_tex, bg_samp, c.theta_esc, c.phi_esc, cp), 0.0f, 1.0f);
@@ -2790,9 +2928,9 @@ static inline void trace_pixel_impl(
 
         if (c.outcome == 1) {
             float shade_redshift = c.redshift;
-            const float magnif = bundle_disk_magnif(alpha, beta, c, kp, cp, shade_redshift);
+            const float magnif = bundle_disk_magnif(alpha, beta, c, kp, cp, shade_redshift, cells);
             colour = disk_color_abgr(c.r_hit, c.phi_hit, shade_redshift, magnif,
-                                     M, a, kp.r_isco, kp.r_disk_out, cp, c.ring_order);
+                                     M, a, kp.r_isco, kp.r_disk_out, cp, c.ring_order, cells);
             output[py * width + px] = colour;
             return;
         }
@@ -2907,7 +3045,7 @@ static inline void trace_pixel_impl(
                 cp.r_obs, cp.theta_obs, cp.phi_obs,
                 kp.r_horizon, kp.r_isco, kp.r_disk_out,
                 cp.chart, cp.intersection_mode, cp.integrator_mode,
-                cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+                cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
             if (verify.outcome == 2) {
                 output[py * width + px] = colour;
                 return;
@@ -2916,7 +3054,7 @@ static inline void trace_pixel_impl(
             const float red = robust_disk_redshift(r_hit_ell, pt, pphi, M, a, Q, L, cp.observer_ut);
             const float phi_hit_ell = (verify.outcome == 1) ? verify.phi_hit : cp.phi_obs;
             colour = disk_color_abgr(r_hit_ell, phi_hit_ell, red, 1.0f,
-                                     M, a, kp.r_isco, kp.r_disk_out, cp, 0);  // first crossing
+                                     M, a, kp.r_isco, kp.r_disk_out, cp, 0, cells);  // first crossing
             output[py * width + px] = colour;
             return;
         }
@@ -3029,10 +3167,10 @@ static inline void trace_pixel_impl(
                         const float r_hit = x.r;
                         const float phi_hit = x.phi;
                         if (r_hit >= kp.r_isco && r_hit <= kp.r_disk_out &&
-                            !disk_tile_pass_through(r_hit, phi_hit, kp.r_isco, kp.r_disk_out, cp)) {
+                            !disk_tile_pass_through(r_hit, phi_hit, kp.r_isco, kp.r_disk_out, cp, cells)) {
                             const float red = robust_disk_redshift(r_hit, pt, pphi, M, a, Q, L, cp.observer_ut);
                             colour = disk_color_abgr(r_hit, phi_hit, red, 1.0f,
-                                                     M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count);
+                                                     M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count, cells);
                             done = true;
                             break;
                         }
@@ -3140,13 +3278,13 @@ static inline void trace_pixel_impl(
                         // of this iteration. A `continue` here skipped both, so the stale prevZ
                         // re-detected the same crossing every step and the ray ran to max_steps.
                         if (r_hit >= kp.r_isco && r_hit <= kp.r_disk_out &&
-                            !disk_tile_pass_through(r_hit, ph_hit_bl, kp.r_isco, kp.r_disk_out, cp)) {
+                            !disk_tile_pass_through(r_hit, ph_hit_bl, kp.r_isco, kp.r_disk_out, cp, cells)) {
                             float pr_hit, pth_hit, pphi_hit;
                             KS_covector_to_BL(r_hit, th_hit, ph_hit, a, pXh, pYh, pZh,
                                               pr_hit, pth_hit, pphi_hit);
                             const float red = robust_disk_redshift(r_hit, pT, pphi_hit, M, a, Q, L, cp.observer_ut);
                             colour = disk_color_abgr(r_hit, ph_hit_bl, red, 1.0f,
-                                                     M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count);
+                                                     M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count, cells);
                             best_alpha = alpha;
                             best_event = 1;
                         }
@@ -3211,10 +3349,10 @@ static inline void trace_pixel_impl(
         cp.r_obs, cp.theta_obs, cp.phi_obs,
         kp.r_horizon, kp.r_isco, kp.r_disk_out,
         cp.intersection_mode, cp.integrator_mode,
-        cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+        cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
     if (result.outcome == 1) {
         colour = disk_color_abgr(result.r_hit, result.phi_hit, result.redshift, 1.0f,
-                                 M, a, kp.r_isco, kp.r_disk_out, cp, result.ring_order);
+                                 M, a, kp.r_isco, kp.r_disk_out, cp, result.ring_order, cells);
     } else if (result.outcome == 0) {
         const float4 bgc = clamp(sky_colour(bg_tex, bg_samp,
                                             result.theta_esc, result.phi_esc, cp),0.0f,1.0f);
@@ -3230,11 +3368,12 @@ kernel void trace_pixel(
     constant KNdSParams& kp      [[buffer(1)]],
     constant CameraParams& cp    [[buffer(2)]],
     constant RenderParams& rp    [[buffer(3)]],
+    constant float*    cells     [[buffer(6)]],   // stratified cells
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint2               gid       [[thread_position_in_grid]])
 {
-    trace_pixel_impl(output, kp, cp, rp, bg_tex, bg_samp, gid);
+    trace_pixel_impl(output, kp, cp, rp, bg_tex, bg_samp, gid, cells);
 }
 
 kernel void trace_pixel_single(
@@ -3242,13 +3381,14 @@ kernel void trace_pixel_single(
     constant KNdSParams& kp      [[buffer(1)]],
     constant CameraParams& cp    [[buffer(2)]],
     constant RenderParams& rp    [[buffer(3)]],
+    constant float*    cells     [[buffer(6)]],   // stratified cells
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint2               gid       [[thread_position_in_grid]])
 {
     CameraParams local = cp;
     local.use_bundles = 0;
-    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid);
+    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid, cells);
 }
 
 kernel void trace_pixel_bundle(
@@ -3256,6 +3396,7 @@ kernel void trace_pixel_bundle(
     constant KNdSParams& kp      [[buffer(1)]],
     constant CameraParams& cp    [[buffer(2)]],
     constant RenderParams& rp    [[buffer(3)]],
+    constant float*    cells     [[buffer(6)]],   // stratified cells
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint2               gid       [[thread_position_in_grid]])
@@ -3265,7 +3406,7 @@ kernel void trace_pixel_bundle(
     // Bundle GPU path uses the requested chart when supported.
     local.solver_mode = 0;
     if (local.chart == 1 && abs(kp.Lambda) > 1e-8f) local.chart = 0;
-    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid);
+    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid, cells);
 }
 
 // Only the listed pixels (flat indices into the full frame), one thread each:
@@ -3279,6 +3420,7 @@ kernel void trace_pixel_list(
     constant RenderParams& rp    [[buffer(3)]],
     device const uint32_t* pixels [[buffer(4)]],
     constant uint&     npixels   [[buffer(5)]],
+    constant float*    cells     [[buffer(6)]],   // stratified cells
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint                tid       [[thread_position_in_grid]])
@@ -3292,5 +3434,5 @@ kernel void trace_pixel_list(
     one.tile_h = 1;
     CameraParams local = cp;
     local.use_bundles = 0;
-    trace_pixel_impl(output, kp, local, one, bg_tex, bg_samp, uint2(0, 0));
+    trace_pixel_impl(output, kp, local, one, bg_tex, bg_samp, uint2(0, 0), cells);
 }

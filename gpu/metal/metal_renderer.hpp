@@ -37,7 +37,7 @@ struct CameraParams_C {
     float gamma; // tonemap gamma
     float disk_brightness; // common disk brightness multiplier
     float disk_opacity; // not read by the shader: opacity < 1 runs on the CPU
-    int   disk_palette; // 0=blackbody, 1=stratified, 2=interstellar
+    int   disk_palette; // 0=blackbody, 1=stratified, 2=interstellar, 3=interstellar NASA
     int   disk_radial_profile; // 0=page_thorne, 1=physical_nt
     float interstellar_omega0;
     float interstellar_p;
@@ -79,6 +79,11 @@ struct CameraParams_C {
     int   ring_order_view;            // 1 = flat colour per photon-ring order
     int   ring_tint;                  // 1 = recolour n >= 1 images at the same luminance
     int   bg_mirror;                  // 1 = background mirrored in longitude (--bg-mirror)
+    int   disk_rings;                 // stratified: radial cells
+    int   disk_sectors;               // stratified: azimuthal cells
+    float disk_sigma;                 // stratified: Gaussian blend width, in cells
+    float disk_hue_offset;            // stratified: hue offset [0,1)
+    float nasa_gain;                  // NASA palette exposure gain
 };
 
 /// Renders the image on the default Metal GPU device.
@@ -93,11 +98,14 @@ std::vector<uint32_t> metal_render_pixels(
     const std::vector<uint32_t>& pixels,
     const uint8_t* bg_rgb = nullptr,
     int bg_w = 0,
-    int bg_h = 0);
+    int bg_h = 0,
+    const std::vector<float>& stratified_cells = {});
 
 std::vector<uint32_t> metal_render(
     const KNdSParams_C&  kp,
     const CameraParams_C& cp,
     const uint8_t* bg_rgb = nullptr, // RGB8 data, row-major
     int bg_w = 0,
-    int bg_h = 0);
+    int bg_h = 0,
+    // Stratified palette cells (stratified_cell_table): h1, h2, coloured flag.
+    const std::vector<float>& stratified_cells = {});
