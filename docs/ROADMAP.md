@@ -19,7 +19,7 @@ quando le due suite (`build/` Metal, `build_rcpu/` CPU) passano.
 | Metrica KNdS, carte BL e KS | ✅ | KS coincide con BL e con l'ombra analitica di Schwarzschild (`kerrtrace.chart_consistency`) |
 | Integratori RK4 a passo doppio e DOPRI5 | ✅ | |
 | Camera statica a distanza finita, redshift di Bardeen | ✅ | |
-| Disco sottile: blackbody, Interstellar, NASA, stratificato | ✅ | NASA e stratificato solo CPU |
+| Disco sottile: blackbody, Interstellar, NASA, stratificato | ✅ | tutte e quattro anche su Metal (A3) |
 | CPU / OpenMP | ✅ | riferimento |
 | Metal | ✅ | FP32; forze BL e KS analitiche; rumore su hash intero bit-identico alla CPU |
 | CUDA | ⚠️ | test solo lato host; mai validato su GPU NVIDIA |
@@ -36,11 +36,10 @@ quando le due suite (`build/` Metal, `build_rcpu/` CPU) passano.
 
 ## Backlog
 
-Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo nero e rampa Interstellar), C4 e C4b: ordine degli anelli, `--ring-order-view`, `--ring-tint`, `--ring-refine`, su CPU e Metal (PR #8–#13). D8: cielo letto per direzione di volo, poli, `--bg-mirror` (PR #15–#16); trovato e corretto anche l'orizzonte dei fasci (PR #14). C3: `magnif` è un'area sul disco per steradiante, validata contro raggi vicini; Metal ometteva il fattore r (PR #18). D5: tolte sei build vecchie, sei rami remoti e due locali già in `main`, il worktree `navigate-stable-test` e i `.kgeo` v1 illeggibili; restano `falling-camera-wip` e il worktree `feature/photon-ring-multipass` (riferimento per C4c). B4: `kerr_tracer --npy <prefisso>` scrive `.npy` e `.json` identici a `kgeo_to_npy`, senza `.kgeo` intermedio; lo scrittore è uno solo, `tools/kgeo_npy.hpp` (PR #21). A 1080p la conversione costava 0.07 s contro 23.5 s di tracciamento: si risparmia il file intermedio (133 MB), non tempo.
+Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo nero e rampa Interstellar), C4 e C4b: ordine degli anelli, `--ring-order-view`, `--ring-tint`, `--ring-refine`, su CPU e Metal (PR #8–#13). D8: cielo letto per direzione di volo, poli, `--bg-mirror` (PR #15–#16); trovato e corretto anche l'orizzonte dei fasci (PR #14). C3: `magnif` è un'area sul disco per steradiante, validata contro raggi vicini; Metal ometteva il fattore r (PR #18). D5: tolte sei build vecchie, sei rami remoti e due locali già in `main`, il worktree `navigate-stable-test` e i `.kgeo` v1 illeggibili; restano `falling-camera-wip` e il worktree `feature/photon-ring-multipass` (riferimento per C4c). B4: `kerr_tracer --npy <prefisso>` scrive `.npy` e `.json` identici a `kgeo_to_npy`, senza `.kgeo` intermedio; lo scrittore è uno solo, `tools/kgeo_npy.hpp` (PR #21). A 1080p la conversione costava 0.07 s contro 23.5 s di tracciamento: si risparmia il file intermedio (133 MB), non tempo. A3: palette NASA e stratificata su Metal, buchi e bordo trasparente compresi; la stratificata legge le sue celle da una tabella calcolata sulla CPU, così l'aspetto resta quello di prima (PR #22).
 
 | ID | voce | effort | note |
 |---|---|---|---|
-| A3 | palette NASA e stratificata su Metal | M / L | |
 | A2 | blackbody Metal "slavato" | M diagnosi | non riprodotto: prima un caso |
 | A6 | tolleranza minima Metal, residui sul bordo del disco | M | 21 pixel a 4K, disco di taglio |
 | C4c | composizione di più impatti attraverso un disco trasparente (anelli visti attraverso il disco) | L | la parte CPU è fatta; il ramo `feature/photon-ring-multipass@e40814b` resta il riferimento per il multi-impatto |

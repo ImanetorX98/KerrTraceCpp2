@@ -98,11 +98,12 @@ static std::vector<RGB> colorize_and_refine(
 // sub-pixel offsets, then averaged in linear light.
 static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
                                const CameraParams_C& cpc, int k, int W, int H,
-                               const uint8_t* bg_ptr, int bg_w, int bg_h) {
+                               const uint8_t* bg_ptr, int bg_w, int bg_h,
+                               const std::vector<float>& cells) {
     CameraParams_C view = cpc;
     view.ring_order_view = 1;
     view.ring_tint = 0;
-    const auto flat = metal_render(kpc, view, nullptr, 0, 0);
+    const auto flat = metal_render(kpc, view, nullptr, 0, 0, cells);
     // The view's flat colours (colorize.hpp / disk_color_abgr), packed as ABGR.
     auto abgr = [](uint32_t r, uint32_t g, uint32_t b) { return (b << 16) | (g << 8) | r; };
     const uint32_t order_code[4] = {abgr(235, 140, 40), abgr(40, 200, 235),
@@ -123,7 +124,7 @@ static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
         CameraParams_C sub = cpc;
         sub.pixel_offset_x = cpc.pixel_offset_x + float((i + 0.5) / k - 0.5);
         sub.pixel_offset_y = cpc.pixel_offset_y + float((j + 0.5) / k - 0.5);
-        const auto px32 = metal_render_pixels(kpc, sub, pixels, bg_ptr, bg_w, bg_h);
+        const auto px32 = metal_render_pixels(kpc, sub, pixels, bg_ptr, bg_w, bg_h, cells);
         for (size_t n = 0; n < pixels.size(); ++n)
             acc.add(n, {uint8_t(px32[n]), uint8_t(px32[n] >> 8), uint8_t(px32[n] >> 16)});
     }
@@ -349,19 +350,24 @@ static std::vector<RGB> render_image(
                            (float)cp.interstellar_ramp_exponent,
                            cp.ring_order_view ? 1 : 0,
                            cp.ring_tint ? 1 : 0,
-                           bg.mirror ? 1 : 0};
+                           bg.mirror ? 1 : 0,
+                           cp.disk_rings, cp.disk_sectors,
+                           (float)cp.disk_sigma, (float)cp.disk_hue_offset,
+                           (float)cp.nasa_gain};
         const uint8_t* bg_ptr = bg.px.empty() ? nullptr : bg.px.data();
         const int bg_w = bg.px.empty() ? 0 : bg.w;
         const int bg_h = bg.px.empty() ? 0 : bg.h;
         try {
-            auto px32 = metal_render(kpc, cpc, bg_ptr, bg_w, bg_h);
+            const std::vector<float> cells = cp.palette == DiskPalette::STRATIFIED
+                ? stratified_cell_table(cp) : std::vector<float>{};
+            auto px32 = metal_render(kpc, cpc, bg_ptr, bg_w, bg_h, cells);
             if (px32.size() != size_t(W)*size_t(H))
                 throw std::runtime_error("Metal returned an incomplete pixel buffer");
             std::vector<RGB> image(px32.size());
             for (size_t i=0; i<image.size(); ++i)
                 image[i] = {uint8_t(px32[i]), uint8_t(px32[i] >> 8), uint8_t(px32[i] >> 16)};
             if (cp.ring_refine > 1 && !cp.ring_order_view)
-                metal_refine_rings(image, kpc, cpc, cp.ring_refine, W, H, bg_ptr, bg_w, bg_h);
+                metal_refine_rings(image, kpc, cpc, cp.ring_refine, W, H, bg_ptr, bg_w, bg_h, cells);
             last_render_backend = "gpu-metal";
             return image;
         } catch (const std::exception& error) {

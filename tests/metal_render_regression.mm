@@ -10,10 +10,14 @@ int main() {
         FrameParams frame; frame.a=.5; frame.theta=80; frame.phi=15;
         frame.r_obs=40; frame.fov=45; frame.disk_out=12;
         BackgroundImage background;
+        // Flat grey sky for the palettes with gaps: a ray stopped at an empty cell
+        // renders black, one that goes through renders grey.
+        BackgroundImage grey;
+        grey.w=8; grey.h=4; grey.px.assign(size_t(grey.w)*grey.h*3, 128);
         IntegratorControls controls; controls.max_steps=60000;
         int failures=0;
         for (auto chart : {CoordinateChart::BL, CoordinateChart::KS}) {
-            for (int variant : {0,1,2,3}) {
+            for (int variant : {0,1,2,3,4,5}) {
                 const bool custom = variant==1;
                 ColorParams colors;
                 if (custom) { colors.temp_scale=.65; colors.doppler_exp=2; }
@@ -21,7 +25,13 @@ int main() {
                 if (variant>=2) colors.palette=DiskPalette::INTERSTELLAR;
                 // The ring-order tint: the shader must count crossings like the CPU.
                 if (variant==3) colors.ring_tint=true;
-                auto gpu=render_image(width,height,frame,background,false,RaySolverMode::STANDARD,
+                // Stratified (with its see-through cells) and NASA on the GPU (A3).
+                // sigma 0.2: at the default 0.5 the blend of the neighbours covers
+                // every gap and no ray gets through.
+                if (variant==4) { colors.palette=DiskPalette::STRATIFIED; colors.disk_sigma=0.2; }
+                if (variant==5) colors.palette=DiskPalette::INTERSTELLAR_NASA;
+                const BackgroundImage& sky = variant>=4 ? grey : background;
+                auto gpu=render_image(width,height,frame,sky,false,RaySolverMode::STANDARD,
                     chart,Integrator::RK4_DOUBLING,controls,1,1,0,0,
                     IntersectionMode::HERMITE,0,false,false,false,colors);
                 if (std::string(last_render_backend)!="gpu-metal") {
@@ -31,20 +41,25 @@ int main() {
                 KGeoMeta meta;
                 auto geo=trace_geodesics(width,height,frame,false,RaySolverMode::STANDARD,
                     chart,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,&colors,&meta);
-                auto cpu=colorize_buffer(geo,width,height,colors,background,1,frame.a,
+                auto cpu=colorize_buffer(geo,width,height,colors,sky,1,frame.a,
                     meta.r_isco,meta.r_disk_in,meta.r_disk_out);
-                double total=0; int samples=0, large=0;
+                double total=0, disk_total=0; int samples=0, large=0, disk_samples=0;
                 for(int y=1;y<height-1;++y) for(int x=1;x<width-1;++x) {
                     int i=y*width+x;
                     // Exclude one pixel around hit/miss boundaries: FP32 can
                     // move a marginal ray across a boundary at this resolution.
+                    // Inside a stratified gap every ray must see through, as on
+                    // the CPU, so the interior of any outcome counts there.
                     bool interior=true;
                     for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx)
-                        interior=interior && geo[i+dy*width+dx].outcome==1;
+                        interior=interior && (variant>=4
+                            ? geo[i+dy*width+dx].outcome==geo[i].outcome
+                            : geo[i+dy*width+dx].outcome==1);
                     if(!interior) continue;
                     double error=(std::abs(int(gpu[i].r)-cpu[i].r)
                         +std::abs(int(gpu[i].g)-cpu[i].g)+std::abs(int(gpu[i].b)-cpu[i].b))/3.;
                     total+=error; large+=error>20; ++samples;
+                    if(geo[i].outcome==1) { disk_total+=error; ++disk_samples; }
                 }
                 const double mean=total/std::max(samples,1);
                 std::cout << "Metal chart=" << int(chart) << " variant=" << variant
@@ -52,6 +67,27 @@ int main() {
                 // Measured MAE 0.02-0.43; 1.5 still flags a colour law left behind
                 // in the shader (the old r^-1/2 blackbody gives 2.1-5.2).
                 if(samples<500 || mean>1.5 || large>samples*.05) ++failures;
+                if(variant>=4) {
+                    // The sky interiors are black on both sides: judge the disk alone,
+                    // and make sure the frame has stratified gaps to see through.
+                    ColorParams opaque; opaque.palette=DiskPalette::BLACKBODY;
+                    auto solid=trace_geodesics(width,height,frame,false,RaySolverMode::STANDARD,
+                        chart,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,&opaque,nullptr);
+                    // Where the CPU ray went through, the GPU one must too: grey sky,
+                    // not the black of an empty cell. Boundaries included.
+                    int gaps=0, gap_wrong=0;
+                    for(int i=0;i<width*height;++i) {
+                        if(!(solid[i].outcome==1&&geo[i].outcome!=1)) continue;
+                        ++gaps;
+                        gap_wrong+=std::abs(int(gpu[i].r)-cpu[i].r)+std::abs(int(gpu[i].g)-cpu[i].g)
+                                   +std::abs(int(gpu[i].b)-cpu[i].b)>60;
+                    }
+                    const double disk_mae=disk_total/std::max(disk_samples,1);
+                    std::cout << "  disk interior=" << disk_samples << " MAE=" << disk_mae
+                              << " rays through gaps=" << gaps << " GPU differs on " << gap_wrong << '\n';
+                    if(disk_samples<500 || disk_mae>1.5) ++failures;
+                    if((variant==4 && gaps<100) || gaps<10 || gap_wrong>gaps/10) ++failures;
+                }
             }
         }
         // Ring-order view: flat colour per order, so GPU and CPU must agree

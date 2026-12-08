@@ -210,9 +210,16 @@ void bundle_horizon_tests() {
 void backend_tests() {
     ColorParams c;
     check(!metal_cpu_reason(c,false,false),"Metal accepts supported blackbody shading");
-    for(auto palette : {DiskPalette::STRATIFIED,DiskPalette::INTERSTELLAR_NASA}) {
-        c.palette=palette;check(metal_cpu_reason(c,false,false)!=nullptr,"Metal refuses unsupported palettes explicitly");
+    // A3: every palette runs on Metal; the pre-v0.3 sin noise of the Interstellar
+    // textures (--legacy-noise) does not. Stratified has no noise to switch.
+    for(auto palette : {DiskPalette::STRATIFIED,DiskPalette::INTERSTELLAR,DiskPalette::INTERSTELLAR_NASA}) {
+        c=ColorParams{};c.palette=palette;
+        check(!metal_cpu_reason(c,false,false),"Metal shades every palette");
+        c.legacy_noise_hash=true;
+        check((metal_cpu_reason(c,false,false)!=nullptr)==(palette!=DiskPalette::STRATIFIED),
+              "Metal sends --legacy-noise Interstellar textures to the CPU");
     }
+    c=ColorParams{};
     for(double opacity : {0.0,0.5,0.999}) {
         c=ColorParams{};c.disk_opacity=opacity;
         check(metal_cpu_reason(c,false,false)!=nullptr,"Metal sends a transparent disk to CPU compositing");

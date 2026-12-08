@@ -255,14 +255,18 @@ filtro d'impronta sta **fuori** da esse e nessuna ha dovuto cambiare.
 | palette | flag | note |
 |---|---|---|
 | blackbody | `--disk-blackbody` | l'unica con temperatura di colore vera |
-| stratified | `--disk-stratified` | piastrelle con `cell_hash` |
+| stratified | `--disk-stratified` | piastrelle con `cell_hash`; su Metal dalla tabella `stratified_cell_table` |
 | interstellar | `--disk-interstellar` | bande + turbolenza, default |
 | NASA | `--disk-nasa` | turbolenza propria, `--disk-nasa-gain` |
 
 **Trappola dell'azimut**: le texture sono funzioni di φ, che ha un taglio di ramo.
 Il rumore a reticolo va **piastrellato** (`fbm2d_tiled`) o si vede una barra
 verticale. Tre siti: la maschera condivisa, la turbolenza Interstellar, quella
-NASA. La stratified ha un `cell_hash` proprio **non ancora piastrellato**.
+NASA. La stratified è periodica per costruzione: settori presi modulo `NS` e
+distanze avvolte, nessun salto a φ = 0. Il suo `cell_hash` è un seno con argomenti
+fino a ~4·10⁴ rad, che in float darebbe altre celle: Metal non lo calcola, legge
+h1, h2 e il flag "cella piena" da `stratified_cell_table`, calcolata sulla CPU in
+double e passata come `buffer(6)`.
 
 ---
 
@@ -276,8 +280,10 @@ NASA. La stratified ha un `cell_hash` proprio **non ancora piastrellato**.
 - Le due struct dei parametri (`metal_renderer.hpp` e `tracer.metal`) sono
   **gemelle**: campi nuovi vanno aggiunti **in coda a entrambe**, nello stesso
   ordine.
-- NASA e stratified, esportazione KGEO e bundle con impronte sono instradati
-  esplicitamente alla CPU. `Backend used:` dichiara il backend effettivo.
+- Esportazione KGEO, bundle con impronte, opacità < 1, `--legacy-noise` con
+  Interstellar/NASA e i controlli di emissione extra sono instradati
+  esplicitamente alla CPU (`metal_cpu_reason`). Tutte e quattro le palette girano
+  su Metal. `Backend used:` dichiara il backend effettivo.
 - CUDA restituisce `GeoPixel[]` e condivide la fase colore CPU; la funzione
   realmente chiamata dal kernel è confrontata con la CPU anche nei test host.
 - I test Metal compilano lo shader e confrontano frame BL/KS sulla GPU reale;

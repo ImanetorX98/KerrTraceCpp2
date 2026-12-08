@@ -35,9 +35,9 @@ kernel void test_bundle_magnif(constant KNdSParams& kp [[buffer(0)]],
         cp.r_obs, cp.theta_obs, cp.phi_obs,
         kp.r_horizon, kp.r_isco, kp.r_disk_out,
         cp.chart, cp.intersection_mode, cp.integrator_mode,
-        cp.max_steps, cp.step_init, cp.integrator_tol, cp);
+        cp.max_steps, cp.step_init, cp.integrator_tol, cp, nullptr);   // no stratified cells
     float red = c.redshift;
-    out[i] = (c.outcome == 1) ? bundle_disk_magnif(alpha, beta, c, kp, cp, red) : -1.0f;
+    out[i] = (c.outcome == 1) ? bundle_disk_magnif(alpha, beta, c, kp, cp, red, nullptr) : -1.0f;
 }
 )"];
         MTLCompileOptions* options = [MTLCompileOptions new];
