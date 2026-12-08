@@ -142,7 +142,11 @@ non ne esistono più copie scritte a mano.
 
 **Lettura da Python.** `kgeo_to_npy file.kgeo out` scrive `out.npy` (array NumPy
 strutturato H×W, `numpy.load("out.npy")["redshift"]`) e `out.json` con
-`KGeoMeta` e la provenienza. Il dtype non è scritto a mano: viene da `tools/kgeo_reflection.hpp`,
+`KGeoMeta` e la provenienza. Gli stessi due file, byte per byte, li scrive
+`kerr_tracer --npy out` senza passare dal `.kgeo`: con `--geo-only` (senza
+`--geo-file` non scrive alcun `.kgeo`), con `--color-only file.kgeo` e in un render
+completo, che come con `--geo-file` gira allora sulla CPU. Lo scrittore è uno solo,
+`tools/kgeo_npy.hpp`. Il dtype non è scritto a mano: viene da `tools/kgeo_reflection.hpp`,
 che descrive ogni campo con Sane C++ Reflection (`third_party/sane_cpp/`). I suoi
 `static_assert` fermano il build se un campo aggiunto a `GeoPixel` non è descritto
 lì o se compare padding. Se cambi `GeoPixel`, aggiorna anche quel file

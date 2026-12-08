@@ -1,4 +1,7 @@
-"""kgeo_to_npy must produce a .npy whose records are the .kgeo pixels, byte for byte.
+"""kgeo_to_npy must produce a .npy whose records are the .kgeo pixels, byte for byte,
+and kerr_tracer --npy must write the same .npy and .json without the tool (audit B4):
+from a fresh trace (--geo-only, with or without a .kgeo), from a loaded .kgeo
+(--color-only) and from a full render.
 
 Uses only the standard library (no NumPy): the .npy header is a Python literal.
 
@@ -62,5 +65,54 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-npy-') as d:
           and prov['solver.chart'] == 'bl' and prov['camera.width'] == 48,
           'provenance names the metric, camera and solver it was traced with')
     check(prov['fields'].startswith('outcome:u1:0:1,_pad:u1:1:2,ring_order:u1:3:1,r:f4:4:4'), 'record schema in the provenance')
+
+    # kerr_tracer --npy: the same two files, written by the tracer itself.
+    frame_args = ['--custom-res', '48', '27', '--a', '0.9', '--theta', '80',
+                  '--r-obs', '40', '--bl', '--bundles', '--max-steps', '20000']
+    tool_npy, tool_json = npy, (Path(d) / 'frame.json').read_text()
+
+    def tracer_run(args, cwd=d):
+        return subprocess.run([tracer] + args, cwd=cwd, capture_output=True, text=True, timeout=300)
+
+    r = tracer_run(frame_args + ['--geo-only', '--geo-file', str(Path(d) / 'again.kgeo'),
+                                 '--npy', str(Path(d) / 'direct')])
+    direct = Path(d) / 'direct.npy'
+    check(r.returncode == 0 and direct.exists(), '--geo-only --npy writes the .npy')
+    if direct.exists():
+        check(direct.read_bytes() == tool_npy, '--npy from a fresh trace equals kgeo_to_npy, byte for byte')
+        check((Path(d) / 'direct.json').read_text() == tool_json, '... and so does its .json')
+
+    # Without --geo-file no .kgeo is written (it would go to the build's out/):
+    # --npy replaces the intermediate file. A relative prefix is the cwd's.
+    run_dir = Path(d) / 'run'
+    run_dir.mkdir()
+    r = tracer_run(frame_args + ['--geo-only', '--npy', 'only'], cwd=str(run_dir))
+    check(r.returncode == 0 and (run_dir / 'only.npy').exists() and 'Geo saved' not in r.stdout,
+          '--geo-only --npy without --geo-file writes the .npy and no .kgeo')
+
+    r = tracer_run(['--color-only', str(kgeo), '--npy', str(Path(d) / 'loaded')])
+    loaded = Path(d) / 'loaded.npy'
+    check(r.returncode == 0 and loaded.exists() and loaded.read_bytes() == tool_npy
+          and (Path(d) / 'loaded.json').read_text() == tool_json,
+          '--color-only <kgeo> --npy exports the loaded file like kgeo_to_npy')
+
+    # A full render captures its geometry for --npy alone, as it does for --geo-file.
+    def full_render(extra):
+        r = tracer_run(frame_args + extra, cwd=str(run_dir))
+        for line in r.stdout.splitlines():   # the render's PNG lands in the build's out/
+            if line.startswith('Saved: '):
+                Path(line[len('Saved: '):].strip()).unlink(missing_ok=True)
+        return r
+    r1 = full_render(['--npy', str(Path(d) / 'full')])
+    r2 = full_render(['--geo-file', str(Path(d) / 'full.kgeo')])
+    full, full_kgeo = Path(d) / 'full.npy', Path(d) / 'full.kgeo'
+    if r1.returncode == 0 and r2.returncode == 0 and full.exists() and full_kgeo.exists():
+        fk = full_kgeo.read_bytes()
+        fh = struct.unpack('<I', fk[12:16])[0]
+        fn = full.read_bytes()
+        fl = struct.unpack('<H', fn[8:10])[0]
+        check(fn[10 + fl:] == fk[fh:], 'a full render with --npy writes the geometry it rendered')
+    else:
+        check(False, 'a full render with --npy writes the geometry it rendered')
 
 sys.exit(1 if failures else 0)

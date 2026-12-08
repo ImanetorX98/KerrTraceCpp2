@@ -174,11 +174,10 @@ inline size_t checked_pixel_count(uint32_t width, uint32_t height) {
     return size_t(count);
 }
 
-inline void save_kgeo(const char* path, const std::vector<GeoPixel>& geo,
-                      const KGeoMeta& meta, const KGeoProvenance& provenance) {
-    if (checked_pixel_count(meta.W, meta.H) != geo.size())
-        throw std::runtime_error("KGEO dimensions do not match the pixel buffer");
-    KGeoProvenance prov;   // format keys first, then what the caller knows
+// The provenance exactly as save_kgeo stores it: format keys first, then what
+// the caller knows. Also what an export written without a .kgeo carries.
+inline KGeoProvenance kgeo_file_provenance(const KGeoProvenance& provenance) {
+    KGeoProvenance prov;
     prov.set("kgeo_version", int(KGEO_VERSION));
     const uint32_t tag = KGEO_BYTE_ORDER_TAG;
     prov.set("byte_order", reinterpret_cast<const unsigned char*>(&tag)[0] == 0x04 ? "little" : "big");
@@ -187,7 +186,15 @@ inline void save_kgeo(const char* path, const std::vector<GeoPixel>& geo,
     prov.set("fields", kgeo_geopixel_schema());
     prov.set("provenance_complete", provenance.complete);
     for (const auto& e : provenance.entries) prov.set_raw(e.first, e.second);
-    const std::string json = prov.to_json();
+    return prov;
+}
+
+inline void save_kgeo(const char* path, const std::vector<GeoPixel>& geo,
+                      const KGeoMeta& meta, const KGeoProvenance& provenance) {
+    if (checked_pixel_count(meta.W, meta.H) != geo.size())
+        throw std::runtime_error("KGEO dimensions do not match the pixel buffer");
+    const uint32_t tag = KGEO_BYTE_ORDER_TAG;
+    const std::string json = kgeo_file_provenance(provenance).to_json();
 
     const uint32_t ver = KGEO_VERSION;
     const uint32_t json_len = uint32_t(json.size());
