@@ -135,20 +135,20 @@ static std::vector<RGB> colorize_buffer(
             // footprint means calling this several times; the palettes are pure
             // functions of (r, phi) plus per-pixel scalars, so the filter lives
             // out here and none of them had to change.
-            auto shade_at = [&](double rr, double pp) -> RGB {
+            auto shade_at = [&](double rr, double pp, double red) -> RGB {
                 if (cp.palette == DiskPalette::STRATIFIED)
-                    return disk_colour_stratified(rr, pp, p.redshift, magnif_n,
+                    return disk_colour_stratified(rr, pp, red, magnif_n,
                                                   r_disk_in, r_disk_out,
                                                   M_bh, a_bh, r_isco, cp, flux_ref);
                 if (cp.palette == DiskPalette::INTERSTELLAR)
-                    return disk_colour_interstellar(rr, pp, p.redshift, magnif_n,
+                    return disk_colour_interstellar(rr, pp, red, magnif_n,
                                                     r_disk_in, r_disk_out,
                                                     M_bh, a_bh, r_isco, cp, flux_ref);
                 if (cp.palette == DiskPalette::INTERSTELLAR_NASA)
-                    return disk_colour_interstellar_nasa(rr, pp, p.redshift, magnif_n,
+                    return disk_colour_interstellar_nasa(rr, pp, red, magnif_n,
                                                          r_disk_in, r_disk_out,
                                                          r_isco, cp);
-                return disk_colour(rr, p.redshift, magnif_n,
+                return disk_colour(rr, red, magnif_n,
                                    M_bh, a_bh, r_isco, r_disk_out, cp, flux_ref);
             };
 
@@ -160,7 +160,7 @@ static std::vector<RGB> colorize_buffer(
                 std::isfinite(p.fp_dr_b) && std::isfinite(p.fp_dphi_b);
 
             if (!has_footprint) {
-                disk_col = shade_at(p.r, p.phi_disk);
+                disk_col = shade_at(p.r, p.phi_disk, p.redshift);
             } else {
                 // Half the edge vectors: the footprint spans one pixel, so the
                 // offsets from its centre reach half a pixel each way.
@@ -172,7 +172,7 @@ static std::vector<RGB> colorize_buffer(
                 for (const FootprintSample& fs : pat) {
                     const double rr = p.r        + fs.s*ha_r + fs.t*hb_r;
                     const double pp = p.phi_disk + fs.s*ha_p + fs.t*hb_p;
-                    const RGB c = shade_at(rr, pp);
+                    const RGB c = shade_at(rr, pp, p.redshift);
                     acc_r += fs.w * c.r; acc_g += fs.w * c.g; acc_b += fs.w * c.b;
                 }
                 disk_col = { (uint8_t)clamp(acc_r + 0.5, 0.0, 255.0),
@@ -197,10 +197,21 @@ static std::vector<RGB> colorize_buffer(
                     if (!bgB.px.empty()) behind = sample_sky(bgB, p);
                 }
                 const double ia = 1.0 - alpha;
+                double br = behind.r, bgc = behind.g, bb = behind.b;
+                if (p.second_hit) {
+                    // The disk again behind the first hit (C4c): one more layer of
+                    // the same opacity over what lies behind it.
+                    RGB c2 = shade_at(p.second_r, p.second_phi, p.second_redshift);
+                    if (cp.ring_tint) c2 = ring_tint_colour(c2, p.second_ring_order);
+                    const double a2 = clamp(cp.disk_opacity, 0.0, 1.0);
+                    br  = a2 * c2.r + (1.0 - a2) * br;
+                    bgc = a2 * c2.g + (1.0 - a2) * bgc;
+                    bb  = a2 * c2.b + (1.0 - a2) * bb;
+                }
                 image[i] = {
-                    (uint8_t)clamp(alpha * disk_col.r + ia * behind.r, 0.0, 255.0),
-                    (uint8_t)clamp(alpha * disk_col.g + ia * behind.g, 0.0, 255.0),
-                    (uint8_t)clamp(alpha * disk_col.b + ia * behind.b, 0.0, 255.0),
+                    (uint8_t)clamp(alpha * disk_col.r + ia * br, 0.0, 255.0),
+                    (uint8_t)clamp(alpha * disk_col.g + ia * bgc, 0.0, 255.0),
+                    (uint8_t)clamp(alpha * disk_col.b + ia * bb, 0.0, 255.0),
                 };
             }
         } else if (p.outcome == 3) {

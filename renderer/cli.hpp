@@ -222,6 +222,7 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--disk-interstellar-ramp-exponent" && i+1<argc) cp.interstellar_ramp_exponent = std::stod(argv[++i]);
         if (arg=="--disk-brightness" && i+1<argc) cli_disk_brightness = std::stod(argv[++i]);
         if (arg=="--disk-opacity" && i+1<argc) cli_disk_opacity = std::stod(argv[++i]);
+        if (arg=="--disk-layers" && i+1<argc) cp.disk_layers = std::max(1, std::min(2, std::stoi(argv[++i])));
         if (arg=="--disk-blackbody")    cp.palette = DiskPalette::BLACKBODY;
         if (arg=="--disk-stratified")   cp.palette = DiskPalette::STRATIFIED;
         if (arg=="--disk-interstellar") cp.palette = DiskPalette::INTERSTELLAR;

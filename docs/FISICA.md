@@ -91,6 +91,21 @@ and Kerr `Ω_K = σ√M/(r^{3/2}+σa√M)`, with σ the sense of the disk's orbi
 The KNdS implementation uses metric derivatives for the general circular orbit.
 The observer-at-infinity approximation is recovered when `u_obs^t → 1`.
 
+### Disco semitrasparente: due strati (C4c)
+Con `--disk-opacity` α < 1 il raggio prosegue dopo il primo impatto. Con
+`--disk-layers 2` (default) cerca il disco di nuovo: il colore è
+α c₁ + (1 − α)(α c₂ + (1 − α) cielo), con c₂ il secondo impatto (di solito
+l'anello n = 1, il retro del disco visto attraverso la parte anteriore) e
+"cielo" ciò che sta dietro di esso, disco ignorato. Con `--disk-layers 1` dietro
+il primo impatto c'è solo il cielo, come prima di dicembre 2026. La
+continuazione riparte dallo stato esatto all'inizio del passo che ha attraversato
+il disco, saltando quell'attraversamento: uno stato interpolato nel punto
+d'impatto, dopo un giro vicino all'orbita fotonica, sposta il secondo impatto
+dello 0,1%. Il redshift del secondo impatto usa la frequenza della camera.
+Solo CPU, raggio singolo (BL, KS; semi-analitico ed ellittico ricadono su
+questi); i fasci di raggi compongono ancora un solo strato. Test:
+`kerrtrace.multi_hit` (Binet in Schwarzschild, 254 secondi impatti su 5458).
+
 ### Verso del disco (C2)
 σ = +1 se il disco orbita verso +φ, −1 verso −φ (`--disk-sense`,
 `KNdSMetric::disk_sense`, `FrameParams::disk_sense`). Il default 0 è il disco

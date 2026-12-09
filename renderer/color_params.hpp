@@ -47,6 +47,10 @@ struct ColorParams {
     double temp_redshift_floor = 0.2;
     double disk_brightness = 1.0; // common accretion-disk brightness multiplier
     double disk_opacity = 1.0; // common disk opacity [0,1], shared by all palettes
+    // Disk layers a ray composites when the disk is semi-transparent (C4c):
+    // 2 = the first hit and the next one behind it (the ring seen through the
+    // disk), 1 = the first hit over the sky, as before 2026-12.
+    int    disk_layers = 2;
     // Interstellar/NASA texture noise: false = integer lattice hash (same bits on
     // CPU and Metal), true = the pre-v0.3 sin hash, CPU only, for older frames.
     bool   legacy_noise_hash = false;

@@ -41,8 +41,18 @@ struct GeoPixel {
     // over one and composites the sky over the other.
     float   sky_dth_a, sky_dph_a;
     float   sky_dth_b, sky_dph_b;
+    // The next disk hit behind a semi-transparent disk (--disk-opacity < 1,
+    // audit C4c): where the ray crosses the disk again after the first hit,
+    // with its redshift for the camera's frequency and its ring order. With a
+    // second hit, _pad[1] and theta_esc/phi_esc describe what lies behind it.
+    float   second_r, second_redshift, second_phi;
+    uint8_t second_hit;         // 1 when the fields above hold a hit, else 0
+    uint8_t second_ring_order;  // equator crossings before it, as ring_order
+    uint8_t _pad2[2];
 };
-static_assert(sizeof(GeoPixel) == 64, "GeoPixel size mismatch");
+static_assert(sizeof(GeoPixel) == 80, "GeoPixel size mismatch");
+// Versions 4 to 6 wrote the first 64 bytes of today's record.
+static const size_t KGEO_V6_RECORD = 64;
 
 // ── .kgeo file format ─────────────────────────────────────────
 // Version 5 layout (offsets in bytes, integers in the writer's byte order):
@@ -58,6 +68,9 @@ static_assert(sizeof(GeoPixel) == 64, "GeoPixel size mismatch");
 // meaning changes, even if the size does not.
 static const char   KGEO_MAGIC[4]  = {'K','G','E','O'};
 static const uint32_t KGEO_BYTE_ORDER_TAG = 0x01020304u;
+// 7: the second disk hit behind a semi-transparent disk, 16 bytes appended
+//    (80-byte records). Versions 4 to 6 still load, with no second hit
+//    (provenance second_hit_recorded = false).
 // 6: ring_order takes the last padding byte (always 0 in version 5 files,
 //    which still load, with provenance ring_order_recorded = false).
 // 5: self-describing header (byte order, record and meta sizes, schema) and the
@@ -69,7 +82,7 @@ static const uint32_t KGEO_BYTE_ORDER_TAG = 0x01020304u;
 // per record against 44 and cannot be read; the layout is not self-describing, so
 // the version is the only guard. It was left at 1 through the v0.2.3 layout change,
 // which is what made that drift silent.
-static const uint32_t KGEO_VERSION = 6;
+static const uint32_t KGEO_VERSION = 7;
 
 struct KGeoMeta {
     uint32_t W, H;
@@ -90,7 +103,9 @@ inline std::string kgeo_geopixel_schema() {
         KGEO_F(magnif, "f4"), KGEO_F(phi_disk, "f4"), KGEO_F(theta_esc, "f4"), KGEO_F(phi_esc, "f4"),
         KGEO_F(fp_dr_a, "f4"), KGEO_F(fp_dphi_a, "f4"), KGEO_F(fp_dr_b, "f4"), KGEO_F(fp_dphi_b, "f4"),
         KGEO_F(coverage, "f4"), KGEO_F(sky_dth_a, "f4"), KGEO_F(sky_dph_a, "f4"),
-        KGEO_F(sky_dth_b, "f4"), KGEO_F(sky_dph_b, "f4")};
+        KGEO_F(sky_dth_b, "f4"), KGEO_F(sky_dph_b, "f4"),
+        KGEO_F(second_r, "f4"), KGEO_F(second_redshift, "f4"), KGEO_F(second_phi, "f4"),
+        KGEO_F(second_hit, "u1"), KGEO_F(second_ring_order, "u1"), KGEO_F(_pad2, "u1")};
 #undef KGEO_F
     std::string out;
     size_t covered = 0;
@@ -213,7 +228,8 @@ inline void save_kgeo(const char* path, const std::vector<GeoPixel>& geo,
     if (!f) throw std::runtime_error(std::string("Cannot write KGEO file: ") + path);
 }
 
-// Version 5, or version 4 (same records, no provenance: complete = false).
+// Version 7; versions 5 and 6 (64-byte records, no second hit) and 4 (the same
+// records, no provenance: complete = false).
 inline bool load_kgeo(const char* path, std::vector<GeoPixel>& geo, KGeoMeta& meta,
                       KGeoProvenance* provenance = nullptr) {
     std::ifstream f(path, std::ios::binary | std::ios::ate);
@@ -227,6 +243,7 @@ inline bool load_kgeo(const char* path, std::vector<GeoPixel>& geo, KGeoMeta& me
     if (!f || std::memcmp(magic, KGEO_MAGIC, 4) != 0) return false;
 
     uint64_t header_bytes = 0;
+    size_t record = sizeof(GeoPixel);
     KGeoProvenance prov;
     KGeoMeta candidate{};
     if (version == 4) {
@@ -234,11 +251,14 @@ inline bool load_kgeo(const char* path, std::vector<GeoPixel>& geo, KGeoMeta& me
         if (!f.read(reinterpret_cast<char*>(&candidate), sizeof(candidate))) return false;
         prov.set("kgeo_version", 4);
         prov.set("provenance_complete", false);
-    } else if (version == 5 || version == 6) {
+        prov.set("second_hit_recorded", false);
+        record = KGEO_V6_RECORD;
+    } else if (version >= 5 && version <= 7) {
+        if (version < 7) record = KGEO_V6_RECORD;
         uint32_t tag = 0, hdr = 0, record_size = 0, meta_size = 0, json_len = 0;
         for (uint32_t* v : {&tag, &hdr, &record_size, &meta_size})
             f.read(reinterpret_cast<char*>(v), sizeof(*v));
-        if (!f || tag != KGEO_BYTE_ORDER_TAG || record_size != sizeof(GeoPixel)
+        if (!f || tag != KGEO_BYTE_ORDER_TAG || record_size != record
             || meta_size != sizeof(KGeoMeta)) return false;
         if (!f.read(reinterpret_cast<char*>(&candidate), sizeof(candidate))) return false;
         if (!f.read(reinterpret_cast<char*>(&json_len), sizeof(json_len))) return false;
@@ -251,6 +271,10 @@ inline bool load_kgeo(const char* path, std::vector<GeoPixel>& geo, KGeoMeta& me
         // Version 5 had three padding bytes where version 6 has _pad[2] and
         // ring_order; the last one was always written as 0.
         std::string expected = kgeo_geopixel_schema();
+        if (version < 7) {
+            expected.resize(expected.find(",second_r"));
+            prov.set("second_hit_recorded", false);
+        }
         if (version == 5) {
             const std::string v6 = "_pad:u1:1:2,ring_order:u1:3:1", v5 = "_pad:u1:1:3";
             const size_t at = expected.find(v6);
@@ -269,11 +293,19 @@ inline bool load_kgeo(const char* path, std::vector<GeoPixel>& geo, KGeoMeta& me
     for (double value : values) if (!std::isfinite(value)) return false;
     try {
         const size_t count = checked_pixel_count(candidate.W, candidate.H);
-        if (size != header_bytes + uint64_t(count)*sizeof(GeoPixel)) return false;
+        if (size != header_bytes + uint64_t(count)*record) return false;
         std::vector<GeoPixel> pixels(count);
         f.seekg(std::streamoff(header_bytes));
-        if (!f.read(reinterpret_cast<char*>(pixels.data()), std::streamsize(count*sizeof(GeoPixel))))
-            return false;
+        if (record == sizeof(GeoPixel)) {
+            if (!f.read(reinterpret_cast<char*>(pixels.data()), std::streamsize(count*sizeof(GeoPixel))))
+                return false;
+        } else {
+            // Older records are today's first bytes; the rest stays zero.
+            for (GeoPixel& p : pixels) {
+                p = GeoPixel{};
+                if (!f.read(reinterpret_cast<char*>(&p), std::streamsize(record))) return false;
+            }
+        }
         geo.swap(pixels);
         meta = candidate;
         if (provenance) *provenance = std::move(prov);

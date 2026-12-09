@@ -66,10 +66,63 @@ static TraceResult trace_terminal_no_disk(GeodesicState s, const KNdSMetric& g,
 static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
                                 double r_disk_in, double r_disk_out,
                                 double r_escape,
+                                Integrator intg,
+                                const IntegratorControls& ctl,
+                                const ColorParams* cp_ptr,
+                                double camera_frequency,
+                                int disk_layers,
+                                bool skip_first_crossing);
+
+// What a ray sees after a semi-transparent disk hit `out`. One layer: the sky
+// or the horizon from s_hit, just past the plane, ignoring the disk (the old
+// behaviour). Two: the ray is traced on with the disk, one layer deep, from
+// s_before -- the exact state at the start of the step that crossed the
+// disk, not an interpolated one, whose error a ring orbit amplifies -- with
+// that first crossing skipped. A second hit is stored with its order counted
+// from the camera, and what lies behind it becomes the pixel's background.
+static void disk_continuation(TraceResult& out, const GeodesicState& s_before,
+                              const GeodesicState& s_hit, const KNdSMetric& g,
+                              double r_disk_in, double r_disk_out, double r_escape,
+                              Integrator intg, const IntegratorControls& tail_ctl,
+                              const ColorParams* cp_ptr, double camera_frequency, int disk_layers) {
+    if (disk_layers < 2) {
+        const TraceResult behind = trace_terminal_no_disk(s_hit, g, r_escape, intg, tail_ctl);
+        out.behind_out = behind.out;
+        out.theta_esc = behind.theta_esc;
+        out.phi_esc = behind.phi_esc;
+        return;
+    }
+    const TraceResult next = trace_single(s_before, g, r_disk_in, r_disk_out, r_escape, intg, tail_ctl,
+                                          cp_ptr, camera_frequency, disk_layers - 1, true);
+    if (next.out == Outcome::DISK_HIT) {
+        out.second_hit = true;
+        out.second_r = next.r;
+        out.second_redshift = next.redshift;
+        out.second_phi = next.phi_disk;
+        // The continuation counts the skipped first hit among its crossings.
+        out.second_ring_order = out.ring_order + next.ring_order;
+        out.behind_out = next.behind_out;
+    } else {
+        out.behind_out = next.out;
+    }
+    out.theta_esc = next.theta_esc;
+    out.phi_esc = next.phi_esc;
+}
+
+static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
+                                double r_disk_in, double r_disk_out,
+                                double r_escape,
                                 Integrator intg=Integrator::RK4_DOUBLING,
                                 const IntegratorControls& ctl = IntegratorControls{},
-                                const ColorParams* cp_ptr = nullptr) {
-    const double observer_frequency = -s.pt * g.static_observer_ut(s.r, s.theta);
+                                const ColorParams* cp_ptr = nullptr,
+                                double camera_frequency = 0.0,
+                                int disk_layers = -1,
+                                bool skip_first_crossing = false) {
+    // A continuation after a disk hit starts at the disk, not at the camera:
+    // it must measure redshifts against the camera's frequency, passed in.
+    const double observer_frequency = camera_frequency > 0.0
+        ? camera_frequency : -s.pt * g.static_observer_ut(s.r, s.theta);
+    if (disk_layers < 0) disk_layers = cp_ptr ? std::max(1, cp_ptr->disk_layers) : 1;
     double rh=g.r_horizon(), dlam=std::max(ctl.step_init, 1e-10);
     const double rh_cut = rh * 1.03;
     Vec4d fsal=Vec4d::invalid();
@@ -106,9 +159,13 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
             geodesic_rhs(g, s.r, s.theta, s.pr, s.ptheta,
                          s.pt, s.pphi, dr1,dth1,dpr1,dpth1);
             double alpha = 0.0;
-            if (first_event_alpha_hermite(
-                    s_prev.theta, s.theta, dth0, dth1, step_used, M_PI/2.0,
-                    alpha, 8, 8)) {
+            const bool crossed = first_event_alpha_hermite(
+                    s_prev.theta, s.theta, dth0, dth1, step_used, M_PI/2.0, alpha, 8, 8);
+            // A continuation restarts before the hit it continues from: that
+            // crossing is not a new event.
+            const bool skip = crossed && skip_first_crossing;
+            if (skip) skip_first_crossing = false;
+            if (crossed && !skip) {
                 const double r_hit = hermite_interp_scalar(
                     s_prev.r, s.r, dr0, dr1, step_used, alpha);
                 if (r_hit>=r_disk_in && r_hit<=r_disk_out) {
@@ -170,18 +227,21 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
                 s_hit.pt     = s_prev.pt;
                 s_hit.pphi   = s_prev.pphi;
 
+                // The hit is on the plane: restart just past it, on the side the
+                // ray is heading to. Linear interpolation at the Hermite alpha can
+                // leave theta short of the plane, and a continuation that looks for
+                // the disk again would then find this same crossing a second time.
                 const double th_eps = 1e-6;
                 const double q_dir = (s.theta - s_prev.theta);
-                if (std::abs(s_hit.theta - M_PI/2.0) < 1e-5)
-                    s_hit.theta += (q_dir >= 0.0 ? th_eps : -th_eps);
-                s_hit.theta = clamp(s_hit.theta, th_eps, M_PI - th_eps);
+                s_hit.theta = M_PI/2.0 + (q_dir >= 0.0 ? th_eps : -th_eps);
 
                 IntegratorControls tail_ctl = ctl;
                 tail_ctl.step_init = std::max(1e-10, step_used * std::max(1e-3, 1.0 - alpha));
-                TraceResult behind = trace_terminal_no_disk(s_hit, g, r_escape, intg, tail_ctl);
-                out.behind_out = behind.out;
-                out.theta_esc = behind.theta_esc;
-                out.phi_esc = behind.phi_esc;
+                IntegratorControls cont_ctl = ctl;
+                cont_ctl.step_init = std::max(1e-10, step_used);
+                disk_continuation(out, s_prev, s_hit, g, r_disk_in, r_disk_out, r_escape, intg,
+                                  disk_layers < 2 ? tail_ctl : cont_ctl,
+                                  cp_ptr, observer_frequency, disk_layers);
             }
             return out;
         }
