@@ -46,14 +46,16 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-npy-') as d:
     sizes = {'|u1': 1, '<f4': 4, '<u4': 4, '<f8': 8}
     itemsize = sum(sizes[f[1]] * (f[2][0] if len(f) > 2 else 1) for f in header['descr'])
     names = [f[0] for f in header['descr']]
-    check(itemsize == 64, f'record is 64 bytes like GeoPixel (got {itemsize})')
-    check(names[:4] == ['outcome', '_pad', 'ring_order', 'r'] and 'sky_dph_b' in names and len(names) == 18,
-          'all 18 GeoPixel fields named in declaration order')
+    check(itemsize == 80, f'record is 80 bytes like GeoPixel (got {itemsize})')
+    check(names[:4] == ['outcome', '_pad', 'ring_order', 'r'] and 'sky_dph_b' in names
+          and names[-6:] == ['second_r', 'second_redshift', 'second_phi', 'second_hit',
+                             'second_ring_order', '_pad2'] and len(names) == 24,
+          'all 24 GeoPixel fields named in declaration order')
 
-    # v6 header (same layout as v5): magic, version, byte-order tag, header bytes, record size,
+    # v7 header (same layout as v5): magic, version, byte-order tag, header bytes, record size,
     # meta size, KGeoMeta (W, H first), provenance length + JSON, records.
     version, tag, header_bytes, record_size = struct.unpack('<IIII', raw[4:20])
-    check(version == 6 and tag == 0x01020304 and record_size == 64, 'v6 header, little-endian, 64-byte records')
+    check(version == 7 and tag == 0x01020304 and record_size == 80, 'v7 header, little-endian, 80-byte records')
     pixels_kgeo = raw[header_bytes:]
     check(npy[10 + hlen:] == pixels_kgeo, 'records byte-identical to the .kgeo pixels')
     W, H = struct.unpack('<II', raw[24:32])

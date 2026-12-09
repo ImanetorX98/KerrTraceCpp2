@@ -24,6 +24,9 @@ Corretto in B2; restano, da togliere solo dopo validazione:
 - non calcola gli attraversamenti successivi (`tau_period` inutilizzato) né φ
   nel punto d'impatto: le palette diverse da blackbody ricadono sul numerico.
 
+- **Disco semitrasparente con i fasci di raggi** (C4c): `--bundles` compone ancora
+  un solo strato sul cielo; il secondo impatto c'è solo in raggio singolo.
+
 ## Formato e dati
 
 - **Wormhole nel render completo con `--geo-file`**: `renderer/cli.hpp` costruisce

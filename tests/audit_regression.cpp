@@ -84,15 +84,16 @@ void io_tests() {
     check(load_kgeo(path.c_str(),loaded,read,&got) && loaded.size()==4 && loaded[0].r==8,"KGEO valid round-trip");
     check(got.complete && got.find("metric.a") && *got.find("metric.a")=="0.5"
           && got.find("camera.fov_deg") && *got.find("solver.chart")=="\"bl\""
-          && got.find("kgeo_version") && *got.find("kgeo_version")=="6"
-          && got.find("record_size") && *got.find("record_size")=="64",
-          "KGEO v6 keeps the provenance and declares format, record size and schema");
+          && got.find("kgeo_version") && *got.find("kgeo_version")=="7"
+          && got.find("record_size") && *got.find("record_size")=="80",
+          "KGEO v7 keeps the provenance and declares format, record size and schema");
     {
         // Version 4: same records, KGeoMeta right after the version, no provenance.
         std::ofstream f(path,std::ios::binary);const uint32_t v4=4;
         f.write(KGEO_MAGIC,4);f.write(reinterpret_cast<const char*>(&v4),4);
         f.write(reinterpret_cast<const char*>(&meta),sizeof(meta));
-        f.write(reinterpret_cast<const char*>(pixels.data()),std::streamsize(4*sizeof(GeoPixel)));
+        // Its records are the first 64 bytes of today's.
+        for(const GeoPixel& p : pixels) f.write(reinterpret_cast<const char*>(&p),64);
     }
     got=KGeoProvenance{};got.complete=true;
     check(load_kgeo(path.c_str(),loaded,read,&got) && loaded[0].r==8 && !got.complete,
@@ -107,22 +108,31 @@ void io_tests() {
     patched(16,60);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v6 rejects another record size");
     patched(20,80);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v6 rejects another KGeoMeta size");
     patched(12,200);check(!load_kgeo(path.c_str(),loaded,read),"KGEO v6 rejects an inconsistent header length");
-    patched(4,7);check(!load_kgeo(path.c_str(),loaded,read),"KGEO rejects unknown versions");
+    patched(4,8);check(!load_kgeo(path.c_str(),loaded,read),"KGEO rejects unknown versions");
     {
-        // Version 5: same layout, the ring_order byte was the third padding byte.
+        // Version 5: 64-byte records without the second hit (v7), and the
+        // ring_order byte was the third padding byte (v6).
         pixels[0].ring_order=0;
         save_kgeo(path.c_str(),pixels,meta,made);
         std::string all;{std::ifstream f(path,std::ios::binary);all.assign(std::istreambuf_iterator<char>(f),{});}
-        const std::string v6="_pad:u1:1:2,ring_order:u1:3:1", v5="_pad:u1:1:3";
-        const size_t at=all.find(v6);
-        check(at!=std::string::npos,"KGEO v6 schema names ring_order");
-        all.replace(at,v6.size(),v5);
-        const auto put=[&](size_t off,uint32_t v){std::memcpy(&all[off],&v,4);};
         uint32_t hdr=0,json_len=0;std::memcpy(&hdr,&all[12],4);std::memcpy(&json_len,&all[112],4);
-        const uint32_t shrink=uint32_t(v6.size()-v5.size());
-        put(4,5);put(12,hdr-shrink);put(112,json_len-shrink);
-        const auto ver_at=all.find("\"kgeo_version\": 6");
-        if(ver_at!=std::string::npos) all[ver_at+16]='5';
+        std::string json=all.substr(116,json_len);
+        const std::string schema=kgeo_geopixel_schema();
+        json.replace(json.find(schema),schema.size(),schema.substr(0,schema.find(",second_r")));
+        const std::string v6="_pad:u1:1:2,ring_order:u1:3:1", v5="_pad:u1:1:3";
+        const size_t at=json.find(v6);
+        check(at!=std::string::npos,"KGEO v6 schema names ring_order");
+        json.replace(at,v6.size(),v5);
+        json.replace(json.find("\"kgeo_version\": 7"),17,"\"kgeo_version\": 5");
+        json.replace(json.find("\"record_size\": 80"),17,"\"record_size\": 64");
+        std::string v5file=all.substr(0,112);
+        const auto put=[&](size_t off,uint32_t v){std::memcpy(&v5file[off],&v,4);};
+        const uint32_t jl=uint32_t(json.size());
+        put(4,5);put(12,116+jl);put(16,64);
+        v5file.append(reinterpret_cast<const char*>(&jl),4);
+        v5file+=json;
+        for(const GeoPixel& p : pixels) v5file.append(reinterpret_cast<const char*>(&p),64);
+        all=v5file;
         {std::ofstream f(path,std::ios::binary);f.write(all.data(),std::streamsize(all.size()));}
         KGeoProvenance p5;
         check(load_kgeo(path.c_str(),loaded,read,&p5) && loaded.size()==4 && loaded[0].r==8

@@ -65,6 +65,12 @@ static inline void store_single_ray(const TraceResult& res, GeoPixel& pix) {
     } else {
         pix._pad[1] = 0;
     }
+    pix.second_hit = (res.out == Outcome::DISK_HIT && res.second_hit) ? 1 : 0;
+    pix.second_r = pix.second_hit ? (float)res.second_r : 0.0f;
+    pix.second_redshift = pix.second_hit ? (float)res.second_redshift : 0.0f;
+    pix.second_phi = pix.second_hit ? (float)res.second_phi : 0.0f;
+    pix.second_ring_order = pix.second_hit ? ring_order_byte(res.second_ring_order) : 0;
+    pix._pad2[0] = pix._pad2[1] = 0;
 }
 
 // ── Ray bundle (Jacobi field + footprint) ────────────────────

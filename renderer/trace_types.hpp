@@ -26,6 +26,11 @@ struct TraceResult {
     double theta_esc=0.0, phi_esc=0.0;
     Outcome behind_out=Outcome::HORIZON; // event reached after disk hit when disk_opacity < 1
     int ring_order=0;      // equatorial crossings before the disk hit: 0 direct image, 1 first ring...
+    // The next disk hit behind a semi-transparent first one (C4c). With it,
+    // behind_out and theta_esc/phi_esc describe what lies behind the second hit.
+    bool   second_hit=false;
+    double second_r=0.0, second_redshift=1.0, second_phi=0.0;
+    int    second_ring_order=0;
 };
 
 struct IntegratorControls {

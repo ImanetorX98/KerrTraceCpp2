@@ -106,7 +106,7 @@ sotto-campioni, ma noi mediamo la *geometria* e ombreggiamo una volta.
 
 ## `GeoPixel`: il contratto fra le fasi (`render_data.hpp`)
 
-64 byte, `KGEO_VERSION` = 6 (v6 aggiunge `ring_order`; i v5 si leggono con `ring_order_recorded = false`). Dalla v5 il file **si descrive da solo**:
+80 byte, `KGEO_VERSION` = 7 (v7 aggiunge il secondo impatto, 16 byte in coda; i v4–v6 hanno record da 64 byte e si leggono senza secondo impatto, `second_hit_recorded = false`; v6 aveva aggiunto `ring_order`, i v5 si leggono con `ring_order_recorded = false`). Dalla v5 il file **si descrive da solo**:
 l'intestazione dichiara ordine dei byte, dimensione del record e di `KGeoMeta`,
 e un blocco JSON di provenienza con lo schema dei campi (`nome:tipo:offset:byte`)
 e come è stato fatto il buffer:
@@ -136,6 +136,7 @@ nome o dimensione, incrementa comunque `KGEO_VERSION`.
 | `sky_dth_*`, `sky_dph_*` | impronta del pixel **sulla sfera celeste** |
 | `coverage` | frazione di pixel coperta dal disco |
 | `ring_order` | attraversamenti del piano equatoriale prima dell'impatto: 0 immagine diretta, 1 primo anello di fotoni… (`.kgeo` v6) |
+| `second_*` | il secondo impatto col disco dietro un disco semitrasparente (`--disk-opacity` < 1 e `--disk-layers 2`, opzionale): `second_hit` 0/1, `second_r`, `second_redshift` (per la frequenza della camera), `second_phi`, `second_ring_order`; con un secondo impatto `_pad[1]` e `theta_esc`/`phi_esc` descrivono ciò che sta dietro di esso (`.kgeo` v7) |
 
 I test che leggono `.kgeo` usano `GeoPixel` e `load_kgeo` di `render_data.hpp`:
 non ne esistono più copie scritte a mano.
