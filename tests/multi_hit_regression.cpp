@@ -13,7 +13,8 @@
 //   3. the colour is the two-layer composite; --disk-layers 1 is the old
 //      single layer over the sky (its sky lookup restarts just past the
 //      plane now, on the side the ray heads to: KS used to step back);
-//   4. an opaque disk is unchanged.
+//   4. an opaque disk is unchanged, and one layer is the default (two are
+//      opt-in, --disk-layers 2, for images).
 #define KERRTRACE_NO_MAIN
 #ifndef OUT_DIR
 #define OUT_DIR "."
@@ -120,7 +121,7 @@ std::vector<Crossing> binet_disk_crossings(const GeodesicState& s, double r_in, 
 void second_hit_against_binet() {
     KNdSMetric g(1, 0, 0, 0);
     const double r_in = 6, r_out = 20, r_esc = 63, r_cut = 1.03 * g.r_horizon(), r_obs = 60;
-    ColorParams cp; cp.palette = DiskPalette::BLACKBODY; cp.disk_opacity = 0.5;
+    ColorParams cp; cp.palette = DiskPalette::BLACKBODY; cp.disk_opacity = 0.5; cp.disk_layers = 2;
     // A ray goes through the disk and on to it again where the disk's direct
     // image covers the ring: on an inclined disk, the near side in front of
     // the far side's image (face-on, the ring is seen through the hole instead).
@@ -216,6 +217,8 @@ void layers_flag_and_opaque() {
     int any = 0;
     for (const GeoPixel& p : opaque) any += p.second_hit;
     check(any == 0, "an opaque disk has no second hit");
+    check(ColorParams{}.disk_layers == 1 && ColorParams{}.disk_opacity == 1.0,
+          "the default disk is opaque, one layer");
 }
 } // namespace
 

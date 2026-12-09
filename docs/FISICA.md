@@ -92,12 +92,13 @@ The KNdS implementation uses metric derivatives for the general circular orbit.
 The observer-at-infinity approximation is recovered when `u_obs^t → 1`.
 
 ### Disco semitrasparente: due strati (C4c)
-Con `--disk-opacity` α < 1 il raggio prosegue dopo il primo impatto. Con
-`--disk-layers 2` (default) cerca il disco di nuovo: il colore è
+Il default è un disco opaco a un solo strato. Con `--disk-opacity` α < 1 il raggio
+prosegue dopo il primo impatto; con `--disk-layers 2` (opzionale, per le immagini)
+cerca il disco di nuovo: il colore è
 α c₁ + (1 − α)(α c₂ + (1 − α) cielo), con c₂ il secondo impatto (di solito
 l'anello n = 1, il retro del disco visto attraverso la parte anteriore) e
-"cielo" ciò che sta dietro di esso, disco ignorato. Con `--disk-layers 1` dietro
-il primo impatto c'è solo il cielo, come prima di dicembre 2026. La
+"cielo" ciò che sta dietro di esso, disco ignorato. Con `--disk-layers 1`, il
+default, dietro il primo impatto c'è solo il cielo, come prima di dicembre 2026. La
 continuazione riparte dallo stato esatto all'inizio del passo che ha attraversato
 il disco, saltando quell'attraversamento: uno stato interpolato nel punto
 d'impatto, dopo un giro vicino all'orbita fotonica, sposta il secondo impatto

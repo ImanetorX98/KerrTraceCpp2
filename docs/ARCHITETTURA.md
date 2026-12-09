@@ -136,7 +136,7 @@ nome o dimensione, incrementa comunque `KGEO_VERSION`.
 | `sky_dth_*`, `sky_dph_*` | impronta del pixel **sulla sfera celeste** |
 | `coverage` | frazione di pixel coperta dal disco |
 | `ring_order` | attraversamenti del piano equatoriale prima dell'impatto: 0 immagine diretta, 1 primo anello di fotoni… (`.kgeo` v6) |
-| `second_*` | il secondo impatto col disco dietro un disco semitrasparente (`--disk-opacity` < 1, `--disk-layers 2`): `second_hit` 0/1, `second_r`, `second_redshift` (per la frequenza della camera), `second_phi`, `second_ring_order`; con un secondo impatto `_pad[1]` e `theta_esc`/`phi_esc` descrivono ciò che sta dietro di esso (`.kgeo` v7) |
+| `second_*` | il secondo impatto col disco dietro un disco semitrasparente (`--disk-opacity` < 1 e `--disk-layers 2`, opzionale): `second_hit` 0/1, `second_r`, `second_redshift` (per la frequenza della camera), `second_phi`, `second_ring_order`; con un secondo impatto `_pad[1]` e `theta_esc`/`phi_esc` descrivono ciò che sta dietro di esso (`.kgeo` v7) |
 
 I test che leggono `.kgeo` usano `GeoPixel` e `load_kgeo` di `render_data.hpp`:
 non ne esistono più copie scritte a mano.
