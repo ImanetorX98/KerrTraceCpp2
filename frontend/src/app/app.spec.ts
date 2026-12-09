@@ -39,6 +39,15 @@ describe('App', () => {
     expect(load(7)).toBe(0);
   });
 
+  it('quality presets set the rays per pixel', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    app.setQuality('final');
+    expect(app.params.camera_spp).toBe(16);
+    expect(app.supersamplingLevels).toContain(16);
+    app.setQuality('preview');
+    expect(app.params.camera_spp).toBe(1);
+  });
+
   it('should render title', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
