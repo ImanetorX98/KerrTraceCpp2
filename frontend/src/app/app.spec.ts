@@ -25,6 +25,20 @@ describe('App', () => {
     expect(app.params.bg_mirror).toBe(true);
   });
 
+  it('keeps the disk sense of a preset, and falls back to corotating', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    expect(app.params.disk_sense).toBe(0);
+    const load = (sense: unknown) => {
+      app.presets = [{ name: 'p', createdAt: '', params: { ...app.params, disk_sense: sense } as any }];
+      app.selectedPresetName = 'p';
+      app.applySelectedPreset();
+      return app.params.disk_sense;
+    };
+    expect(load(-1)).toBe(-1);
+    expect(load(undefined)).toBe(0);   // a preset saved before C2
+    expect(load(7)).toBe(0);
+  });
+
   it('should render title', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();

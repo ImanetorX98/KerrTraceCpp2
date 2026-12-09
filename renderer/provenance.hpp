@@ -70,6 +70,7 @@ static KGeoProvenance kgeo_provenance(int W, int H, const FrameParams& fp, bool 
         p.set("metric.a", fp.a);
         p.set("metric.Q", Q_bh);
         p.set("metric.Lambda", Lam);
+        p.set("metric.disk_sense", fp.disk_sense);
     }
     p.set("camera.width", W);
     p.set("camera.height", H);

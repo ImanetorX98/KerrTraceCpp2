@@ -31,10 +31,22 @@ public:
     double a;       ///< spin
     double Q;       ///< charge
     double Lambda;  ///< cosmological constant
+    /// Sense of the disk's orbit: +1 towards +phi, -1 towards -phi, 0 = legacy
+    /// corotating (the sign of a, +1 at a = 0). It selects the circular orbit
+    /// branch -- ISCO, Omega_K -- and through Omega_K the disk redshift.
+    int disk_sense;
 
     KNdSMetric(double M_=1.0, double a_=0.0,
-               double Q_=0.0, double Lambda_=0.0)
-        : M(M_), a(a_), Q(Q_), Lambda(Lambda_) {}
+               double Q_=0.0, double Lambda_=0.0, int disk_sense_=0)
+        : M(M_), a(a_), Q(Q_), Lambda(Lambda_), disk_sense(disk_sense_) {}
+
+    /// Direction of the disk orbit in phi: +1 or -1.
+    double orbit_sign() const {
+        if (disk_sense != 0) return disk_sense > 0 ? 1.0 : -1.0;
+        return a < 0.0 ? -1.0 : 1.0;
+    }
+    /// Spin as the orbit sees it: > 0 prograde, < 0 retrograde.
+    double orbit_spin() const { return orbit_sign() * a; }
 
     // ──────────────────────────────────────────────────────────
     //  Chart (A) — Boyer-Lindquist
@@ -314,16 +326,18 @@ public:
         return roots[nroots - 1];
     }
 
-    /// ISCO radius (prograde equatorial)
+    /// ISCO radius of the disk's orbit (prograde or retrograde, see disk_sense)
     double r_isco() const {
-        // Analytical for pure Kerr (Q=Λ=0)
+        // Analytical for pure Kerr (Q=Λ=0), Bardeen, Press & Teukolsky 1972:
+        // minus for a prograde orbit, plus for a retrograde one.
         if (std::abs(Lambda) < 1e-15 && std::abs(Q) < 1e-15) {
             if (std::abs(a) < 1e-10) return 6.0*M;
-            double ap = a/M;
+            double ap = std::abs(a)/M;
             double z1 = 1.0 + std::cbrt(1.0-ap*ap)
                             * (std::cbrt(1.0+ap)+std::cbrt(1.0-ap));
             double z2 = std::sqrt(3.0*ap*ap + z1*z1);
-            return M*(3.0 + z2 - std::sqrt((3.0-z1)*(3.0+z1+2.0*z2)));
+            const double branch = orbit_spin() >= 0.0 ? -1.0 : 1.0;
+            return M*(3.0 + z2 + branch*std::sqrt((3.0-z1)*(3.0+z1+2.0*z2)));
         }
         // General: find innermost stable circular orbit numerically.
         // L_circ(r) comes from +∞ at the photon sphere, descends to a minimum
@@ -345,12 +359,13 @@ public:
             if (!(N2 > 0.0)) return std::numeric_limits<double>::quiet_NaN();
             double ut = 1.0/std::sqrt(N2);
             // L changes sign under (a, phi) -> (-a, -phi). Locate the
-            // minimum of the angular momentum along the corotating orbit.
-            const double orientation = (a < 0.0) ? -1.0 : 1.0;
+            // minimum of the angular momentum along the disk's orbit.
+            const double orientation = orbit_sign();
             return orientation * (gLL[3][0] + gLL[3][3]*Omega_K)*ut;
         };
         double L_prev  = L_circ(r);
         double dL_prev = 0.0;
+        // A retrograde ISCO reaches 9M at |a| = M; the scan goes well past it.
         for (; r < 30.0*M; r += dr) {
             double L  = L_circ(r + dr);
             double dL = L - L_prev;
@@ -372,12 +387,13 @@ public:
     //  For Q=Λ=0: uses the exact analytical Kerr formula (no FD overhead).
     double keplerian_omega(double r) const {
         if (std::abs(Lambda) < 1e-15 && std::abs(Q) < 1e-15) {
-            // Exact Kerr formula
-            const double s  = (a < 0.0) ? 1.0 : -1.0;
+            // Exact Kerr formula: Omega = s sqrt(M) / (r^3/2 + s a sqrt(M)),
+            // s the orbit's sense in phi.
+            const double s  = orbit_sign();
             const double sq = std::sqrt(std::max(M, 0.0));
-            const double den = r*std::sqrt(r) + std::abs(a)*sq;
+            const double den = r*std::sqrt(r) + s*a*sq;
             if (std::abs(den) < 1e-14) return 0.0;
-            return s * sq / den;
+            return -s * sq / den;
         }
         // General KNdS: metric-derivative quadratic via central differences
         const double eps = 1e-5 * std::max(r, M);
@@ -390,8 +406,8 @@ public:
         const double disc = dg_tph*dg_tph - dg_tt*dg_phph;
         if (disc < 0.0 || std::abs(dg_phph) < 1e-20) return 0.0;
         const double sq = std::sqrt(disc);
-        // Prograde root corotates with spin: Ω_+ for a≥0, Ω_− for a<0
-        const double Omega_K = (a >= 0.0)
+        // Ω_+ orbits towards +φ, Ω_− towards −φ: the root of the disk's sense.
+        const double Omega_K = (orbit_sign() > 0.0)
             ? (-dg_tph + sq) / dg_phph
             : (-dg_tph - sq) / dg_phph;
         return -Omega_K;  // convention: disk_redshift uses Omega = -keplerian_omega

@@ -43,10 +43,12 @@ __device__ double d_Delta_th(double theta, double a, double L) {
 }
 __device__ double d_Xi(double a, double L) { return 1.0 + L*a*a/3.0; }
 
-__device__ double d_keplerian_omega(double r, double M, double a, double Q, double L) {
+// Omega_K of the disk's orbit, which turns towards +phi (+1) or -phi (-1);
+// sense 0 is the legacy corotating disk, the sign of a (KNdSMetric::orbit_sign).
+__device__ double d_keplerian_omega(double r, double M, double a, double Q, double L, int sense = 0) {
     (void)Q; (void)L;
-    const double sign = (a < 0.0) ? -1.0 : 1.0;
-    return sign * sqrt(M) / (r*sqrt(r) + fabs(a)*sqrt(M));
+    const double sign = sense != 0 ? (sense > 0 ? 1.0 : -1.0) : ((a < 0.0) ? -1.0 : 1.0);
+    return sign * sqrt(M) / (r*sqrt(r) + sign*a*sqrt(M));
 }
 
 __device__ void d_gLL(double r, double theta,
@@ -56,12 +58,13 @@ __device__ void d_gLL(double r, double theta,
 __device__ double d_robust_disk_redshift(double r_hit,
                                          double pt_cov,
                                          double pphi_cov,
-                                         double M, double a, double Q, double L, double observer_ut) {
+                                         double M, double a, double Q, double L, double observer_ut,
+                                         int disk_sense = 0) {
     // Frequency-shift factor used by colour pipeline.
     constexpr double kRadicandFloor = 1.0e-8;
     constexpr double kDenomFloor  = 1.0e-8;
     constexpr double kRedMax  = 6.0;
-    const double Omega = d_keplerian_omega(r_hit, M, a, Q, L);
+    const double Omega = d_keplerian_omega(r_hit, M, a, Q, L, disk_sense);
     double gl2[4][4];
     d_gLL(r_hit, M_PI/2.0, M, a, Q, L, gl2);
     const double d2 = -(gl2[0][0] + 2.0*gl2[0][3]*Omega + gl2[3][3]*Omega*Omega);
@@ -480,7 +483,7 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
                     double rr,tt,ff;d_KS_to_BL_spatial(xx,yy,zz,a,rr,tt,ff);
                     if(rr>=kp.r_isco && rr<=kp.r_disk_out) {
                         result.outcome=1;result.r=float(rr);result.phi_disk=float(ff-d_twist(rr,a,M,Q));
-                        result.redshift=float(d_robust_disk_redshift(rr,pt,pp,M,a,Q,L,obs_ut));return result;
+                        result.redshift=float(d_robust_disk_redshift(rr,pt,pp,M,a,Q,L,obs_ut,kp.disk_sense));return result;
                     }
                 }
             }
@@ -519,7 +522,7 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
                     double rr=cp.intersection_mode?d_hermite(r0,r,dr0,dr1,used,t):r0+t*(r-r0);
                     if(rr>=kp.r_isco && rr<=kp.r_disk_out) {
                         result.outcome=1;result.r=float(rr);result.phi_disk=float(f0+t*(ph-f0));
-                        result.redshift=float(d_robust_disk_redshift(rr,pt,pp,M,a,Q,L,obs_ut));return result;
+                        result.redshift=float(d_robust_disk_redshift(rr,pt,pp,M,a,Q,L,obs_ut,kp.disk_sense));return result;
                     }
                 }
             }

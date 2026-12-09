@@ -12,6 +12,13 @@ static double disk_redshift(double r, double pt, double pphi, const KNdSMetric& 
     return g.disk_frequency_shift(r, pt, pphi, observer_frequency);
 }
 
+// The spin as the disk's orbit sees it: sigma a, with sigma the disk's sense
+// (KNdSMetric::orbit_sign); |a| for the legacy corotating disk (sense 0).
+static inline double disk_orbit_spin(double a, int sense) {
+    const double s = sense != 0 ? (sense > 0 ? 1.0 : -1.0) : (a < 0.0 ? -1.0 : 1.0);
+    return s * a;
+}
+
 static double doppler_luma_scale_inverted(double redshift, double exp) {
     // Physical g: >1 on approaching side (left for a>0), <1 on receding side.
     // Use g directly — no 2-g mirror needed.

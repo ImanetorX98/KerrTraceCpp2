@@ -12,6 +12,7 @@
 struct KNdSParams_CUDA {
     double M, a, Q, Lambda;
     double r_horizon, r_isco, r_disk_out;
+    int disk_sense;   // disk orbit: +1 / -1, 0 = corotating (legacy)
 };
 
 struct CameraParams_CUDA {

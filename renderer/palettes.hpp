@@ -41,6 +41,8 @@ static double page_thorne_flux_raw(double r, double r_isco,
     return std::max(0.0, flux);
 }
 
+// `a` is the spin as the disk's orbit sees it (disk_orbit_spin): > 0 for a
+// prograde orbit, < 0 for a retrograde one. All the colour code passes it so.
 static double physical_nt_flux_proxy_raw(double r, double r_isco, double a,
                                          const ColorParams& cp) {
     if (r <= r_isco) return 0.0;
@@ -49,7 +51,7 @@ static double physical_nt_flux_proxy_raw(double r, double r_isco, double a,
     const double r3 = r2 * r_safe;
     const double r32 = std::max(r_safe * std::sqrt(std::max(r_safe, 1.0e-12)), 1.0e-12);
     const double a2 = a * a;
-    const double orbit_spin = std::abs(a); // disk corotates for either spin sign
+    const double orbit_spin = a;
 
     const double A = 1.0 - 2.0 / std::max(r_safe, 1.0e-12) + a2 / std::max(r2, 1.0e-12);
     const double B = 1.0 - 3.0 / std::max(r_safe, 1.0e-12) + 2.0 * orbit_spin / r32;
@@ -471,7 +473,9 @@ static RGB disk_colour_interstellar(double r, double phi,
 
     const double omega0 = cp.interstellar_omega0;
     const double omega = omega0 * std::pow(std::max(r / std::max(r_in, 1e-12), 1e-6), -1.5);
-    const double phit = phi - omega * t;
+    // The texture turns with the disk: towards -phi for an explicit sense -1
+    // (the legacy corotating disk always turned it towards +phi).
+    const double phit = phi - (cp.disk_sense < 0 ? -omega : omega) * t;
 
     const double mask = interstellar_disk_soft_mask(r, phi, r_in, r_out, cp);
     if (mask <= 1e-6) return {0, 0, 0};
@@ -566,7 +570,9 @@ static RGB disk_colour_interstellar_nasa(double r, double phi,
     // Keplerian differential rotation advection (same as INTERSTELLAR).
     const double omega = cp.interstellar_omega0 *
         std::pow(std::max(r / std::max(r_in, 1e-12), 1e-6), -1.5);
-    const double phit = phi - omega * t;
+    // The texture turns with the disk: towards -phi for an explicit sense -1
+    // (the legacy corotating disk always turned it towards +phi).
+    const double phit = phi - (cp.disk_sense < 0 ? -omega : omega) * t;
 
     // Power-law only: no exponential inner_glow so the outer disk stays visible.
     // The NASA render shows significant emission out to large r.

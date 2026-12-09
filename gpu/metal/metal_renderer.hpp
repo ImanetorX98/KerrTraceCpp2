@@ -84,6 +84,7 @@ struct CameraParams_C {
     float disk_sigma;                 // stratified: Gaussian blend width, in cells
     float disk_hue_offset;            // stratified: hue offset [0,1)
     float nasa_gain;                  // NASA palette exposure gain
+    int   disk_sense;                 // disk orbit: +1 / -1, 0 = corotating (legacy)
 };
 
 /// Renders the image on the default Metal GPU device.

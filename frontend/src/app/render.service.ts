@@ -30,6 +30,7 @@ export interface RenderParams {
   camera_spp: number;
   background: string;
   bg_mirror: boolean;          // --bg-mirror: background mirrored in longitude (no seam)
+  disk_sense: number;          // --disk-sense: 0 corotating with the hole, +1 / -1 fixed orbit sense
   save_geo: boolean;           // --geo-file: keep the .kgeo for recolouring (forces the CPU)
   // Photon rings (diagnostics and refinement)
   ring_order_view: boolean;    // --ring-order-view

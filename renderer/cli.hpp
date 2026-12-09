@@ -48,6 +48,7 @@ static int run_cli(int argc, char** argv) {
 
     // ── Single-frame / base params ───────────────────────────
     double arg_a=0.5, arg_disk_out=12.0, arg_theta=80.0, arg_phi=0.0, arg_r_obs=-1e300;
+    int    arg_disk_sense = 0;   // --disk-sense: +1 / -1 fixed orbit sense, 0 corotating (legacy)
     bool   arg_r_obs_set = false;
     double arg_Q=0.0, arg_Lam=0.0, arg_fov=30.0;
 
@@ -201,6 +202,10 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--bg"       && i+1<argc) bg_path     = argv[++i];
         if (arg=="--bg-mirror") bg_mirror = true;
         if (arg=="--a"        && i+1<argc) arg_a        = std::stod(argv[++i]);
+        if (arg=="--disk-sense" && i+1<argc) {
+            const std::string v = argv[++i];
+            arg_disk_sense = (v=="corotating" || v=="0") ? 0 : (std::stod(v) < 0 ? -1 : 1);
+        }
         if (arg=="--disk-out" && i+1<argc) arg_disk_out = std::stod(argv[++i]);
         if (arg=="--theta"    && i+1<argc) arg_theta    = std::stod(argv[++i]);
         if (arg=="--phi"      && i+1<argc) arg_phi      = std::stod(argv[++i]);
@@ -385,6 +390,7 @@ static int run_cli(int argc, char** argv) {
     cp.inner_emission_floor = std::max(0.0, cli_inner_emission_floor);
     cp.inner_emission_floor_width = clamp(cli_inner_emission_floor_width, 1.0e-4, 2.0);
     cp.doppler_enabled = cli_doppler_enabled;
+    cp.disk_sense = arg_disk_sense;   // the colour phase's copy of FrameParams::disk_sense
     cp.radial_term_zero_torque = cli_radial_term_zero_torque;
     cp.radial_term_r3_decay = cli_radial_term_r3_decay;
     cp.radial_term_relativistic = cli_radial_term_relativistic;
@@ -489,6 +495,9 @@ static int run_cli(int argc, char** argv) {
             std::cerr << "Error: cannot load " << geo_file << "\n"; return 1;
         }
         warn_kgeo_visibility(provenance, cp);
+        // The disk's sense belongs to the geometry: take it from the file.
+        if (const std::string* sense = provenance.find("metric.disk_sense"))
+            cp.disk_sense = std::stoi(*sense);
         if (!npy_prefix.empty()) {
             if (!write_kgeo_npy(npy_prefix, geo, meta, provenance)) return 1;
             std::cout << "NumPy saved: " << npy_prefix << ".npy\n";
@@ -580,7 +589,7 @@ static int run_cli(int argc, char** argv) {
     // ── SINGLE FRAME mode / BAKE mode ───────────────────────────
     if (!anim_mode) {
         FrameParams fp;
-        fp.a=arg_a; fp.theta=arg_theta; fp.phi=arg_phi;
+        fp.a=arg_a; fp.theta=arg_theta; fp.phi=arg_phi; fp.disk_sense=arg_disk_sense;
         fp.r_obs=base_r_obs*M_bh; fp.disk_out=arg_disk_out*M_bh;
         fp.fov=arg_fov;
         fp.spacetime   = arg_spacetime;
@@ -632,7 +641,7 @@ static int run_cli(int argc, char** argv) {
                       << "  throat_r=" << fp.wh_rho
                       << "  l_obs=" << fp.r_obs << "\n";
         } else {
-            KNdSMetric g_info(M_bh,fp.a,Q_bh,Lam);
+            KNdSMetric g_info(M_bh,fp.a,Q_bh,Lam,fp.disk_sense);
             std::cout << "KNdS  M=" << M_bh << " a=" << fp.a
                       << " Q=" << Q_bh << " Λ=" << Lam << "\n"
                       << "  r₊=" << g_info.r_horizon()
@@ -728,7 +737,7 @@ static int run_cli(int argc, char** argv) {
 
             // Optionally save geo file alongside PNG
             if ((!geo_file.empty() || !npy_prefix.empty()) && !geo.empty()) {
-                KNdSMetric g_tmp(M_bh,fp.a,Q_bh,Lam);
+                KNdSMetric g_tmp(M_bh,fp.a,Q_bh,Lam,fp.disk_sense);
                 KGeoMeta meta{(uint32_t)W,(uint32_t)H,
                               M_bh,fp.a,Q_bh,Lam,
                               g_tmp.r_isco(),g_tmp.r_isco(),fp.disk_out,
@@ -809,6 +818,7 @@ static int run_cli(int argc, char** argv) {
 
         FrameParams fp;
         fp.a        = a_start       +(a_end       -a_start)       *t;
+        fp.disk_sense = arg_disk_sense;   // fixed sense: a may cross 0 without the disk turning round
         fp.theta    = theta_start   +(theta_end   -theta_start)   *t;
         fp.r_obs    = (r_start      +(r_end       -r_start)       *t)*M_bh;
         fp.disk_out = (disk_out_start+(disk_out_end-disk_out_start)*t)*M_bh;

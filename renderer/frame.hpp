@@ -44,6 +44,8 @@ static constexpr SpacetimeTraits spacetime_traits(Spacetime s) {
 // ── Per-frame camera/physics parameters ───────────────────────
 struct FrameParams {
     double a=0.7, theta=80.0, phi=0.0, r_obs=60.0, disk_out=12.0, fov=30.0;
+    // Disk's orbit: +1 towards +phi, -1 towards -phi, 0 = corotating (legacy).
+    int disk_sense = 0;
     Spacetime spacetime = Spacetime::KNDS;
     // DNEG wormhole parameters (used when spacetime == DNEG_WORMHOLE)
     double wh_rho        = 1.0;   ///< throat areal radius ρ  [geometric units]

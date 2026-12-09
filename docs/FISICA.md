@@ -87,9 +87,29 @@ same law (`interstellar_ramp_position`, `q = 3/4`; `0` = linear in radius).
 Full formula (Bardeen 1972):
 `g = ν_obs/ν_emit = u_obs^t · √(−g_tt−2g_tφΩ−g_φφΩ²) / (1−Ω·b)`
 where `b = p_φ/(−p_t)`, `u_obs^t = 1/√(−g_tt_obs)` for the static camera,
-and corotating Kerr `Ω_K = s√M/(r^{3/2}+|a|√M)`, with `s = −1` for `a<0`, otherwise `+1`.
+and Kerr `Ω_K = σ√M/(r^{3/2}+σa√M)`, with σ the sense of the disk's orbit.
 The KNdS implementation uses metric derivatives for the general circular orbit.
 The observer-at-infinity approximation is recovered when `u_obs^t → 1`.
+
+### Verso del disco (C2)
+σ = +1 se il disco orbita verso +φ, −1 verso −φ (`--disk-sense`,
+`KNdSMetric::disk_sense`, `FrameParams::disk_sense`). Il default 0 è il disco
+legacy corotante, σ = segno di a (+1 a a = 0), che si ribalta quando un'animazione
+porta a attraverso lo zero. A σ fisso l'orbita è prograda per σa > 0 e
+retrograda per σa < 0, e tutto segue lo stesso ramo:
+- ISCO di Bardeen, Press & Teukolsky su |a| col segno − (prograda) o + (retrograda):
+  2,32M e 8,72M a |a| = 0,9; il ramo numerico KNdS sceglie l'orbita con
+  `orbit_sign()`;
+- Ω_K qui sopra, e quindi il redshift;
+- il profilo di flusso NT, che riceve lo spin dell'orbita σa
+  (`disk_orbit_spin`), |a| per il disco legacy;
+- la rotazione della texture Interstellar/NASA nelle animazioni (solo con σ
+  esplicito: il disco legacy la fa sempre girare verso +φ).
+
+Simmetria: l'immagine con (a, σ) è lo specchio destra-sinistra di quella con
+(−a, −σ), su camera a φ = 0. La ricolorazione (`--color-only`) legge σ dalla
+provenienza del `.kgeo` (`metric.disk_sense`). Test: `kerrtrace.disk_sense`, e la
+variante retrograda di `kerrtrace.metal_render`.
 
 ### Spacetime non-Kerr: wormhole DNEG
 Metrica di James, von Tunzelmann, Franklin & Thorne (2015), "Visualizing
