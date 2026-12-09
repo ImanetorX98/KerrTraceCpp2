@@ -7,8 +7,14 @@
 //
 // Rewrite only for an intended change of the physics, in the same commit, and
 // say in the message which cases moved and why. Unlike PNG hashes these values
-// survive a different compiler: the tolerances are far above rounding and far
-// below any physics change; a few grazing rays per case may still flip.
+// survive a different compiler, but not because rounding is small: one changed
+// last bit -- an FMA on Apple Silicon that x86 Linux does not fuse -- makes the
+// adaptive integrator accept other steps, and the values move by the
+// integration error. Measured with -ffp-contract=off against these values
+// (made with FMA): r and redshift up to 6e-5, magnif 4e-4, phi on the disk
+// 3e-4 (1.7e-3 with DOPRI5), no outcome changed. The tolerances below keep a
+// margin of 3x or more over that and stay well under a physics change, which
+// in this backlog moved values by a percent or more.
 #define KERRTRACE_NO_MAIN
 #ifndef OUT_DIR
 #define OUT_DIR "."
@@ -99,8 +105,8 @@ Golden read_golden(const std::string& path) {
 // Angles compare modulo 2 pi; the rest relative with an absolute floor.
 bool close(int field, double a, double b) {
     if (!std::isfinite(a) || !std::isfinite(b)) return std::isnan(a) == std::isnan(b) && (a == b || std::isnan(a));
-    if (field == 4 || field == 6) return std::abs(std::remainder(a - b, 2 * M_PI)) <= 1e-5;
-    return std::abs(a - b) <= 1e-5 * std::max(1.0, std::abs(b));
+    if (field == 4 || field == 6) return std::abs(std::remainder(a - b, 2 * M_PI)) <= 5e-3;
+    return std::abs(a - b) <= 2e-3 * std::max(1.0, std::abs(b));
 }
 } // namespace
 

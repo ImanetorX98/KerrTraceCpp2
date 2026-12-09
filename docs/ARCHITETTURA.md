@@ -319,6 +319,20 @@ cmake -B build      -DUSE_CUDA=ON   && cmake --build build -j8        # CUDA (Li
 ctest --test-dir build_rcpu && ctest --test-dir build                 # 26 test ciascuna
 ```
 
+**CI** (`.github/workflows/ci.yml`, Ubuntu e macOS a ogni push e PR): guardarla
+prima di unire, non bastano le due suite locali. Fino a dicembre 2026 era rossa
+da settimane senza che nessuno se ne accorgesse. Due cose che solo lì si vedono:
+- `kerrtrace.golden` gira anche su Linux x86, dove il compilatore non fonde
+  moltiplicazione e somma (FMA) come su Apple Silicon: l'ultimo bit cambia,
+  l'integratore adattivo sceglie altri passi e i valori si spostano dell'errore
+  d'integrazione (fino a 6e-5 in r, 1,7e-3 in φ con DOPRI5). Le tolleranze del
+  test ne tengono conto; per riprodurre in locale: `-ffp-contract=off`.
+- i runner macOS hanno la GPU "Apple Paravirtual device", che compila lo shader
+  ma non costruisce i kernel più grandi (`trace_pixel`, la lista di pixel di
+  `--ring-refine`, kernel di test che contengono interi tracciatori). Lì quei
+  test risultano saltati (codice 77, `tests/metal_device.hpp`); su una GPU vera
+  restano obbligatori.
+
 Le uniche build sono `build/` e `build_rcpu/`; il server usa solo le cartelle
 `build*` con un `kerrtrace-binaries.json`. Le build vecchie (`build_cpu/`,
 `build_audit/`…) sono state tolte in D5: non ricrearle con quei nomi. Dopo un
