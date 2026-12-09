@@ -465,6 +465,13 @@ export class App implements OnInit, OnDestroy {
     this.params.anim_disk_end = this.params.disk_out;
   }
 
+  // Quality presets: 1 ray per pixel to explore, 16 for a final image (against
+  // a 16-ray reference the thin n = 2 ring is continuous at 16, dashed at 1).
+  // The supersampling menu below stays free for any other value.
+  setQuality(level: 'preview' | 'final') {
+    this.params.camera_spp = level === 'final' ? 16 : 1;
+  }
+
   toggleBundles() {
     this.params.bundles = !this.params.bundles;
     if (!this.params.bundles) {

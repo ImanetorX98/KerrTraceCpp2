@@ -324,6 +324,23 @@
                      [min]="0.00000001" [max]="0.01" [step]="0.0000001" [decimals]="8">
           </num-input>
         </div>
+        <div style="margin:4px 0 8px">
+          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Qualità</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="backend-btn"
+                    matTooltip="1 raggio per pixel: veloce, per esplorare. Gli anelli sottili possono apparire tratteggiati."
+                    [class.active]="params.camera_spp === 1"
+                    (click)="setQuality('preview')">
+              Anteprima
+            </button>
+            <button class="backend-btn"
+                    matTooltip="16 raggi per pixel: anelli continui e bordi puliti, praticamente l'immagine esatta. Circa 15 volte il tempo dell'anteprima."
+                    [class.active]="params.camera_spp === 16"
+                    (click)="setQuality('final')">
+              Qualità finale
+            </button>
+          </div>
+        </div>
         <div class="param-row">
           <label>Supersampling</label>
           <mat-select [(ngModel)]="params.camera_spp"
