@@ -61,23 +61,33 @@ struct LinearAccumulator {
 // on a k x k grid of sub-pixel offsets, each sub-ray coloured on its own, and
 // the colours averaged in linear light (as --camera-spp does for whole frames).
 // The .kgeo keeps the one central ray per pixel.
-static std::vector<RGB> colorize_and_refine(
-    const std::vector<GeoPixel>& geo, int W, int H, const FrameParams& fp, bool use_bundles,
-    RaySolverMode solver_mode, CoordinateChart chart, Integrator intg,
-    const IntegratorControls& ctl, double ox0, double oy0,
-    double M_bh, double Q_bh, double Lam, const ColorParams& cp, const BackgroundImage& bg,
-    const KGeoMeta& meta, bool debug_elliptic, const BackgroundImage* bg_b)
-{
-    std::vector<RGB> image = colorize_buffer(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,
-                                             meta.r_disk_in, meta.r_disk_out, debug_elliptic, bg_b);
-    const int k = cp.ring_refine;
-    if (k <= 1 || debug_elliptic || cp.ring_order_view) return image;
-    const std::vector<uint32_t> pixels = ring_boundary_pixels(geo, W, H);
-    std::cerr << "Ring refinement: " << pixels.size() << " pixels ("
-              << std::fixed << std::setprecision(2) << 100.0 * double(pixels.size()) / double(W*H)
-              << "% of frame), " << k << "x" << k << " rays each\n";
-    if (pixels.empty()) return image;
+// The disk silhouette in bundle mode: pixels whose four-neighbourhood
+// disagrees about whether the disk is there (as the phase-1 resampling chose).
+static std::vector<uint32_t> bundle_edge_pixels(const std::vector<GeoPixel>& geo, int W, int H) {
+    std::vector<uint32_t> edge;
+    for (int py = 0; py < H; ++py) for (int px = 0; px < W; ++px) {
+        const bool here = geo[size_t(py)*W + px].outcome == 1;
+        bool differs = false;
+        for (int k = 0; k < 4 && !differs; ++k) {
+            static const int dxs[4] = {1,-1,0,0}, dys[4] = {0,0,1,-1};
+            const int qx = px + dxs[k], qy = py + dys[k];
+            if (qx < 0 || qy < 0 || qx >= W || qy >= H) continue;
+            differs = (geo[size_t(qy)*W + qx].outcome == 1) != here;
+        }
+        if (differs) edge.push_back(uint32_t(py*W + px));
+    }
+    return edge;
+}
 
+// Colours of `pixels` traced again on a k x k grid of sub-pixel offsets, each
+// sub-ray (or sub-beam) shaded on its own, averaged in linear light.
+static void resample_in_colour(std::vector<RGB>& image, const std::vector<uint32_t>& pixels, int k,
+                               int W, int H, const FrameParams& fp, bool use_bundles,
+                               RaySolverMode solver_mode, CoordinateChart chart, Integrator intg,
+                               const IntegratorControls& ctl, double ox0, double oy0,
+                               double M_bh, double Q_bh, double Lam, const ColorParams& cp,
+                               const BackgroundImage& bg, const KGeoMeta& meta,
+                               const BackgroundImage* bg_b) {
     LinearAccumulator acc(pixels.size(), cp.gamma);
     for (int j = 0; j < k; ++j) for (int i = 0; i < k; ++i) {
         const double ox = ox0 + (i + 0.5) / k - 0.5, oy = oy0 + (j + 0.5) / k - 0.5;
@@ -88,6 +98,38 @@ static std::vector<RGB> colorize_and_refine(
         for (size_t n = 0; n < pixels.size(); ++n) acc.add(n, rgb[n]);
     }
     for (size_t n = 0; n < pixels.size(); ++n) image[pixels[n]] = acc.mean(n, k * k);
+}
+
+static std::vector<RGB> colorize_and_refine(
+    const std::vector<GeoPixel>& geo, int W, int H, const FrameParams& fp, bool use_bundles,
+    RaySolverMode solver_mode, CoordinateChart chart, Integrator intg,
+    const IntegratorControls& ctl, double ox0, double oy0,
+    double M_bh, double Q_bh, double Lam, const ColorParams& cp, const BackgroundImage& bg,
+    const KGeoMeta& meta, bool debug_elliptic, const BackgroundImage* bg_b)
+{
+    std::vector<RGB> image = colorize_buffer(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,
+                                             meta.r_disk_in, meta.r_disk_out, debug_elliptic, bg_b);
+    // Bundle edge resampling (DNGR A.3.1), colour by colour (E2b).
+    if (use_bundles && cp.bundle_filter && cp.bundle_edge_grid > 1 && !cp.bundle_edge_geometry
+        && !debug_elliptic && !cp.ring_order_view) {
+        const auto edge = bundle_edge_pixels(geo, W, H);
+        std::cerr << "Edge resampling: " << edge.size() << " pixels ("
+                  << std::fixed << std::setprecision(2) << 100.0 * double(edge.size()) / double(W*H)
+                  << "% of frame), " << cp.bundle_edge_grid << "x" << cp.bundle_edge_grid
+                  << " beams each, shaded one by one\n";
+        if (!edge.empty())
+            resample_in_colour(image, edge, cp.bundle_edge_grid, W, H, fp, use_bundles, solver_mode,
+                               chart, intg, ctl, ox0, oy0, M_bh, Q_bh, Lam, cp, bg, meta, bg_b);
+    }
+    const int k = cp.ring_refine;
+    if (k <= 1 || debug_elliptic || cp.ring_order_view) return image;
+    const std::vector<uint32_t> pixels = ring_boundary_pixels(geo, W, H);
+    std::cerr << "Ring refinement: " << pixels.size() << " pixels ("
+              << std::fixed << std::setprecision(2) << 100.0 * double(pixels.size()) / double(W*H)
+              << "% of frame), " << k << "x" << k << " rays each\n";
+    if (pixels.empty()) return image;
+    resample_in_colour(image, pixels, k, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+                       ox0, oy0, M_bh, Q_bh, Lam, cp, bg, meta, bg_b);
     return image;
 }
 
@@ -488,4 +530,27 @@ static std::vector<RGB> render_image(
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
                                meta, debug_elliptic, bg_b);
 #endif
+}
+
+// Reference for filters (audit E2): the frame traced with one ray at each of
+// n x n points on a regular grid inside every pixel, averaged in linear light
+// as --camera-spp and --ring-refine average (gamma decoded, after the tone map:
+// the palettes return tone-mapped colours, and the sky is a photograph that is
+// never tone mapped, so a radiance average would need radiance from both).
+static std::vector<RGB> render_reference_grid(int n, int W, int H, const FrameParams& fp,
+                                              const BackgroundImage& bg, RaySolverMode solver_mode,
+                                              CoordinateChart chart, Integrator intg,
+                                              const IntegratorControls& ctl, double M_bh,
+                                              double Q_bh, double Lam, const ColorParams& cp) {
+    LinearAccumulator acc(size_t(W) * size_t(H), cp.gamma);
+    for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) {
+        const auto pass = render_image(W, H, fp, bg, false, solver_mode, chart, intg, ctl, 1,
+                                       M_bh, Q_bh, Lam, IntersectionMode::HERMITE, 0, false, false,
+                                       false, cp, nullptr, false,
+                                       (i + 0.5) / n - 0.5, (j + 0.5) / n - 0.5);
+        for (size_t k = 0; k < pass.size(); ++k) acc.add(k, pass[k]);
+    }
+    std::vector<RGB> out(size_t(W) * size_t(H));
+    for (size_t k = 0; k < out.size(); ++k) out[k] = acc.mean(k, n * n);
+    return out;
 }
