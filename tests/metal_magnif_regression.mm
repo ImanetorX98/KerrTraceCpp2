@@ -11,12 +11,14 @@
 #endif
 #include "../main.cpp"
 #include "../gpu/metal/metal_renderer.hpp"
+#include "metal_device.hpp"
 
 int main(int argc, char** argv) {
     @autoreleasepool {
         if (argc != 2) return 1;
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
         if (!device) return 77;
+        print_metal_device(device);
         NSError* error = nil;
         NSString* source = [NSString stringWithContentsOfFile:[NSString stringWithUTF8String:argv[1]]
             encoding:NSUTF8StringEncoding error:&error];
@@ -48,7 +50,14 @@ kernel void test_bundle_magnif(constant KNdSParams& kp [[buffer(0)]],
         id<MTLFunction> fn = lib ? [lib newFunctionWithName:@"test_bundle_magnif"] : nil;
         id<MTLComputePipelineState> pipeline = fn ?
             [device newComputePipelineStateWithFunction:fn error:&error] : nil;
-        if (!pipeline) { std::cerr << [[error localizedDescription] UTF8String] << '\n'; return 1; }
+        if (!pipeline) {
+            std::cerr << [[error localizedDescription] UTF8String] << '\n';
+            if (metal_device_is_paravirtual(device)) {
+                std::cout << "skipped: the paravirtual GPU cannot build the test kernel\n";
+                return 77;
+            }
+            return 1;
+        }
 
         // The frame of tests/magnif_regression.cpp.
         const int W = 160, H = 90;
