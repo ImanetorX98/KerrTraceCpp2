@@ -102,6 +102,12 @@ struct ColorParams {
     // adapt the resampling filter against moire. On by default when bundles are.
     bool   bundle_filter        = true;
     int    bundle_edge_grid     = 3;    // n x n beams per boundary pixel (A.3.1)
+    // How those beams are combined (audit E2b). false: each beam is shaded on
+    // its own -- disk with its footprint and coverage, or sky -- and the colours
+    // averaged in linear light, in phase 2. true (--bundle-edge-geometry): the
+    // pre-2026-12 way, the beams' geometry averaged in phase 1 and shaded once,
+    // which mixes redshifts that the g^4 beaming does not mix linearly.
+    bool   bundle_edge_geometry = false;
     int    bundle_filter_rings  = 2;    // sample rings inside the footprint
     double bundle_filter_sigma  = 0.5;  // Gaussian sigma in footprint radii
 

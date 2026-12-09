@@ -164,7 +164,10 @@ static std::vector<GeoPixel> trace_geodesics(
     // pixel measures the coverage from both sides instead of inferring it from
     // one, and it costs only what the boundary costs: a pixel is resampled only
     // when its four-neighbourhood disagrees about whether the disk is there.
-    if (eff_use_bundles && cp_ptr && cp_ptr->bundle_filter && cp_ptr->bundle_edge_grid > 1) {
+    // Since E2b the default resamples in phase 2 instead, colour by colour
+    // (bundle_edge_pixels, colorize_and_refine); this is --bundle-edge-geometry.
+    if (eff_use_bundles && cp_ptr && cp_ptr->bundle_filter && cp_ptr->bundle_edge_grid > 1
+        && cp_ptr->bundle_edge_geometry) {
         const int n = cp_ptr->bundle_edge_grid;
         std::vector<uint32_t> edge;
         edge.reserve(size_t(W) * 2);
