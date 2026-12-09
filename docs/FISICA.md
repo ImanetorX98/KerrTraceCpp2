@@ -91,6 +91,22 @@ and Kerr `Ω_K = σ√M/(r^{3/2}+σa√M)`, with σ the sense of the disk's orbi
 The KNdS implementation uses metric derivatives for the general circular orbit.
 The observer-at-infinity approximation is recovered when `u_obs^t → 1`.
 
+### Pipeline in radianza (`--radiance`, E2)
+Le palette calcolano la luce del disco (`disk_light_*`, intensità relativa per
+canale, esposizione esclusa) e la convertono in colore con un'unica funzione,
+`light_to_display` (Reinhard x/(1+x), poi gamma). Senza `--radiance` le medie di
+antialiasing e la composizione col cielo lavorano sui colori già convertiti: un
+pixel metà su un anello brillante e metà sul nero diventa grigio (183 invece di
+249). Con `--radiance` ogni campione (`LightSample`) porta la luce del disco e il
+cielo in luce lineare da schermo ((v/255)^γ: la foto del cielo non passa mai dal
+tonemapping); filtro d'impronta, bordi dei fasci, `--ring-refine`,
+`--camera-spp`, disco semitrasparente mediano e compongono queste, e il colore è
+gamma(T(luce del disco) + cielo) una volta sola. Un pixel di un solo campione è
+identico bit per bit. Su un primo piano degli anelli con 16 raggi per pixel
+cambiano 1769 pixel, tutti più luminosi (fino a 68 livelli): l'anello n = 2
+resta brillante. Solo CPU per ora; le viste diagnostiche degli anelli usano il
+percorso a colori. Test: `kerrtrace.radiance`.
+
 ### Disco semitrasparente: due strati (C4c)
 Il default è un disco opaco a un solo strato. Con `--disk-opacity` α < 1 il raggio
 prosegue dopo il primo impatto; con `--disk-layers 2` (opzionale, per le immagini)

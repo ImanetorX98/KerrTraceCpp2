@@ -224,3 +224,128 @@ static std::vector<RGB> colorize_buffer(
     }
     return image;
 }
+
+// ── Radiance pipeline (--radiance, audit E2) ─────────────────
+// A sample before display: the disk's light before the tone map (palette
+// units, exposure not applied) and the sky's light in display-linear units
+// ((value / 255)^gamma). The sky is a photograph, already display-referred,
+// so it is never tone mapped; the two are kept apart until the end.
+// Averaging and compositing work on these, so a pixel half on a bright ring
+// and half on black keeps the ring's tone-mapped brightness instead of
+// halving the tone-mapped colour.
+struct LightSample {
+    Light disk{0.0, 0.0, 0.0};
+    double sky[3] = {0.0, 0.0, 0.0};
+    void add(const LightSample& o, double w) {
+        disk.r += w * o.disk.r; disk.g += w * o.disk.g; disk.b += w * o.disk.b;
+        for (int k = 0; k < 3; ++k) sky[k] += w * o.sky[k];
+    }
+};
+
+static inline double sky_linear(uint8_t v, double gamma) { return std::pow(v / 255.0, gamma); }
+
+// Display colour of a light sample. A pure disk sample is exactly what the
+// palette would have returned, a pure sky sample the sky's own colour.
+static RGB display_light(const LightSample& s, const ColorParams& cp) {
+    const bool no_disk = s.disk.r == 0.0 && s.disk.g == 0.0 && s.disk.b == 0.0;
+    const bool no_sky = s.sky[0] == 0.0 && s.sky[1] == 0.0 && s.sky[2] == 0.0;
+    if (no_sky) return light_to_display(s.disk, cp);
+    const double g = std::max(cp.gamma, 1e-6);
+    auto ch = [&](double d, double sky) {
+        if (no_disk) return (uint8_t)std::lround(255.0 * std::pow(clamp(sky, 0.0, 1.0), 1.0 / g));
+        double x = d * cp.exposure;
+        x = x / (1.0 + x);
+        return (uint8_t)(255.0 * std::pow(clamp(x + sky, 0.0, 1.0), 1.0 / g));
+    };
+    return {ch(s.disk.r, s.sky[0]), ch(s.disk.g, s.sky[1]), ch(s.disk.b, s.sky[2])};
+}
+
+// Phase 2 in light: what colorize_buffer does for normal shading, without the
+// intermediate rounding, returning samples to average before display.
+static std::vector<LightSample> colorize_light(
+    const std::vector<GeoPixel>& geo, int W, int H, const ColorParams& cp,
+    const BackgroundImage& bg, double M_bh, double a_bh, double r_isco,
+    double r_disk_in, double r_disk_out, const BackgroundImage* bg_b = nullptr)
+{
+    std::vector<LightSample> out(size_t(W) * size_t(H));
+    a_bh = disk_orbit_spin(a_bh, cp.disk_sense);
+    const double flux_ref = disk_flux_reference(r_isco, r_disk_out, a_bh, cp);
+    const double gam = std::max(cp.gamma, 1e-6);
+    auto sky_of = [&](const BackgroundImage& img, const GeoPixel& p, double w, LightSample& s) {
+        if (img.px.empty() || w <= 0.0) return;
+        const bool has_fp =
+            cp.bundle_filter &&
+            (std::abs(p.sky_dth_a) + std::abs(p.sky_dph_a) +
+             std::abs(p.sky_dth_b) + std::abs(p.sky_dph_b)) > 0.0f &&
+            std::isfinite(p.sky_dth_a) && std::isfinite(p.sky_dph_a) &&
+            std::isfinite(p.sky_dth_b) && std::isfinite(p.sky_dph_b);
+        const RGB c = !has_fp ? img.sample(p.theta_esc, p.phi_esc)
+            : img.sample_footprint(p.theta_esc, p.phi_esc, p.sky_dth_a, p.sky_dph_a,
+                                   p.sky_dth_b, p.sky_dph_b,
+                                   footprint_pattern(cp.bundle_filter_rings, cp.bundle_filter_sigma));
+        s.sky[0] += w * sky_linear(c.r, gam);
+        s.sky[1] += w * sky_linear(c.g, gam);
+        s.sky[2] += w * sky_linear(c.b, gam);
+    };
+    const BackgroundImage& bgB = (bg_b && !bg_b->px.empty()) ? *bg_b : bg;
+    for (int i = 0; i < W * H; ++i) {
+        const GeoPixel& p = geo[i];
+        LightSample& s = out[i];
+        if (p.outcome == 1) {
+            auto light_at = [&](double rr, double pp, double red) -> Light {
+                const double mag = double(p.magnif);
+                if (cp.palette == DiskPalette::STRATIFIED)
+                    return disk_light_stratified(rr, pp, red, mag, r_disk_in, r_disk_out,
+                                                 M_bh, a_bh, r_isco, cp, flux_ref);
+                if (cp.palette == DiskPalette::INTERSTELLAR)
+                    return disk_light_interstellar(rr, pp, red, mag, r_disk_in, r_disk_out,
+                                                   M_bh, a_bh, r_isco, cp, flux_ref);
+                if (cp.palette == DiskPalette::INTERSTELLAR_NASA)
+                    return disk_light_interstellar_nasa(rr, pp, red, mag, r_disk_in, r_disk_out,
+                                                        r_isco, cp);
+                return disk_light(rr, red, mag, M_bh, a_bh, r_isco, r_disk_out, cp, flux_ref);
+            };
+            const bool has_footprint =
+                cp.bundle_filter &&
+                (std::abs(p.fp_dr_a) + std::abs(p.fp_dr_b) +
+                 std::abs(p.fp_dphi_a) + std::abs(p.fp_dphi_b)) > 0.0f &&
+                std::isfinite(p.fp_dr_a) && std::isfinite(p.fp_dphi_a) &&
+                std::isfinite(p.fp_dr_b) && std::isfinite(p.fp_dphi_b);
+            Light L1{0.0, 0.0, 0.0};
+            if (!has_footprint) {
+                L1 = light_at(p.r, p.phi_disk, p.redshift);
+            } else {
+                const double ha_r = 0.5*double(p.fp_dr_a), ha_p = 0.5*double(p.fp_dphi_a);
+                const double hb_r = 0.5*double(p.fp_dr_b), hb_p = 0.5*double(p.fp_dphi_b);
+                for (const FootprintSample& fs : footprint_pattern(cp.bundle_filter_rings,
+                                                                   cp.bundle_filter_sigma)) {
+                    const Light l = light_at(p.r + fs.s*ha_r + fs.t*hb_r,
+                                             p.phi_disk + fs.s*ha_p + fs.t*hb_p, p.redshift);
+                    L1.r += fs.w * l.r; L1.g += fs.w * l.g; L1.b += fs.w * l.b;
+                }
+            }
+            const double cov = (cp.bundle_filter && std::isfinite(p.coverage))
+                             ? clamp(double(p.coverage), 0.0, 1.0) : 1.0;
+            const double alpha = clamp(cp.disk_opacity, 0.0, 1.0) * cov;
+            s.disk = {alpha * L1.r, alpha * L1.g, alpha * L1.b};
+            if (alpha < 1.0 - 1e-9) {
+                double behind = 1.0 - alpha;
+                if (p.second_hit) {
+                    const double a2 = clamp(cp.disk_opacity, 0.0, 1.0);
+                    const Light L2 = light_at(p.second_r, p.second_phi, p.second_redshift);
+                    s.disk.r += behind * a2 * L2.r; s.disk.g += behind * a2 * L2.g;
+                    s.disk.b += behind * a2 * L2.b;
+                    behind *= 1.0 - a2;
+                }
+                const uint8_t code = p._pad[1];
+                if (code == 0) sky_of(bg, p, behind, s);
+                else if (code == 3) sky_of(bgB, p, behind, s);
+            }
+        } else if (p.outcome == 3) {
+            sky_of(bgB, p, 1.0, s);
+        } else if (p.outcome == 0) {
+            sky_of(bg, p, 1.0, s);
+        }
+    }
+    return out;
+}

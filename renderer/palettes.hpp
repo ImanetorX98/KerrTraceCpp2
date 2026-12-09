@@ -128,6 +128,17 @@ static double tonemap(double x, double exposure, double gamma) {
     return std::pow(clamp(x, 0.0, 1.0), 1.0/gamma);
 }
 
+// What a palette computes before the tone map: relative intensity per channel
+// (exposure not yet applied). light_to_display is the one place it becomes a
+// display colour -- the palettes used to do this themselves, so averaging and
+// compositing could only work on tone-mapped colours (audit E2).
+struct Light { double r, g, b; };
+static RGB light_to_display(const Light& L, const ColorParams& cp) {
+    return {(uint8_t)(tonemap(L.r, cp.exposure, cp.gamma) * 255),
+            (uint8_t)(tonemap(L.g, cp.exposure, cp.gamma) * 255),
+            (uint8_t)(tonemap(L.b, cp.exposure, cp.gamma) * 255)};
+}
+
 // HSV → RGB (all values in [0,1])
 static RGB hsv_to_rgb(double h, double s, double v) {
     h = h - std::floor(h);  // wrap to [0,1)
@@ -227,7 +238,7 @@ static bool stratified_disk_tile_transparent(double r, double phi,
 // a deterministic warm color (red/orange/yellow, some transparent).
 // Colors are Gaussian-blended across cell boundaries so there are no hard edges.
 // Physical modulation (redshift, selected radial emissivity profile, magnification) applied on top.
-static RGB disk_colour_stratified(double r, double phi,
+static Light disk_light_stratified(double r, double phi,
                                   double red, double magnif,
                                   double r_in, double r_out,
                                   double M, double a, double r_isco,
@@ -287,7 +298,7 @@ static RGB disk_colour_stratified(double r, double phi,
         }
     }
 
-    if (w_total < 1e-6) return {0, 0, 0};  // transparent region
+    if (w_total < 1e-6) return {0.0, 0.0, 0.0};  // transparent region
 
     // Physical intensity modulation (same as blackbody path)
     const double flux = disk_flux_raw(r, r_isco, a, cp);
@@ -299,11 +310,15 @@ static RGB disk_colour_stratified(double r, double phi,
     I *= std::max(0.0, cp.disk_brightness);
 
     const double norm = w_total * 255.0;
-    return {
-        (uint8_t)(tonemap(acc_r / norm * I, cp.exposure, cp.gamma) * 255),
-        (uint8_t)(tonemap(acc_g / norm * I, cp.exposure, cp.gamma) * 255),
-        (uint8_t)(tonemap(acc_b / norm * I, cp.exposure, cp.gamma) * 255)
-    };
+    return {acc_r / norm * I, acc_g / norm * I, acc_b / norm * I};
+}
+static RGB disk_colour_stratified(double r, double phi,
+                                  double red, double magnif,
+                                  double r_in, double r_out,
+                                  double M, double a, double r_isco,
+                                  const ColorParams& cp,
+                                  double flux_ref) {
+    return light_to_display(disk_light_stratified(r, phi, red, magnif, r_in, r_out, M, a, r_isco, cp, flux_ref), cp);
 }
 
 static double smoothstep_range(double edge0, double edge1, double x) {
@@ -461,7 +476,7 @@ static double interstellar_ramp_position(double r, double r_in, double r_out,
 // Interstellar cinematic disk coloring (artist-driven):
 // annulus mask + radial emissivity + differential rotation advection +
 // stretched turbulence + logarithmic radial bands + warm HDR palette.
-static RGB disk_colour_interstellar(double r, double phi,
+static Light disk_light_interstellar(double r, double phi,
                                     double red, double magnif,
                                     double r_in, double r_out,
                                     double M, double a, double r_isco,
@@ -478,7 +493,7 @@ static RGB disk_colour_interstellar(double r, double phi,
     const double phit = phi - (cp.disk_sense < 0 ? -omega : omega) * t;
 
     const double mask = interstellar_disk_soft_mask(r, phi, r_in, r_out, cp);
-    if (mask <= 1e-6) return {0, 0, 0};
+    if (mask <= 1e-6) return {0.0, 0.0, 0.0};
 
     const double p = std::max(0.1, cp.interstellar_p);
     const double inner_falloff = std::max(1e-6, cp.interstellar_inner_falloff_scale * r_in);
@@ -547,16 +562,20 @@ static RGB disk_colour_interstellar(double r, double phi,
     }
     intensity = std::max(intensity, 0.0);
 
-    return {
-        (uint8_t)(tonemap(cr * intensity, cp.exposure, cp.gamma) * 255),
-        (uint8_t)(tonemap(cg * intensity, cp.exposure, cp.gamma) * 255),
-        (uint8_t)(tonemap(cb * intensity, cp.exposure, cp.gamma) * 255)
-    };
+    return {cr * intensity, cg * intensity, cb * intensity};
+}
+static RGB disk_colour_interstellar(double r, double phi,
+                                    double red, double magnif,
+                                    double r_in, double r_out,
+                                    double M, double a, double r_isco,
+                                    const ColorParams& cp,
+                                    double flux_ref) {
+    return light_to_display(disk_light_interstellar(r, phi, red, magnif, r_in, r_out, M, a, r_isco, cp, flux_ref), cp);
 }
 
 // NASA Goddard-style accretion disk (Schnittman 2019 visualization).
 // Orange-amber palette, no Doppler (artistic symmetric choice), strong bands.
-static RGB disk_colour_interstellar_nasa(double r, double phi,
+static Light disk_light_interstellar_nasa(double r, double phi,
                                          double red, double magnif,
                                          double r_in, double r_out,
                                          double r_isco,
@@ -565,7 +584,7 @@ static RGB disk_colour_interstellar_nasa(double r, double phi,
     const double t = cp.interstellar_time;
 
     const double mask = interstellar_disk_soft_mask(r, phi, r_in, r_out, cp);
-    if (mask <= 1e-6) return {0, 0, 0};
+    if (mask <= 1e-6) return {0.0, 0.0, 0.0};
 
     // Keplerian differential rotation advection (same as INTERSTELLAR).
     const double omega = cp.interstellar_omega0 *
@@ -639,11 +658,14 @@ static RGB disk_colour_interstellar_nasa(double r, double phi,
     }
     intensity = std::max(intensity, 0.0);
 
-    return {
-        (uint8_t)(tonemap(cr * intensity, cp.exposure, cp.gamma) * 255),
-        (uint8_t)(tonemap(cg * intensity, cp.exposure, cp.gamma) * 255),
-        (uint8_t)(tonemap(cb * intensity, cp.exposure, cp.gamma) * 255)
-    };
+    return {cr * intensity, cg * intensity, cb * intensity};
+}
+static RGB disk_colour_interstellar_nasa(double r, double phi,
+                                         double red, double magnif,
+                                         double r_in, double r_out,
+                                         double r_isco,
+                                         const ColorParams& cp) {
+    return light_to_display(disk_light_interstellar_nasa(r, phi, red, magnif, r_in, r_out, r_isco, cp), cp);
 }
 
 // Blackbody colour temperature: 6500 K at r = 6M for g = 1, times (6M/r)^exponent
@@ -652,7 +674,7 @@ static double disk_colour_temperature(double r, double M, double g, const ColorP
     return 6500.0 * cp.temp_scale * std::pow(6.0*M/std::max(r, 1e-12), cp.temp_exponent) * g;
 }
 
-static RGB disk_colour(double r, double red, double magnif,
+static Light disk_light(double r, double red, double magnif,
                        double M, double a, double r_isco, double r_disk_out,
                        const ColorParams& cp,
                        double flux_ref) {
@@ -696,9 +718,13 @@ static RGB disk_colour(double r, double red, double magnif,
         I *= 1.0 - std::sqrt(r_isco / r);
     }
     auto c = blackbody(T);
-    return {(uint8_t)(tonemap(c.r/255.0*I, cp.exposure, cp.gamma)*255),
-            (uint8_t)(tonemap(c.g/255.0*I, cp.exposure, cp.gamma)*255),
-            (uint8_t)(tonemap(c.b/255.0*I, cp.exposure, cp.gamma)*255)};
+    return {c.r/255.0*I, c.g/255.0*I, c.b/255.0*I};
+}
+static RGB disk_colour(double r, double red, double magnif,
+                       double M, double a, double r_isco, double r_disk_out,
+                       const ColorParams& cp,
+                       double flux_ref) {
+    return light_to_display(disk_light(r, red, magnif, M, a, r_isco, r_disk_out, cp, flux_ref), cp);
 }
 
 // Truncated-Gaussian sample pattern over the pixel's footprint on the disk.

@@ -100,13 +100,56 @@ static void resample_in_colour(std::vector<RGB>& image, const std::vector<uint32
     for (size_t n = 0; n < pixels.size(); ++n) image[pixels[n]] = acc.mean(n, k * k);
 }
 
+// --radiance: the same resampling, averaging light samples instead of colours.
+static void resample_in_light(std::vector<LightSample>& light, const std::vector<uint32_t>& pixels,
+                              int k, int W, int H, const FrameParams& fp, bool use_bundles,
+                              RaySolverMode solver_mode, CoordinateChart chart, Integrator intg,
+                              const IntegratorControls& ctl, double ox0, double oy0,
+                              double M_bh, double Q_bh, double Lam, const ColorParams& cp,
+                              const BackgroundImage& bg, const KGeoMeta& meta,
+                              const BackgroundImage* bg_b) {
+    std::vector<LightSample> acc(pixels.size());
+    for (int j = 0; j < k; ++j) for (int i = 0; i < k; ++i) {
+        const double ox = ox0 + (i + 0.5) / k - 0.5, oy = oy0 + (j + 0.5) / k - 0.5;
+        const auto sub = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+                                         ox, oy, M_bh, Q_bh, Lam, &cp, nullptr, false, &pixels);
+        const auto l = colorize_light(sub, int(sub.size()), 1, cp, bg, M_bh, fp.a, meta.r_isco,
+                                      meta.r_disk_in, meta.r_disk_out, bg_b);
+        for (size_t n = 0; n < pixels.size(); ++n) acc[n].add(l[n], 1.0 / (k * k));
+    }
+    for (size_t n = 0; n < pixels.size(); ++n) light[pixels[n]] = acc[n];
+}
+
+// With --radiance, light_out (if given) receives the frame's light samples,
+// for --camera-spp and the reference to average.
 static std::vector<RGB> colorize_and_refine(
     const std::vector<GeoPixel>& geo, int W, int H, const FrameParams& fp, bool use_bundles,
     RaySolverMode solver_mode, CoordinateChart chart, Integrator intg,
     const IntegratorControls& ctl, double ox0, double oy0,
     double M_bh, double Q_bh, double Lam, const ColorParams& cp, const BackgroundImage& bg,
-    const KGeoMeta& meta, bool debug_elliptic, const BackgroundImage* bg_b)
+    const KGeoMeta& meta, bool debug_elliptic, const BackgroundImage* bg_b,
+    std::vector<LightSample>* light_out = nullptr)
 {
+    if (cp.radiance && !debug_elliptic && !cp.ring_order_view && !cp.ring_tint) {
+        std::vector<LightSample> light = colorize_light(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,
+                                                        meta.r_disk_in, meta.r_disk_out, bg_b);
+        if (use_bundles && cp.bundle_filter && cp.bundle_edge_grid > 1 && !cp.bundle_edge_geometry) {
+            const auto edge = bundle_edge_pixels(geo, W, H);
+            if (!edge.empty())
+                resample_in_light(light, edge, cp.bundle_edge_grid, W, H, fp, use_bundles, solver_mode,
+                                  chart, intg, ctl, ox0, oy0, M_bh, Q_bh, Lam, cp, bg, meta, bg_b);
+        }
+        if (cp.ring_refine > 1) {
+            const auto pixels = ring_boundary_pixels(geo, W, H);
+            if (!pixels.empty())
+                resample_in_light(light, pixels, cp.ring_refine, W, H, fp, use_bundles, solver_mode,
+                                  chart, intg, ctl, ox0, oy0, M_bh, Q_bh, Lam, cp, bg, meta, bg_b);
+        }
+        std::vector<RGB> image(light.size());
+        for (size_t i = 0; i < light.size(); ++i) image[i] = display_light(light[i], cp);
+        if (light_out) *light_out = std::move(light);
+        return image;
+    }
     std::vector<RGB> image = colorize_buffer(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,
                                              meta.r_disk_in, meta.r_disk_out, debug_elliptic, bg_b);
     // Bundle edge resampling (DNGR A.3.1), colour by colour (E2b).
@@ -198,7 +241,8 @@ static std::vector<RGB> render_image(
     bool debug_elliptic = false,
     double pixel_offset_x = 0.0,
     double pixel_offset_y = 0.0,
-    const BackgroundImage* bg_b = nullptr)  // Universe B background (wormhole)
+    const BackgroundImage* bg_b = nullptr,  // Universe B background (wormhole)
+    std::vector<LightSample>* light_out = nullptr)  // --radiance: the light samples
 {
     last_render_backend = "cpu";
     if (camera_spp > 1) {
@@ -263,6 +307,25 @@ static std::vector<RGB> render_image(
 
         const auto offsets = build_offsets(camera_spp);
         const double gamma_eff = std::max(cp.gamma, 1e-6);
+        if (cp.radiance) {
+            // Average light, then display once.
+            std::vector<LightSample> sum((size_t)W * (size_t)H), pass_light;
+            for (const auto& off : offsets) {
+                render_image(W, H, fp, bg, use_bundles, solver_mode, chart, intg, ctl, 1,
+                             M_bh, Q_bh, Lam, intersection_mode, metal_kernel_mode, gpu_fp64,
+                             elliptic_fallback_black, anti_fireflies, cp, nullptr, debug_elliptic,
+                             pixel_offset_x + off.first, pixel_offset_y + off.second, bg_b,
+                             &pass_light);
+                if (pass_light.size() != sum.size()) break;   // a diagnostic view: no light
+                for (size_t i = 0; i < sum.size(); ++i) sum[i].add(pass_light[i], 1.0 / offsets.size());
+            }
+            if (pass_light.size() == sum.size()) {
+                std::vector<RGB> out(sum.size());
+                for (size_t i = 0; i < sum.size(); ++i) out[i] = display_light(sum[i], cp);
+                if (light_out) *light_out = std::move(sum);
+                return out;
+            }
+        }
         std::vector<double> accum((size_t)W * (size_t)H * 3ull, 0.0);
         const char* first_backend = nullptr;
         bool mixed_backends = false;
@@ -453,7 +516,7 @@ static std::vector<RGB> render_image(
     if (geo_out) *geo_out = geo;
     return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
-                               meta, debug_elliptic, bg_b);
+                               meta, debug_elliptic, bg_b, light_out);
 
 #elif defined(USE_CUDA)
     static bool warned_cuda_fp64_default = false;
@@ -517,7 +580,7 @@ static std::vector<RGB> render_image(
     if (geo_out) *geo_out = geo;
     return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
-                               meta, debug_elliptic, bg_b);
+                               meta, debug_elliptic, bg_b, light_out);
 
 #else
     // CPU: two-phase
@@ -528,7 +591,7 @@ static std::vector<RGB> render_image(
     if (geo_out) *geo_out = geo;
     return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
-                               meta, debug_elliptic, bg_b);
+                               meta, debug_elliptic, bg_b, light_out);
 #endif
 }
 
@@ -542,6 +605,18 @@ static std::vector<RGB> render_reference_grid(int n, int W, int H, const FramePa
                                               CoordinateChart chart, Integrator intg,
                                               const IntegratorControls& ctl, double M_bh,
                                               double Q_bh, double Lam, const ColorParams& cp) {
+    if (cp.radiance) {   // the reference of the radiance pipeline averages light
+        std::vector<LightSample> sum(size_t(W) * size_t(H)), l;
+        for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) {
+            render_image(W, H, fp, bg, false, solver_mode, chart, intg, ctl, 1, M_bh, Q_bh, Lam,
+                         IntersectionMode::HERMITE, 0, false, false, false, cp, nullptr, false,
+                         (i + 0.5) / n - 0.5, (j + 0.5) / n - 0.5, nullptr, &l);
+            for (size_t k = 0; k < sum.size() && k < l.size(); ++k) sum[k].add(l[k], 1.0 / (n * n));
+        }
+        std::vector<RGB> out(sum.size());
+        for (size_t k = 0; k < sum.size(); ++k) out[k] = display_light(sum[k], cp);
+        return out;
+    }
     LinearAccumulator acc(size_t(W) * size_t(H), cp.gamma);
     for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) {
         const auto pass = render_image(W, H, fp, bg, false, solver_mode, chart, intg, ctl, 1,

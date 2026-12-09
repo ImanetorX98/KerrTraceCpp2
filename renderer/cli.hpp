@@ -283,6 +283,7 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--disk-inner-emission-floor-width" && i+1<argc)
             cli_inner_emission_floor_width = std::stod(argv[++i]);
         if (arg=="--bundle-edge-geometry") cp.bundle_edge_geometry = true;
+        if (arg=="--radiance") cp.radiance = true;
         if (arg=="--bundle-edge-grid" && i+1<argc)
             cp.bundle_edge_grid = std::max(1, std::stoi(argv[++i]));
         if (arg=="--disk-nasa-gain" && i+1<argc)

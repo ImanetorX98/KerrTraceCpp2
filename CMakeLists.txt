@@ -369,6 +369,14 @@ if(BUILD_TESTING)
         KERRTRACE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME kerrtrace.filter COMMAND kerrtrace_filter_regression)
     set_tests_properties(kerrtrace.filter PROPERTIES TIMEOUT 900)
+    add_executable(kerrtrace_radiance_regression tests/radiance_regression.cpp)
+    target_include_directories(kerrtrace_radiance_regression PRIVATE ${CMAKE_SOURCE_DIR})
+    target_compile_options(kerrtrace_radiance_regression PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
+    target_compile_definitions(kerrtrace_radiance_regression PRIVATE
+        KERRTRACE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+    add_test(NAME kerrtrace.radiance COMMAND kerrtrace_radiance_regression)
+    set_tests_properties(kerrtrace.radiance PROPERTIES TIMEOUT 900)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME kerrtrace.cli COMMAND ${Python3_EXECUTABLE}

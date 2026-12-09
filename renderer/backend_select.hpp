@@ -14,6 +14,7 @@ static const char* metal_cpu_reason(const ColorParams& cp, bool bundles, bool ex
         (cp.palette == DiskPalette::INTERSTELLAR || cp.palette == DiskPalette::INTERSTELLAR_NASA))
         return "--legacy-noise is implemented on the CPU only";
     if (cp.disk_opacity < 1.0 - 1e-9) return "disk transparency requires CPU compositing";
+    if (cp.radiance) return "--radiance averages light on the CPU";
     if (cp.nt_gaussian_taper || cp.planck_emission || cp.radial_ring_taper || cp.zero_torque_taper)
         return "the selected emission/taper controls require CPU shading";
     return nullptr;
