@@ -1,12 +1,24 @@
 name: CI
 
+# One run per change: pushes to main (the merges) and pull requests. Pushes to
+# other branches are tested through their pull request; running them too
+# tripled the macOS jobs per merge, and GitHub's macOS arm64 runners are scarce
+# enough that one of the three kept being cancelled unstarted ("not acquired
+# by Runner ... due to capacity constraints").
 on:
   push:
+    branches: [main]
   pull_request:
+
+# A newer run of the same branch or PR replaces one still waiting.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-and-test:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -14,7 +26,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Configure
         run: cmake -S . -B build -DBUILD_TESTING=ON
