@@ -177,6 +177,15 @@ static std::vector<RGB> colorize_and_refine(
 }
 
 #if defined(USE_METAL)
+// --gpu-geometry: the shader's write_geo fills these words of a GeoPixel.
+static_assert(offsetof(GeoPixel, r) == 4 && offsetof(GeoPixel, redshift) == 8 &&
+              offsetof(GeoPixel, magnif) == 12 && offsetof(GeoPixel, phi_disk) == 16 &&
+              offsetof(GeoPixel, theta_esc) == 20 && offsetof(GeoPixel, phi_esc) == 24 &&
+              offsetof(GeoPixel, fp_dr_a) == 28 && offsetof(GeoPixel, coverage) == 44 &&
+              offsetof(GeoPixel, sky_dth_a) == 48 && offsetof(GeoPixel, second_r) == 64 &&
+              offsetof(GeoPixel, second_hit) == 76,
+              "GeoPixel layout differs from write_geo in tracer.metal");
+
 // --ring-refine on Metal. The ring-order view gives the outcome and order of
 // every pixel as exact flat colours (one extra frame); the boundary is found
 // as on the CPU, and those pixels only are traced again at each of the k x k
@@ -403,7 +412,16 @@ static std::vector<RGB> render_image(
     const bool alpha_composite_cpu_only = cp.disk_opacity < (1.0 - 1e-9);
     const char* cpu_reason = plan.cpu_reason;
     const bool can_use_gpu = plan.can_use_gpu;
-    if (cpu_reason) std::cerr << "Info: Metal using CPU: " << cpu_reason << ".\n";
+    const bool gpu_geometry = plan.gpu_geometry;
+    if (gpu_geometry) {
+        static bool warned_gpu_geometry = false;
+        if (!warned_gpu_geometry)
+            std::cerr << "Info: --gpu-geometry: Metal traces the rays in FP32, the CPU colours"
+                         " and exports them.\n";
+        warned_gpu_geometry = true;
+    } else if (cpu_reason) {
+        std::cerr << "Info: Metal using CPU: " << cpu_reason << ".\n";
+    }
 
     if (alpha_composite_cpu_only) {
         static bool warned_alpha_composite_cpu = false;
@@ -414,14 +432,14 @@ static std::vector<RGB> render_image(
         }
     }
 
-    if (can_use_gpu) {
+    if (can_use_gpu || gpu_geometry) {
         KNdSMetric g(M_bh, fp.a, Q_bh, Lam, fp.disk_sense);
         const double r_isco = g.r_isco();
         const double flux_ref = disk_flux_reference(r_isco, fp.disk_out,
                                                        disk_orbit_spin(fp.a, cp.disk_sense), cp);
         Camera cam(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H);
         // --radiance on the GPU: the shader also writes each pixel's light.
-        const bool radiance_on = cp.radiance && !cp.ring_order_view && !cp.ring_tint;
+        const bool radiance_on = cp.radiance && !cp.ring_order_view && !cp.ring_tint && !gpu_geometry;
         KNdSParams_C kpc{(float)M_bh,(float)fp.a,(float)Q_bh,(float)Lam,
                          (float)g.r_horizon(),(float)r_isco,(float)fp.disk_out};
         CameraParams_C cpc{(float)cam.r_obs,(float)cam.theta_obs,(float)cam.phi_obs,(float)cam.fov_h,
@@ -487,7 +505,8 @@ static std::vector<RGB> render_image(
                            fp.disk_sense,
                            radiance_on ? 1 : 0,
                            bg.hdr ? 1 : 0,
-                           (float)bg.sky_exposure};
+                           (float)bg.sky_exposure,
+                           gpu_geometry ? 1 : 0};
         const uint8_t* bg_ptr = bg.px.empty() ? nullptr : bg.px.data();
         const int bg_w = bg.px.empty() ? 0 : bg.w;
         const int bg_h = bg.px.empty() ? 0 : bg.h;
@@ -496,6 +515,24 @@ static std::vector<RGB> render_image(
                 ? stratified_cell_table(cp) : std::vector<float>{};
             std::vector<float> light;
             const float* bg_light = bg.hdr && !bg.light.empty() ? bg.light.data() : nullptr;
+            if (gpu_geometry) {
+                std::vector<uint32_t> words;
+                metal_render(kpc, cpc, bg_ptr, bg_w, bg_h, cells, nullptr, bg_light, &words);
+                static_assert(sizeof(GeoPixel) == 20 * sizeof(uint32_t), "GeoPixel is 20 shader words");
+                if (words.size() != size_t(W) * size_t(H) * 20)
+                    throw std::runtime_error("Metal returned an incomplete geometry buffer");
+                std::vector<GeoPixel> geo(size_t(W) * size_t(H));
+                std::memcpy(geo.data(), words.data(), words.size() * sizeof(uint32_t));
+                const KGeoMeta meta{(uint32_t)W, (uint32_t)H, M_bh, fp.a, Q_bh, Lam,
+                                    r_isco, r_isco, fp.disk_out, fp.theta, fp.phi, fp.r_obs};
+                auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart,
+                                                 intg, ctl, pixel_offset_x, pixel_offset_y,
+                                                 M_bh, Q_bh, Lam, cp, bg, meta, debug_elliptic,
+                                                 bg_b, light_out);
+                if (geo_out) *geo_out = std::move(geo);
+                last_render_backend = "gpu-metal-geo";
+                return image;
+            }
             auto px32 = metal_render(kpc, cpc, bg_ptr, bg_w, bg_h, cells,
                                      radiance_on ? &light : nullptr, bg_light);
             if (px32.size() != size_t(W)*size_t(H))

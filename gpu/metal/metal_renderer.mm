@@ -233,6 +233,9 @@ std::vector<uint32_t> metal_render_pixels(
     const bool want_light = light && cp.radiance != 0;
     id<MTLBuffer> lightBuf = [device newBufferWithLength:(want_light ? npix * 6 : 1) * sizeof(float)
                                                  options:MTLResourceStorageModeShared];
+    // Pixel lists colour only; the kernel declares the --gpu-geometry buffer.
+    id<MTLBuffer> geoBuf = [device newBufferWithLength:sizeof(uint32_t)
+                                               options:MTLResourceStorageModeShared];
     struct RenderParams_C { uint32_t width, height, x_offset, tile_w, y_offset, tile_h; };
     const RenderParams_C rp{(uint32_t)cp.width, (uint32_t)cp.height, 0, 1, 0, 1};
     id<MTLBuffer> rpBuf = [device newBufferWithBytes:&rp length:sizeof(rp)
@@ -260,6 +263,7 @@ std::vector<uint32_t> metal_render_pixels(
         [enc setBytes:&n length:sizeof(n) atIndex:5];
         [enc setBuffer:cellBuf offset:0 atIndex:6];
         [enc setBuffer:lightBuf offset:0 atIndex:7];
+        [enc setBuffer:geoBuf  offset:0 atIndex:8];
         [enc setTexture:bgTex atIndex:0];
         [enc setSamplerState:bgSamp atIndex:0];
         [enc dispatchThreads:MTLSizeMake(n, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
@@ -291,7 +295,8 @@ std::vector<uint32_t> metal_render(
     int bg_h,
     const std::vector<float>& stratified_cells,
     std::vector<float>* light,
-    const float* bg_light)
+    const float* bg_light,
+    std::vector<uint32_t>* geo)
 {
     // ── Ensure cached device / compiled library / PSOs ────────
     bool precise_math = true;
@@ -345,6 +350,11 @@ std::vector<uint32_t> metal_render(
     const bool want_light = light && cp.radiance != 0;
     id<MTLBuffer> lightBuf = [device newBufferWithLength:(want_light ? npix * 6 : 1) * sizeof(float)
                                                  options:MTLResourceStorageModeShared];
+    // --gpu-geometry: 20 words (one GeoPixel) per pixel.
+    constexpr NSUInteger GEO_WORDS = 20;
+    const bool want_geo = geo && cp.geo_export != 0;
+    id<MTLBuffer> geoBuf = [device newBufferWithLength:(want_geo ? npix * GEO_WORDS : 1) * sizeof(uint32_t)
+                                               options:MTLResourceStorageModeShared];
 
     struct RenderParams_C {
         uint32_t width;
@@ -460,6 +470,7 @@ std::vector<uint32_t> metal_render(
         [enc setBuffer:rpBuf   offset:0 atIndex:3];
         [enc setBuffer:cellBuf offset:0 atIndex:6];
         [enc setBuffer:lightBuf offset:0 atIndex:7];
+        [enc setBuffer:geoBuf  offset:0 atIndex:8];
         [enc setTexture:bgTex atIndex:0];
         [enc setSamplerState:bgSamp atIndex:0];
 
@@ -543,6 +554,10 @@ std::vector<uint32_t> metal_render(
     if (want_light) {
         light->resize(npix * 6);
         std::memcpy(light->data(), [lightBuf contents], npix * 6 * sizeof(float));
+    }
+    if (want_geo) {
+        geo->resize(npix * GEO_WORDS);
+        std::memcpy(geo->data(), [geoBuf contents], npix * GEO_WORDS * sizeof(uint32_t));
     }
     return pixels;
 }

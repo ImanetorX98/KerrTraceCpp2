@@ -57,6 +57,8 @@ static KGeoProvenance kgeo_provenance(int W, int H, const FrameParams& fp, bool 
     p.set("code.version", KERRTRACE_VERSION);
     p.set("code.source_rev_at_configure", KERRTRACE_SOURCE_REV);
     p.set("backend", backend);
+    // Metal integrates in FP32 (--gpu-geometry); the CPU tracer in FP64.
+    p.set("trace.precision", backend == "gpu-metal-geo" ? "fp32" : "fp64");
     if (fp.spacetime == Spacetime::DNEG_WORMHOLE) {
         // KGeoMeta reuses the Kerr fields for these; the names say what they are.
         p.set("spacetime", "dneg-wormhole");

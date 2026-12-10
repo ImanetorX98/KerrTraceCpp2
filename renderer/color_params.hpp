@@ -114,6 +114,10 @@ struct ColorParams {
     // bright. CPU and Metal (which writes each pixel's light for the host to
     // average); the ring diagnostics keep the colour path.
     bool   radiance = false;
+    // --gpu-geometry (audit A4): when a frame needs the CPU only to shade or to
+    // export (.kgeo, Planck, tapers), Metal traces the rays in FP32 and writes
+    // the GeoPixels, the CPU colours them. Off: the CPU traces in FP64, as before.
+    bool   gpu_geometry = false;
     int    bundle_filter_rings  = 2;    // sample rings inside the footprint
     double bundle_filter_sigma  = 0.5;  // Gaussian sigma in footprint radii
 

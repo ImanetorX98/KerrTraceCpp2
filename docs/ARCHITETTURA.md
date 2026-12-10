@@ -54,7 +54,7 @@ KerrTraceCpp2/
 │   ├── tracer.cu                624  kernel CUDA + launcher
 │   └── tracer.cuh                26
 │
-├── tests/                             24 test nella build Metal, tutti via ctest
+├── tests/                             34 test per build, tutti via ctest
 │   ├── core_tests.cpp           124  unità pure
 │   ├── bump_detector.cpp        324  self-test
 │   ├── spin_orientation_regression.cpp   268
@@ -285,6 +285,16 @@ double e passata come `buffer(6)`.
   Interstellar/NASA e i controlli di emissione extra sono instradati
   esplicitamente alla CPU (`metal_cpu_reason`). Tutte e quattro le palette girano
   su Metal. `Backend used:` dichiara il backend effettivo.
+- **`--gpu-geometry` (A4, opzionale).** Quando un frame va alla CPU solo per il
+  colore o l'export (`.kgeo`, `--npy`, Planck, attenuazioni), Metal traccia i raggi
+  e scrive i `GeoPixel` (buffer 8, 20 parole per pixel, `write_geo`); la CPU li
+  colora con la fase 2 normale. Backend `gpu-metal-geo`, provenienza
+  `trace.precision: fp32`. Solo raggio singolo, solver standard, disco opaco:
+  fasci, opacità < 1 e `--legacy-noise` restano alla CPU
+  (`metal_geometry_cpu_reason`). Un frame 1080p con Planck ed export passa da 24 s
+  a 0,7 s. L'errore FP32 rispetto alla CPU è di circa 1e-4 (r, direzione di fuga),
+  fino a 1e-3 accanto all'anello di fotoni: per `.kgeo` di riferimento resta la CPU
+  in FP64 (`kerrtrace.metal_geometry`).
 - CUDA restituisce `GeoPixel[]` e condivide la fase colore CPU; la funzione
   realmente chiamata dal kernel è confrontata con la CPU anche nei test host.
 - I test Metal compilano lo shader e confrontano frame BL/KS sulla GPU reale;
@@ -304,7 +314,7 @@ dalla migrazione in `app.ts`: per le opzioni che cambiano il colore, con il valo
 che riproduce il vecchio aspetto.
 
 **Il `.kgeo` costa la GPU.** Scrivere la geometria richiede la CPU, e il pianificatore
-manda allora tutto il frame alla CPU. Fino a dicembre 2026 il server aggiungeva
+manda allora tutto il frame alla CPU (salvo `--gpu-geometry`, solo da CLI per ora). Fino a dicembre 2026 il server aggiungeva
 `--geo-file` a ogni render, quindi un render "Metal" dall'interfaccia girava sempre
 sulla CPU. Ora è la casella "Salva geometria", attiva di default solo con il backend CPU.
 
@@ -316,7 +326,7 @@ sulla CPU. Ora è la casella "Salva geometria", attiva di default solo con il ba
 cmake -B build_rcpu -DUSE_METAL=OFF && cmake --build build_rcpu -j8   # CPU + kerr_tracer_metal
 cmake -B build      -DUSE_METAL=ON  && cmake --build build -j8        # Metal: kerr_tracer
 cmake -B build      -DUSE_CUDA=ON   && cmake --build build -j8        # CUDA (Linux/Windows, nvcc)
-ctest --test-dir build_rcpu && ctest --test-dir build                 # 26 test ciascuna
+ctest --test-dir build_rcpu && ctest --test-dir build                 # 34 test ciascuna
 ```
 
 **CI** (`.github/workflows/ci.yml`, Ubuntu e macOS a ogni push e PR): guardarla

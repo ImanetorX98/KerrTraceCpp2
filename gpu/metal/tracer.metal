@@ -136,6 +136,7 @@ struct CameraParams {
     int   radiance;                   // 1 = also write PixelLight (--radiance)
     int   sky_hdr;                    // 1 = the background texture holds linear light
     float sky_exposure;               // scale of that light (--sky-exposure)
+    int   geo_export;                 // 1 = write GeoPixel records only (--gpu-geometry)
 };
 
 struct RenderParams {
@@ -2917,6 +2918,28 @@ static inline void write_pixel(device uint32_t* output, device float* light_out,
     }
 }
 
+// --gpu-geometry (audit A4): the ray's GeoPixel (render_data.hpp), 80 bytes as
+// 20 words, for the host to colour. Single ray: magnif 1, coverage 1, no
+// footprints, no second hit. The disk is opaque, so what lies behind a hit is
+// not traced: _pad[1] = 2, the horizon, as the CPU writes it then.
+constant uint GEO_WORDS = 20;
+static inline void write_geo(device uint* geo_out, int idx, RayTraceResultBL c) {
+    device uint* o = geo_out + GEO_WORDS * uint(idx);
+    const bool hit = c.outcome == 1;
+    const uint order = hit ? uint(clamp(c.ring_order, 0, 255)) : 0u;
+    const uint behind = hit ? 2u : 0u;
+    o[0] = uint(c.outcome) | (behind << 16) | (order << 24);   // outcome, _pad[0], _pad[1], ring_order
+    o[1] = as_type<uint>(c.r_hit);
+    o[2] = as_type<uint>(c.redshift);
+    o[3] = as_type<uint>(1.0f);              // magnif
+    o[4] = as_type<uint>(c.phi_hit);
+    o[5] = as_type<uint>(c.theta_esc);
+    o[6] = as_type<uint>(c.phi_esc);
+    for (uint k = 7; k < 11; ++k) o[k] = 0u; // disk footprint
+    o[11] = as_type<uint>(1.0f);             // coverage
+    for (uint k = 12; k < GEO_WORDS; ++k) o[k] = 0u;  // sky footprint, second hit
+}
+
 // The sky's display colour for a direction, and its light for --radiance. A
 // photo sky is display-referred: its colour as it is, its light in
 // display-linear units. An HDR sky (cp.sky_hdr) is light like the disk's:
@@ -2946,7 +2969,8 @@ static inline void trace_pixel_impl(
     sampler            bg_samp,
     uint2              gid,
     constant float* cells,
-    device float* light_out)
+    device float* light_out,
+    device uint* geo_out)
 {
     PixelLight pl{float3(0.0f), float3(0.0f)};
     const int px_local = (int)gid.x;
@@ -2966,6 +2990,18 @@ static inline void trace_pixel_impl(
     const float pyf = float(py) + cp.pixel_offset_y;
     const float alpha = cp.fov_h*(pxf - 0.5f*(width-1))  / float(span);
     const float beta  = cp.fov_h*(0.5f*(height-1) - pyf) / float(span);
+
+    // ── Geometry only (--gpu-geometry): the host colours it ──
+    if (cp.geo_export != 0) {
+        const RayTraceResultBL c = trace_standard_chart_from_angles(
+            alpha, beta, M, a, Q, L,
+            cp.r_obs, cp.theta_obs, cp.phi_obs,
+            kp.r_horizon, kp.r_isco, kp.r_disk_out,
+            cp.chart, cp.intersection_mode, cp.integrator_mode,
+            cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
+        write_geo(geo_out, py * width + px, c);
+        return;
+    }
 
     // ── Ray-bundle mode (GPU native, standard solver; BL and KS) ─
     const bool bundle_chart_ok = (cp.chart == 0) || (cp.chart == 1 && abs(L) <= 1e-8f);
@@ -3429,11 +3465,12 @@ kernel void trace_pixel(
     constant RenderParams& rp    [[buffer(3)]],
     constant float*    cells     [[buffer(6)]],   // stratified cells
     device float*      light_out [[buffer(7)]],   // --radiance pixel light
+    device uint*       geo_out   [[buffer(8)]],   // --gpu-geometry GeoPixels
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint2               gid       [[thread_position_in_grid]])
 {
-    trace_pixel_impl(output, kp, cp, rp, bg_tex, bg_samp, gid, cells, light_out);
+    trace_pixel_impl(output, kp, cp, rp, bg_tex, bg_samp, gid, cells, light_out, geo_out);
 }
 
 kernel void trace_pixel_single(
@@ -3443,13 +3480,14 @@ kernel void trace_pixel_single(
     constant RenderParams& rp    [[buffer(3)]],
     constant float*    cells     [[buffer(6)]],   // stratified cells
     device float*      light_out [[buffer(7)]],   // --radiance pixel light
+    device uint*       geo_out   [[buffer(8)]],   // --gpu-geometry GeoPixels
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint2               gid       [[thread_position_in_grid]])
 {
     CameraParams local = cp;
     local.use_bundles = 0;
-    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid, cells, light_out);
+    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid, cells, light_out, geo_out);
 }
 
 kernel void trace_pixel_bundle(
@@ -3459,6 +3497,7 @@ kernel void trace_pixel_bundle(
     constant RenderParams& rp    [[buffer(3)]],
     constant float*    cells     [[buffer(6)]],   // stratified cells
     device float*      light_out [[buffer(7)]],   // --radiance pixel light
+    device uint*       geo_out   [[buffer(8)]],   // --gpu-geometry GeoPixels
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint2               gid       [[thread_position_in_grid]])
@@ -3468,7 +3507,7 @@ kernel void trace_pixel_bundle(
     // Bundle GPU path uses the requested chart when supported.
     local.solver_mode = 0;
     if (local.chart == 1 && abs(kp.Lambda) > 1e-8f) local.chart = 0;
-    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid, cells, light_out);
+    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid, cells, light_out, geo_out);
 }
 
 // Only the listed pixels (flat indices into the full frame), one thread each:
@@ -3484,6 +3523,7 @@ kernel void trace_pixel_list(
     constant uint&     npixels   [[buffer(5)]],
     constant float*    cells     [[buffer(6)]],   // stratified cells
     device float*      light_out [[buffer(7)]],   // --radiance pixel light
+    device uint*       geo_out   [[buffer(8)]],   // --gpu-geometry GeoPixels
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint                tid       [[thread_position_in_grid]])
@@ -3497,5 +3537,5 @@ kernel void trace_pixel_list(
     one.tile_h = 1;
     CameraParams local = cp;
     local.use_bundles = 0;
-    trace_pixel_impl(output, kp, local, one, bg_tex, bg_samp, uint2(0, 0), cells, light_out);
+    trace_pixel_impl(output, kp, local, one, bg_tex, bg_samp, uint2(0, 0), cells, light_out, geo_out);
 }

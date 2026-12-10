@@ -434,6 +434,14 @@ if(BUILD_TESTING)
             "-framework Metal" "-framework Foundation" "-framework CoreGraphics")
         add_test(NAME kerrtrace.metal_edge COMMAND kerrtrace_metal_edge_test)
         set_tests_properties(kerrtrace.metal_edge PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+        add_executable(kerrtrace_metal_geometry_test tests/metal_geometry_regression.mm
+            gpu/metal/metal_renderer.mm)
+        target_compile_definitions(kerrtrace_metal_geometry_test PRIVATE USE_METAL)
+        target_compile_options(kerrtrace_metal_geometry_test PRIVATE -O2 -Wno-unused-function)
+        target_link_libraries(kerrtrace_metal_geometry_test PRIVATE
+            "-framework Metal" "-framework Foundation" "-framework CoreGraphics")
+        add_test(NAME kerrtrace.metal_geometry COMMAND kerrtrace_metal_geometry_test)
+        set_tests_properties(kerrtrace.metal_geometry PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
         add_executable(kerrtrace_metal_separable_test tests/metal_separable_regression.mm
             gpu/metal/metal_renderer.mm)
         target_compile_definitions(kerrtrace_metal_separable_test PRIVATE USE_METAL)
