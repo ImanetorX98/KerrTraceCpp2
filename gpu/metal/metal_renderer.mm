@@ -28,6 +28,7 @@ struct MetalCache {
     id<MTLComputePipelineState> pso_bundle  = nil; // trace_pixel_bundle
     id<MTLComputePipelineState> pso_unified = nil; // trace_pixel (legacy)
     id<MTLComputePipelineState> pso_list    = nil; // trace_pixel_list (ring refinement)
+    id<MTLComputePipelineState> pso_geometry = nil; // trace_pixel_geometry (--gpu-geometry)
     id<MTLCommandQueue>        queue   = nil;
     bool                       precise = false;
 };
@@ -89,6 +90,7 @@ static void ensure_metal_cache(bool precise_math)
     id<MTLComputePipelineState> pso_bundle  = make_pso(@"trace_pixel_bundle");
     id<MTLComputePipelineState> pso_unified = make_pso(@"trace_pixel");
     id<MTLComputePipelineState> pso_list    = make_pso(@"trace_pixel_list");
+    id<MTLComputePipelineState> pso_geometry = make_pso(@"trace_pixel_geometry");
 
     if (!pso_single && !pso_unified)
         throw std::runtime_error("PSO creation failed: no usable kernel found in tracer.metal");
@@ -103,6 +105,7 @@ static void ensure_metal_cache(bool precise_math)
     g_cache.pso_bundle  = pso_bundle;
     g_cache.pso_unified = pso_unified;
     g_cache.pso_list    = pso_list;
+    g_cache.pso_geometry = pso_geometry;
     g_cache.queue       = queue;
     g_cache.precise     = precise_math;
     g_cache_valid       = true;
@@ -233,9 +236,6 @@ std::vector<uint32_t> metal_render_pixels(
     const bool want_light = light && cp.radiance != 0;
     id<MTLBuffer> lightBuf = [device newBufferWithLength:(want_light ? npix * 6 : 1) * sizeof(float)
                                                  options:MTLResourceStorageModeShared];
-    // Pixel lists colour only; the kernel declares the --gpu-geometry buffer.
-    id<MTLBuffer> geoBuf = [device newBufferWithLength:sizeof(uint32_t)
-                                               options:MTLResourceStorageModeShared];
     struct RenderParams_C { uint32_t width, height, x_offset, tile_w, y_offset, tile_h; };
     const RenderParams_C rp{(uint32_t)cp.width, (uint32_t)cp.height, 0, 1, 0, 1};
     id<MTLBuffer> rpBuf = [device newBufferWithBytes:&rp length:sizeof(rp)
@@ -263,7 +263,6 @@ std::vector<uint32_t> metal_render_pixels(
         [enc setBytes:&n length:sizeof(n) atIndex:5];
         [enc setBuffer:cellBuf offset:0 atIndex:6];
         [enc setBuffer:lightBuf offset:0 atIndex:7];
-        [enc setBuffer:geoBuf  offset:0 atIndex:8];
         [enc setTexture:bgTex atIndex:0];
         [enc setSamplerState:bgSamp atIndex:0];
         [enc dispatchThreads:MTLSizeMake(n, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
@@ -326,6 +325,10 @@ std::vector<uint32_t> metal_render(
     // Fallback chain
     if (!pso) pso = g_cache.pso_single;
     if (!pso) pso = g_cache.pso_unified;
+    if (cp.geo_export != 0) {
+        pso = g_cache.pso_geometry;
+        if (!pso) throw std::runtime_error("trace_pixel_geometry kernel unavailable");
+    }
     if (!pso)
         throw std::runtime_error("No suitable Metal PSO available for requested kernel");
 

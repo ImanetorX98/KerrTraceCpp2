@@ -19,6 +19,7 @@ static const char* metal_cpu_reason(const ColorParams& cp, bool bundles, bool ex
     return nullptr;
 }
 
+#if defined(USE_METAL)
 // --gpu-geometry (audit A4): what the GPU geometry cannot hand the CPU colouring.
 static const char* metal_geometry_cpu_reason(const ColorParams& cp) {
     if (cp.disk_opacity < 1.0 - 1e-9)
@@ -27,7 +28,6 @@ static const char* metal_geometry_cpu_reason(const ColorParams& cp) {
     return nullptr;
 }
 
-#if defined(USE_METAL)
 static bool metal_solver_supported(RaySolverMode mode, CoordinateChart chart, double Q_bh, double Lam) {
     if (mode == RaySolverMode::STANDARD)
         return std::abs(Q_bh) <= 1e-15 && std::abs(Lam) <= 1e-15;
