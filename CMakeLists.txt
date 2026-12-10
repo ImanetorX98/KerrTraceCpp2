@@ -382,6 +382,12 @@ if(BUILD_TESTING)
     target_compile_options(kerrtrace_hdr_sky_regression PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
     add_test(NAME kerrtrace.hdr_sky COMMAND kerrtrace_hdr_sky_regression)
+    add_executable(kerrtrace_kerr_shadow_regression tests/kerr_shadow_regression.cpp)
+    target_include_directories(kerrtrace_kerr_shadow_regression PRIVATE ${CMAKE_SOURCE_DIR})
+    target_compile_options(kerrtrace_kerr_shadow_regression PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
+    add_test(NAME kerrtrace.kerr_shadow COMMAND kerrtrace_kerr_shadow_regression)
+    set_tests_properties(kerrtrace.kerr_shadow PROPERTIES TIMEOUT 900)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME kerrtrace.cli COMMAND ${Python3_EXECUTABLE}

@@ -91,6 +91,18 @@ and Kerr `Ω_K = σ√M/(r^{3/2}+σa√M)`, with σ the sense of the disk's orbi
 The KNdS implementation uses metric derivatives for the general circular orbit.
 The observer-at-infinity approximation is recovered when `u_obs^t → 1`.
 
+### Benchmark: ombra di Kerr (Bardeen 1973)
+Il destino di un fotone dipende solo da ξ = L/E ed η = Q/E², letti esattamente
+dallo stato iniziale della camera. Entrando da r_obs viene catturato se e solo
+se il potenziale radiale R(r) = (r² + a² − aξ)² − Δ(η + (ξ − a)²) resta positivo
+fra r₊ e r_obs, cioè se le sue coordinate celesti (α = −ξ/sin i,
+β = ±√(η + a²cos²i − ξ²cot²i)) cadono dentro la curva critica di Bardeen.
+`kerrtrace.kerr_shadow` confronta l'esito di ogni pixel (orizzonte o fuga) con
+questo criterio: a = 0,998, i = 17°, 60°, 90°, camera a 1000 M, BL e KS, 153 600
+raggi, nessun disaccordo; uno spin sbagliato dello 0,8% nel predittore ne dà
+42–104 per inclinazione. È il benchmark esterno standard della letteratura
+(l'ombra "a D" dello spin quasi estremo).
+
 ### Pipeline in radianza (`--radiance`, E2)
 Le palette calcolano la luce del disco (`disk_light_*`, intensità relativa per
 canale, esposizione esclusa) e la convertono in colore con un'unica funzione,
