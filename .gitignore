@@ -39,3 +39,9 @@ HANDOFF-CODEX-MIGLIORIE.md
 
 # Python bytecode (tests import render_fingerprint.py)
 __pycache__/
+
+# Large sky maps downloaded locally (not versioned): NASA SVS Deep Star Maps
+# 2020 (svs.gsfc.nasa.gov/4851, credit NASA/GSFC SVS, Gaia DR2 ESA/Gaia/DPAC)
+# and the ESO Milky Way panorama (eso0932a, credit ESO/S. Brunier).
+assets/backgrounds/starmap_2020_*
+assets/backgrounds/eso_milkyway_*

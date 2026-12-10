@@ -184,7 +184,8 @@ static std::vector<RGB> colorize_and_refine(
 static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
                                const CameraParams_C& cpc, int k, int W, int H,
                                const uint8_t* bg_ptr, int bg_w, int bg_h,
-                               const std::vector<float>& cells) {
+                               const std::vector<float>& cells, const ColorParams& cp,
+                               std::vector<LightSample>* frame_light) {
     CameraParams_C view = cpc;
     view.ring_order_view = 1;
     view.ring_tint = 0;
@@ -204,6 +205,27 @@ static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
               << std::fixed << std::setprecision(2) << 100.0 * double(pixels.size()) / double(W*H)
               << "% of frame), " << k << "x" << k << " rays each\n";
     if (pixels.empty()) return;
+    if (frame_light) {   // --radiance: average the sub-rays' light, display once
+        std::vector<LightSample> acc(pixels.size());
+        std::vector<float> l;
+        for (int j = 0; j < k; ++j) for (int i = 0; i < k; ++i) {
+            CameraParams_C sub = cpc;
+            sub.pixel_offset_x = cpc.pixel_offset_x + float((i + 0.5) / k - 0.5);
+            sub.pixel_offset_y = cpc.pixel_offset_y + float((j + 0.5) / k - 0.5);
+            metal_render_pixels(kpc, sub, pixels, bg_ptr, bg_w, bg_h, cells, &l);
+            for (size_t n = 0; n < pixels.size(); ++n) {
+                LightSample s;
+                s.disk = {l[6*n], l[6*n + 1], l[6*n + 2]};
+                s.sky[0] = l[6*n + 3]; s.sky[1] = l[6*n + 4]; s.sky[2] = l[6*n + 5];
+                acc[n].add(s, 1.0 / (k * k));
+            }
+        }
+        for (size_t n = 0; n < pixels.size(); ++n) {
+            (*frame_light)[pixels[n]] = acc[n];
+            image[pixels[n]] = display_light(acc[n], cp);
+        }
+        return;
+    }
     LinearAccumulator acc(pixels.size(), cpc.gamma);
     for (int j = 0; j < k; ++j) for (int i = 0; i < k; ++i) {
         CameraParams_C sub = cpc;
@@ -398,6 +420,8 @@ static std::vector<RGB> render_image(
         const double flux_ref = disk_flux_reference(r_isco, fp.disk_out,
                                                        disk_orbit_spin(fp.a, cp.disk_sense), cp);
         Camera cam(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H);
+        // --radiance on the GPU: the shader also writes each pixel's light.
+        const bool radiance_on = cp.radiance && !cp.ring_order_view && !cp.ring_tint;
         KNdSParams_C kpc{(float)M_bh,(float)fp.a,(float)Q_bh,(float)Lam,
                          (float)g.r_horizon(),(float)r_isco,(float)fp.disk_out};
         CameraParams_C cpc{(float)cam.r_obs,(float)cam.theta_obs,(float)cam.phi_obs,(float)cam.fov_h,
@@ -460,21 +484,36 @@ static std::vector<RGB> render_image(
                            cp.disk_rings, cp.disk_sectors,
                            (float)cp.disk_sigma, (float)cp.disk_hue_offset,
                            (float)cp.nasa_gain,
-                           fp.disk_sense};
+                           fp.disk_sense,
+                           radiance_on ? 1 : 0};
         const uint8_t* bg_ptr = bg.px.empty() ? nullptr : bg.px.data();
         const int bg_w = bg.px.empty() ? 0 : bg.w;
         const int bg_h = bg.px.empty() ? 0 : bg.h;
         try {
             const std::vector<float> cells = cp.palette == DiskPalette::STRATIFIED
                 ? stratified_cell_table(cp) : std::vector<float>{};
-            auto px32 = metal_render(kpc, cpc, bg_ptr, bg_w, bg_h, cells);
+            std::vector<float> light;
+            auto px32 = metal_render(kpc, cpc, bg_ptr, bg_w, bg_h, cells,
+                                     radiance_on ? &light : nullptr);
             if (px32.size() != size_t(W)*size_t(H))
                 throw std::runtime_error("Metal returned an incomplete pixel buffer");
             std::vector<RGB> image(px32.size());
             for (size_t i=0; i<image.size(); ++i)
                 image[i] = {uint8_t(px32[i]), uint8_t(px32[i] >> 8), uint8_t(px32[i] >> 16)};
+            // --radiance: one sample per pixel is already the colour above; the
+            // light is kept for whatever averages next (refinement, --camera-spp).
+            std::vector<LightSample> frame_light;
+            if (radiance_on && light.size() == px32.size() * 6) {
+                frame_light.resize(px32.size());
+                for (size_t i = 0; i < px32.size(); ++i) {
+                    frame_light[i].disk = {light[6*i], light[6*i + 1], light[6*i + 2]};
+                    for (int c = 0; c < 3; ++c) frame_light[i].sky[c] = light[6*i + 3 + c];
+                }
+            }
             if (cp.ring_refine > 1 && !cp.ring_order_view)
-                metal_refine_rings(image, kpc, cpc, cp.ring_refine, W, H, bg_ptr, bg_w, bg_h, cells);
+                metal_refine_rings(image, kpc, cpc, cp.ring_refine, W, H, bg_ptr, bg_w, bg_h, cells,
+                                   cp, frame_light.empty() ? nullptr : &frame_light);
+            if (light_out && !frame_light.empty()) *light_out = std::move(frame_light);
             last_render_backend = "gpu-metal";
             return image;
         } catch (const std::exception& error) {

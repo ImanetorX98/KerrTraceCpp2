@@ -111,7 +111,8 @@ struct ColorParams {
     // --radiance (audit E2): average and composite light before the tone map
     // (LightSample, colorize_light) instead of tone-mapped colours. Pixels made
     // of one sample are unchanged; averaged ones keep bright thin features
-    // bright. CPU only; the ring diagnostics keep the colour path.
+    // bright. CPU and Metal (which writes each pixel's light for the host to
+    // average); the ring diagnostics keep the colour path.
     bool   radiance = false;
     int    bundle_filter_rings  = 2;    // sample rings inside the footprint
     double bundle_filter_sigma  = 0.5;  // Gaussian sigma in footprint radii
