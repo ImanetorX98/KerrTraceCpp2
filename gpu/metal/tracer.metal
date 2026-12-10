@@ -133,6 +133,7 @@ struct CameraParams {
     float disk_hue_offset;            // stratified: hue offset [0,1)
     float nasa_gain;                  // NASA palette exposure gain
     int   disk_sense;                 // disk orbit: +1 / -1, 0 = corotating (legacy)
+    int   radiance;                   // 1 = also write PixelLight (--radiance)
 };
 
 struct RenderParams {
@@ -2149,7 +2150,9 @@ static inline bool disk_tile_pass_through(float r_hit, float phi_hit,
     return false;
 }
 
-static uint32_t disk_color_shaded(float r_hit, float phi_hit,
+// What the palettes compute before the tone map (mirrors disk_light_* on
+// the CPU); disk_color_shaded is the colour, light_to_display there.
+static float3 disk_light_shaded(float r_hit, float phi_hit,
                                   float redshift, float magnif,
                                   float M, float a, float r_isco, float r_disk_out,
                                   CameraParams cp,
@@ -2161,23 +2164,21 @@ static uint32_t disk_color_shaded(float r_hit, float phi_hit,
         float w_opaque, w_all;
         const float3 acc = stratified_blend(r_hit, phi_hit, r_isco, r_disk_out, cp, 1e-4f,
                                             w_opaque, w_all, cells);
-        if (w_opaque < 1e-6f) return pack_abgr(0.0f, 0.0f, 0.0f);
+        if (w_opaque < 1e-6f) return float3(0.0f);
         float I = disk_flux_norm_f(r_hit, r_isco, a, cp);
         I = max(I, inner_emission_floor_value_f(r_hit, r_isco, r_disk_out, cp));
         I *= doppler_intensity_scale(red, cp.enable_doppler, cp.doppler_exp);
         I *= magnif_luma_scale_f(magnif, cp);
         I *= max(0.0f, cp.disk_brightness);
         const float3 c = acc / (w_opaque * 255.0f) * I;
-        return pack_abgr(tonemap_ch(c.x, exposure_c, gamma_c),
-                         tonemap_ch(c.y, exposure_c, gamma_c),
-                         tonemap_ch(c.z, exposure_c, gamma_c));
+        return float3(c.x, c.y, c.z);
     }
     if (cp.disk_palette == 3) {   // NASA: mirrors disk_colour_interstellar_nasa
         const float r_in = max(r_isco, 1e-6f);
         const float r_out = max(r_disk_out, r_in + 1e-5f);
         const float x = clamp((r_hit - r_in) / max(r_out - r_in, 1e-12f), 0.0f, 1.0f);
         const float mask = interstellar_disk_soft_mask_f(r_hit, phi_hit, r_in, r_out, cp);
-        if (mask <= 1e-6f) return pack_abgr(0.0f, 0.0f, 0.0f);
+        if (mask <= 1e-6f) return float3(0.0f);
         const float omega = cp.interstellar_omega0 * pow(max(r_hit / r_in, 1e-6f), -1.5f);
         const float phit = phi_hit - (cp.disk_sense < 0 ? -omega : omega) * cp.interstellar_time;
         const float profile = pow(max(r_hit / r_in, 1e-6f), -max(0.1f, cp.interstellar_p));
@@ -2201,9 +2202,7 @@ static uint32_t disk_color_shaded(float r_hit, float phi_hit,
         intensity *= cp.interstellar_hdr_intensity;
         intensity *= max(0.0f, cp.disk_brightness);
         intensity = max(intensity, 0.0f);
-        return pack_abgr(tonemap_ch(c.x * intensity, exposure_c, gamma_c),
-                         tonemap_ch(c.y * intensity, exposure_c, gamma_c),
-                         tonemap_ch(c.z * intensity, exposure_c, gamma_c));
+        return float3(c.x * intensity, c.y * intensity, c.z * intensity);
     }
     if (cp.disk_palette == 2) {
         const float r_in = max(r_isco, 1e-6f);
@@ -2213,7 +2212,7 @@ static uint32_t disk_color_shaded(float r_hit, float phi_hit,
         const float omega = cp.interstellar_omega0 * pow(max(r_hit / r_in, 1e-6f), -1.5f);
         const float phit = phi_hit - (cp.disk_sense < 0 ? -omega : omega) * t;
         const float mask = interstellar_disk_soft_mask_f(r_hit, phi_hit, r_in, r_out, cp);
-        if (mask <= 1e-6f) return pack_abgr(0.0f, 0.0f, 0.0f);
+        if (mask <= 1e-6f) return float3(0.0f);
 
         const float p = max(0.1f, cp.interstellar_p);
         const float inner_falloff = max(1e-6f, cp.interstellar_inner_falloff_scale * r_in);
@@ -2276,11 +2275,7 @@ static uint32_t disk_color_shaded(float r_hit, float phi_hit,
 
         const float exposure = max(cp.exposure, 0.0f);
         const float gamma = max(cp.gamma, 1e-6f);
-        return pack_abgr(
-            tonemap_ch(cr * intensity, exposure, gamma),
-            tonemap_ch(cg * intensity, exposure, gamma),
-            tonemap_ch(cb * intensity, exposure, gamma)
-        );
+        return float3(cr * intensity, cg * intensity, cb * intensity);
     }
 
     const float red_temperature = cp.temp_redshift_clamp != 0
@@ -2294,10 +2289,19 @@ static uint32_t disk_color_shaded(float r_hit, float phi_hit,
     const float4 bb = blackbody_rgb(T);
     const float exposure = max(cp.exposure, 0.0f);
     const float gamma = max(cp.gamma, 1e-6f);
-    const float rr = tonemap_ch(bb.r * I, exposure, gamma);
-    const float gg = tonemap_ch(bb.g * I, exposure, gamma);
-    const float bbv = tonemap_ch(bb.b * I, exposure, gamma);
-    return pack_abgr(rr, gg, bbv);
+    return float3(bb.r * I, bb.g * I, bb.b * I);
+}
+
+static uint32_t disk_color_shaded(float r_hit, float phi_hit,
+                                  float redshift, float magnif,
+                                  float M, float a, float r_isco, float r_disk_out,
+                                  CameraParams cp,
+    constant float* cells) {
+    const float3 L = disk_light_shaded(r_hit, phi_hit, redshift, magnif, M, a, r_isco, r_disk_out, cp, cells);
+    const float exposure = max(cp.exposure, 0.0f);
+    const float gamma = max(cp.gamma, 1e-6f);
+    return pack_abgr(tonemap_ch(L.x, exposure, gamma), tonemap_ch(L.y, exposure, gamma),
+                     tonemap_ch(L.z, exposure, gamma));
 }
 
 // 0..255 values packed with the CPU's rounding, not pack_abgr's truncation.
@@ -2312,15 +2316,21 @@ static uint32_t disk_color_abgr(float r_hit, float phi_hit,
                                 float redshift, float magnif,
                                 float M, float a, float r_isco, float r_disk_out,
                                 CameraParams cp, int ring_order,
-    constant float* cells) {
+    constant float* cells, thread float3& light) {
+    light = float3(0.0f);
     if (cp.ring_order_view != 0) {
         const int n = min(max(ring_order, 0), 3);
         const float3 order_colors[4] = {float3(235, 140, 40), float3(40, 200, 235),
                                         float3(230, 60, 200), float3(255, 255, 255)};
         return pack8(order_colors[n] - 0.5f);
     }
-    const uint32_t shaded = disk_color_shaded(r_hit, phi_hit, redshift, magnif,
-                                              M, a, r_isco, r_disk_out, cp, cells);
+    // The light before the tone map (for --radiance), and the colour from it.
+    light = disk_light_shaded(r_hit, phi_hit, redshift, magnif, M, a, r_isco, r_disk_out, cp, cells);
+    const float exposure = max(cp.exposure, 0.0f);
+    const float gamma = max(cp.gamma, 1e-6f);
+    const uint32_t shaded = pack_abgr(tonemap_ch(light.x, exposure, gamma),
+                                      tonemap_ch(light.y, exposure, gamma),
+                                      tonemap_ch(light.z, exposure, gamma));
     if (cp.ring_tint == 0 || ring_order < 1) return shaded;
     // Mirrors ring_tint_colour (renderer/colorize.hpp), on 0..255 values.
     const float r8 = float(shaded & 0xFFu), g8 = float((shaded >> 8) & 0xFFu),
@@ -2891,6 +2901,20 @@ static float bundle_disk_magnif(float alpha, float beta, RayTraceResultBL c,
     return magnif;
 }
 
+// --radiance: what each pixel's colour is made of, for the host to average
+// before the tone map (LightSample on the CPU): disk light before the tone map,
+// sky light in display-linear units. Written only when cp.radiance is set.
+struct PixelLight { float3 disk; float3 sky; };
+static inline void write_pixel(device uint32_t* output, device float* light_out, int idx,
+                               uint32_t colour, PixelLight pl, CameraParams cp) {
+    output[idx] = colour;
+    if (cp.radiance != 0) {
+        device float* o = light_out + 6 * idx;
+        o[0] = pl.disk.x; o[1] = pl.disk.y; o[2] = pl.disk.z;
+        o[3] = pl.sky.x;  o[4] = pl.sky.y;  o[5] = pl.sky.z;
+    }
+}
+
 // ── Main compute implementation (shared by all entry kernels) ─
 static inline void trace_pixel_impl(
     device uint32_t*   output,
@@ -2900,8 +2924,10 @@ static inline void trace_pixel_impl(
     texture2d<float, access::sample> bg_tex,
     sampler            bg_samp,
     uint2              gid,
-    constant float* cells)
+    constant float* cells,
+    device float* light_out)
 {
+    PixelLight pl{float3(0.0f), float3(0.0f)};
     const int px_local = (int)gid.x;
     const int py_local = (int)gid.y;
     const int width = (int)rp.width;
@@ -2933,8 +2959,9 @@ static inline void trace_pixel_impl(
 
         if (c.outcome == 0) {
             const float4 bgc = clamp(sky_colour(bg_tex, bg_samp, c.theta_esc, c.phi_esc, cp), 0.0f, 1.0f);
+            pl.sky = pow(bgc.rgb, float3(max(cp.gamma, 1e-6f)));
             colour = pack_abgr(bgc.r, bgc.g, bgc.b);
-            output[py * width + px] = colour;
+            write_pixel(output, light_out, py * width + px, colour, pl, cp);
             return;
         }
 
@@ -2942,12 +2969,12 @@ static inline void trace_pixel_impl(
             float shade_redshift = c.redshift;
             const float magnif = bundle_disk_magnif(alpha, beta, c, kp, cp, shade_redshift, cells);
             colour = disk_color_abgr(c.r_hit, c.phi_hit, shade_redshift, magnif,
-                                     M, a, kp.r_isco, kp.r_disk_out, cp, c.ring_order, cells);
-            output[py * width + px] = colour;
+                                     M, a, kp.r_isco, kp.r_disk_out, cp, c.ring_order, cells, pl.disk);
+            write_pixel(output, light_out, py * width + px, colour, pl, cp);
             return;
         }
 
-        output[py * width + px] = colour;
+        write_pixel(output, light_out, py * width + px, colour, pl, cp);
         return;
     }
 
@@ -3024,7 +3051,7 @@ static inline void trace_pixel_impl(
 
     // ── Elliptic-closed path (Kerr, per-ray fallback) ────────
     if (cp.solver_mode == 2 && !can_separable_kerr && cp.elliptic_fallback_black != 0) {
-        output[py * width + px] = colour;
+        write_pixel(output, light_out, py * width + px, colour, pl, cp);
         return;
     }
     if (cp.solver_mode == 2 && can_separable_kerr) {
@@ -3047,7 +3074,7 @@ static inline void trace_pixel_impl(
                                                    cp.r_obs * 1.05f, r_hit_ell);
         if (eout == 1) {
             // horizon: keep black
-            output[py * width + px] = colour;
+            write_pixel(output, light_out, py * width + px, colour, pl, cp);
             return;
         }
         if (eout == 2) {
@@ -3059,22 +3086,22 @@ static inline void trace_pixel_impl(
                 cp.chart, cp.intersection_mode, cp.integrator_mode,
                 cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
             if (verify.outcome == 2) {
-                output[py * width + px] = colour;
+                write_pixel(output, light_out, py * width + px, colour, pl, cp);
                 return;
             }
 
             const float red = robust_disk_redshift(r_hit_ell, pt, pphi, M, a, Q, L, cp.observer_ut, cp.disk_sense);
             const float phi_hit_ell = (verify.outcome == 1) ? verify.phi_hit : cp.phi_obs;
             colour = disk_color_abgr(r_hit_ell, phi_hit_ell, red, 1.0f,
-                                     M, a, kp.r_isco, kp.r_disk_out, cp, 0, cells);  // first crossing
-            output[py * width + px] = colour;
+                                     M, a, kp.r_isco, kp.r_disk_out, cp, 0, cells, pl.disk);  // first crossing
+            write_pixel(output, light_out, py * width + px, colour, pl, cp);
             return;
         }
 
         // Inconclusive for this ray: optionally force black, otherwise continue on
         // the chart-native standard integrator path.
         if (cp.elliptic_fallback_black != 0) {
-            output[py * width + px] = colour;
+            write_pixel(output, light_out, py * width + px, colour, pl, cp);
             return;
         }
     }
@@ -3158,6 +3185,7 @@ static inline void trace_pixel_impl(
                     const float ez = cx*vr - sx*vt;
                     float4 bgc = clamp(sky_colour(bg_tex, bg_samp, atan2(sqrt(ex*ex + ey*ey), ez),
                                                   atan2(ey, ex), cp), 0.0f, 1.0f);
+            pl.sky = pow(bgc.rgb, float3(max(cp.gamma, 1e-6f)));
                     colour = (0xFFu << 24)
                            | (uint32_t(bgc.b*255.0f) << 16)
                            | (uint32_t(bgc.g*255.0f) << 8)
@@ -3182,7 +3210,7 @@ static inline void trace_pixel_impl(
                             !disk_tile_pass_through(r_hit, phi_hit, kp.r_isco, kp.r_disk_out, cp, cells)) {
                             const float red = robust_disk_redshift(r_hit, pt, pphi, M, a, Q, L, cp.observer_ut, cp.disk_sense);
                             colour = disk_color_abgr(r_hit, phi_hit, red, 1.0f,
-                                                     M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count, cells);
+                                                     M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count, cells, pl.disk);
                             done = true;
                             break;
                         }
@@ -3192,7 +3220,7 @@ static inline void trace_pixel_impl(
             }
 
             if (semi_ok && done) {
-                output[py * width + px] = colour;
+                write_pixel(output, light_out, py * width + px, colour, pl, cp);
                 return;
             }
         }
@@ -3296,7 +3324,7 @@ static inline void trace_pixel_impl(
                                               pr_hit, pth_hit, pphi_hit);
                             const float red = robust_disk_redshift(r_hit, pT, pphi_hit, M, a, Q, L, cp.observer_ut, cp.disk_sense);
                             colour = disk_color_abgr(r_hit, ph_hit_bl, red, 1.0f,
-                                                     M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count, cells);
+                                                     M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count, cells, pl.disk);
                             best_alpha = alpha;
                             best_event = 1;
                         }
@@ -3335,6 +3363,7 @@ static inline void trace_pixel_impl(
                     float th_esc, ph_esc;
                     ks_sky_direction(X, Y, Z, pT, pX, pY, pZ, M, a, Q, th_esc, ph_esc);
                     float4 bgc = clamp(sky_colour(bg_tex, bg_samp, th_esc, ph_esc, cp), 0.0f, 1.0f);
+            pl.sky = pow(bgc.rgb, float3(max(cp.gamma, 1e-6f)));
                     colour = (0xFFu << 24)
                            | (uint32_t(bgc.b*255.0f) << 16)
                            | (uint32_t(bgc.g*255.0f) << 8)
@@ -3348,7 +3377,7 @@ static inline void trace_pixel_impl(
                 prev_r_ks = r_now;
             }
 
-            output[py * width + px] = colour;
+            write_pixel(output, light_out, py * width + px, colour, pl, cp);
             return;
         }
     }
@@ -3364,14 +3393,15 @@ static inline void trace_pixel_impl(
         cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
     if (result.outcome == 1) {
         colour = disk_color_abgr(result.r_hit, result.phi_hit, result.redshift, 1.0f,
-                                 M, a, kp.r_isco, kp.r_disk_out, cp, result.ring_order, cells);
+                                 M, a, kp.r_isco, kp.r_disk_out, cp, result.ring_order, cells, pl.disk);
     } else if (result.outcome == 0) {
         const float4 bgc = clamp(sky_colour(bg_tex, bg_samp,
                                             result.theta_esc, result.phi_esc, cp),0.0f,1.0f);
+            pl.sky = pow(bgc.rgb, float3(max(cp.gamma, 1e-6f)));
         colour = pack_abgr(bgc.r,bgc.g,bgc.b);
     }
 
-    output[py * width + px] = colour;
+    write_pixel(output, light_out, py * width + px, colour, pl, cp);
 }
 
 // ── Kernel entrypoints (selectable) ──────────────────────────
@@ -3381,11 +3411,12 @@ kernel void trace_pixel(
     constant CameraParams& cp    [[buffer(2)]],
     constant RenderParams& rp    [[buffer(3)]],
     constant float*    cells     [[buffer(6)]],   // stratified cells
+    device float*      light_out [[buffer(7)]],   // --radiance pixel light
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint2               gid       [[thread_position_in_grid]])
 {
-    trace_pixel_impl(output, kp, cp, rp, bg_tex, bg_samp, gid, cells);
+    trace_pixel_impl(output, kp, cp, rp, bg_tex, bg_samp, gid, cells, light_out);
 }
 
 kernel void trace_pixel_single(
@@ -3394,13 +3425,14 @@ kernel void trace_pixel_single(
     constant CameraParams& cp    [[buffer(2)]],
     constant RenderParams& rp    [[buffer(3)]],
     constant float*    cells     [[buffer(6)]],   // stratified cells
+    device float*      light_out [[buffer(7)]],   // --radiance pixel light
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint2               gid       [[thread_position_in_grid]])
 {
     CameraParams local = cp;
     local.use_bundles = 0;
-    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid, cells);
+    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid, cells, light_out);
 }
 
 kernel void trace_pixel_bundle(
@@ -3409,6 +3441,7 @@ kernel void trace_pixel_bundle(
     constant CameraParams& cp    [[buffer(2)]],
     constant RenderParams& rp    [[buffer(3)]],
     constant float*    cells     [[buffer(6)]],   // stratified cells
+    device float*      light_out [[buffer(7)]],   // --radiance pixel light
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint2               gid       [[thread_position_in_grid]])
@@ -3418,7 +3451,7 @@ kernel void trace_pixel_bundle(
     // Bundle GPU path uses the requested chart when supported.
     local.solver_mode = 0;
     if (local.chart == 1 && abs(kp.Lambda) > 1e-8f) local.chart = 0;
-    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid, cells);
+    trace_pixel_impl(output, kp, local, rp, bg_tex, bg_samp, gid, cells, light_out);
 }
 
 // Only the listed pixels (flat indices into the full frame), one thread each:
@@ -3433,6 +3466,7 @@ kernel void trace_pixel_list(
     device const uint32_t* pixels [[buffer(4)]],
     constant uint&     npixels   [[buffer(5)]],
     constant float*    cells     [[buffer(6)]],   // stratified cells
+    device float*      light_out [[buffer(7)]],   // --radiance pixel light
     texture2d<float, access::sample> bg_tex [[texture(0)]],
     sampler             bg_samp   [[sampler(0)]],
     uint                tid       [[thread_position_in_grid]])
@@ -3446,5 +3480,5 @@ kernel void trace_pixel_list(
     one.tile_h = 1;
     CameraParams local = cp;
     local.use_bundles = 0;
-    trace_pixel_impl(output, kp, local, one, bg_tex, bg_samp, uint2(0, 0), cells);
+    trace_pixel_impl(output, kp, local, one, bg_tex, bg_samp, uint2(0, 0), cells, light_out);
 }

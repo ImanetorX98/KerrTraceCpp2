@@ -85,6 +85,7 @@ struct CameraParams_C {
     float disk_hue_offset;            // stratified: hue offset [0,1)
     float nasa_gain;                  // NASA palette exposure gain
     int   disk_sense;                 // disk orbit: +1 / -1, 0 = corotating (legacy)
+    int   radiance;                   // 1 = also write PixelLight (--radiance)
 };
 
 /// Renders the image on the default Metal GPU device.
@@ -100,7 +101,8 @@ std::vector<uint32_t> metal_render_pixels(
     const uint8_t* bg_rgb = nullptr,
     int bg_w = 0,
     int bg_h = 0,
-    const std::vector<float>& stratified_cells = {});
+    const std::vector<float>& stratified_cells = {},
+    std::vector<float>* light = nullptr);   // --radiance: 6 floats per listed pixel
 
 std::vector<uint32_t> metal_render(
     const KNdSParams_C&  kp,
@@ -109,4 +111,6 @@ std::vector<uint32_t> metal_render(
     int bg_w = 0,
     int bg_h = 0,
     // Stratified palette cells (stratified_cell_table): h1, h2, coloured flag.
-    const std::vector<float>& stratified_cells = {});
+    const std::vector<float>& stratified_cells = {},
+    // --radiance (cp.radiance = 1): per pixel disk light rgb, sky light rgb.
+    std::vector<float>* light = nullptr);

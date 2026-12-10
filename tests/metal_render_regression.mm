@@ -220,6 +220,41 @@ int main() {
                 std::cout << "  skipped: the paravirtual GPU cannot build the pixel-list kernel\n";
             else if(!on_gpu || changed==0 || changed>width*height/8 || !(after<0.5*before)) ++failures;
         }
+        // --radiance on the GPU: the shader writes each pixel's light, and the
+        // ring refinement averages it before the tone map, as the CPU does.
+        {
+            ColorParams colors; colors.palette=DiskPalette::INTERSTELLAR; colors.ring_refine=4;
+            colors.radiance=true;
+            const auto gpu=render_image(width,height,frame,background,false,RaySolverMode::STANDARD,
+                CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,1,1,0,0,
+                IntersectionMode::HERMITE,0,false,false,false,colors);
+            const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
+            colors.radiance=false;
+            const auto gpu_colour=render_image(width,height,frame,background,false,RaySolverMode::STANDARD,
+                CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,1,1,0,0,
+                IntersectionMode::HERMITE,0,false,false,false,colors);
+            colors.radiance=true;
+            KGeoMeta meta;
+            const auto geo=trace_geodesics(width,height,frame,false,RaySolverMode::STANDARD,
+                CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,&colors,&meta);
+            const auto cpu=colorize_and_refine(geo,width,height,frame,false,RaySolverMode::STANDARD,
+                CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,colors,background,
+                meta,false,nullptr);
+            double mae=0; int brighter=0, darker=0;
+            auto lum=[](RGB c){return 0.2126*c.r+0.7152*c.g+0.0722*c.b;};
+            for(int i=0;i<width*height;++i) {
+                mae+=(std::abs(int(gpu[i].r)-cpu[i].r)+std::abs(int(gpu[i].g)-cpu[i].g)
+                      +std::abs(int(gpu[i].b)-cpu[i].b))/3.0;
+                const double d=lum(gpu[i])-lum(gpu_colour[i]);
+                brighter+=d>1; darker+=d<-1;
+            }
+            mae/=width*height;
+            std::cout << "Metal --radiance --ring-refine 4 on_gpu=" << on_gpu << " MAE vs CPU radiance "
+                      << mae << "; vs GPU colour average: " << brighter << " brighter, " << darker << " darker\n";
+            if(!on_gpu && metal_device_is_paravirtual(device))
+                std::cout << "  skipped: the paravirtual GPU cannot build the pixel-list kernel\n";
+            else if(!on_gpu || mae>0.6 || brighter<10 || darker>brighter/4) ++failures;
+        }
         return failures?1:0;
     }
 }

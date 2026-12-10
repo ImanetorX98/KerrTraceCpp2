@@ -175,7 +175,8 @@ std::vector<uint32_t> metal_render_pixels(
     const uint8_t* bg_rgb,
     int bg_w,
     int bg_h,
-    const std::vector<float>& stratified_cells)
+    const std::vector<float>& stratified_cells,
+    std::vector<float>* light)
 {
     if (pixels.empty()) return {};
     bool precise_math = true;
@@ -194,6 +195,11 @@ std::vector<uint32_t> metal_render_pixels(
     id<MTLBuffer> cpBuf = [device newBufferWithBytes:&cp length:sizeof(cp)
                                              options:MTLResourceStorageModeShared];
     id<MTLBuffer> cellBuf = make_cell_buffer(device, stratified_cells);
+    // --radiance: 6 floats per pixel (PixelLight); one float otherwise, since
+    // Metal wants a buffer bound at every declared index.
+    const bool want_light = light && cp.radiance != 0;
+    id<MTLBuffer> lightBuf = [device newBufferWithLength:(want_light ? npix * 6 : 1) * sizeof(float)
+                                                 options:MTLResourceStorageModeShared];
     struct RenderParams_C { uint32_t width, height, x_offset, tile_w, y_offset, tile_h; };
     const RenderParams_C rp{(uint32_t)cp.width, (uint32_t)cp.height, 0, 1, 0, 1};
     id<MTLBuffer> rpBuf = [device newBufferWithBytes:&rp length:sizeof(rp)
@@ -220,6 +226,7 @@ std::vector<uint32_t> metal_render_pixels(
         [enc setBuffer:listBuf offset:first * sizeof(uint32_t) atIndex:4];
         [enc setBytes:&n length:sizeof(n) atIndex:5];
         [enc setBuffer:cellBuf offset:0 atIndex:6];
+        [enc setBuffer:lightBuf offset:0 atIndex:7];
         [enc setTexture:bgTex atIndex:0];
         [enc setSamplerState:bgSamp atIndex:0];
         [enc dispatchThreads:MTLSizeMake(n, 1, 1) threadsPerThreadgroup:MTLSizeMake(64, 1, 1)];
@@ -234,6 +241,12 @@ std::vector<uint32_t> metal_render_pixels(
     const uint32_t* all = static_cast<const uint32_t*>([outBuf contents]);
     std::vector<uint32_t> out(pixels.size());
     for (size_t i = 0; i < pixels.size(); ++i) out[i] = all[pixels[i]];
+    if (want_light) {
+        const float* l = static_cast<const float*>([lightBuf contents]);
+        light->resize(pixels.size() * 6);
+        for (size_t i = 0; i < pixels.size(); ++i)
+            for (int k = 0; k < 6; ++k) (*light)[6 * i + k] = l[6 * size_t(pixels[i]) + k];
+    }
     return out;
 }
 
@@ -243,7 +256,8 @@ std::vector<uint32_t> metal_render(
     const uint8_t* bg_rgb,
     int bg_w,
     int bg_h,
-    const std::vector<float>& stratified_cells)
+    const std::vector<float>& stratified_cells,
+    std::vector<float>* light)
 {
     // ── Ensure cached device / compiled library / PSOs ────────
     bool precise_math = true;
@@ -292,6 +306,11 @@ std::vector<uint32_t> metal_render(
         length:sizeof(cp)
         options:MTLResourceStorageModeShared];
     id<MTLBuffer> cellBuf = make_cell_buffer(device, stratified_cells);
+    // --radiance: 6 floats per pixel (PixelLight); one float otherwise, since
+    // Metal wants a buffer bound at every declared index.
+    const bool want_light = light && cp.radiance != 0;
+    id<MTLBuffer> lightBuf = [device newBufferWithLength:(want_light ? npix * 6 : 1) * sizeof(float)
+                                                 options:MTLResourceStorageModeShared];
 
     struct RenderParams_C {
         uint32_t width;
@@ -406,6 +425,7 @@ std::vector<uint32_t> metal_render(
         [enc setBuffer:cpBuf   offset:0 atIndex:2];
         [enc setBuffer:rpBuf   offset:0 atIndex:3];
         [enc setBuffer:cellBuf offset:0 atIndex:6];
+        [enc setBuffer:lightBuf offset:0 atIndex:7];
         [enc setTexture:bgTex atIndex:0];
         [enc setSamplerState:bgSamp atIndex:0];
 
@@ -486,5 +506,9 @@ std::vector<uint32_t> metal_render(
     // ── Copy result ───────────────────────────────────────────
     std::vector<uint32_t> pixels(npix);
     std::memcpy(pixels.data(), [outBuf contents], npix * sizeof(uint32_t));
+    if (want_light) {
+        light->resize(npix * 6);
+        std::memcpy(light->data(), [lightBuf contents], npix * 6 * sizeof(float));
+    }
     return pixels;
 }

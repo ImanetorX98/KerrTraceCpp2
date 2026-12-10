@@ -104,8 +104,12 @@ tonemapping); filtro d'impronta, bordi dei fasci, `--ring-refine`,
 gamma(T(luce del disco) + cielo) una volta sola. Un pixel di un solo campione è
 identico bit per bit. Su un primo piano degli anelli con 16 raggi per pixel
 cambiano 1769 pixel, tutti più luminosi (fino a 68 livelli): l'anello n = 2
-resta brillante. Solo CPU per ora; le viste diagnostiche degli anelli usano il
-percorso a colori. Test: `kerrtrace.radiance`.
+resta brillante. Su Metal lo shader scrive accanto al colore la luce di ogni
+pixel (`PixelLight`, buffer 7, solo con `--radiance`), che l'host media per
+`--ring-refine` e `--camera-spp`: 16 raggi per pixel a 1280×720 in 3,6 s invece
+dei 157 s della CPU, scarto medio dalla CPU 0,011 livelli. Le viste diagnostiche
+degli anelli usano il percorso a colori. Test: `kerrtrace.radiance`, e la sezione
+radianza di `kerrtrace.metal_render`.
 
 ### Disco semitrasparente: due strati (C4c)
 Il default è un disco opaco a un solo strato. Con `--disk-opacity` α < 1 il raggio
