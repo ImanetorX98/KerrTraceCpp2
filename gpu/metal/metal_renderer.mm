@@ -28,6 +28,7 @@ struct MetalCache {
     id<MTLComputePipelineState> pso_bundle  = nil; // trace_pixel_bundle
     id<MTLComputePipelineState> pso_unified = nil; // trace_pixel (legacy)
     id<MTLComputePipelineState> pso_list    = nil; // trace_pixel_list (ring refinement)
+    id<MTLComputePipelineState> pso_geometry = nil; // trace_pixel_geometry (--gpu-geometry)
     id<MTLCommandQueue>        queue   = nil;
     bool                       precise = false;
 };
@@ -89,6 +90,7 @@ static void ensure_metal_cache(bool precise_math)
     id<MTLComputePipelineState> pso_bundle  = make_pso(@"trace_pixel_bundle");
     id<MTLComputePipelineState> pso_unified = make_pso(@"trace_pixel");
     id<MTLComputePipelineState> pso_list    = make_pso(@"trace_pixel_list");
+    id<MTLComputePipelineState> pso_geometry = make_pso(@"trace_pixel_geometry");
 
     if (!pso_single && !pso_unified)
         throw std::runtime_error("PSO creation failed: no usable kernel found in tracer.metal");
@@ -103,6 +105,7 @@ static void ensure_metal_cache(bool precise_math)
     g_cache.pso_bundle  = pso_bundle;
     g_cache.pso_unified = pso_unified;
     g_cache.pso_list    = pso_list;
+    g_cache.pso_geometry = pso_geometry;
     g_cache.queue       = queue;
     g_cache.precise     = precise_math;
     g_cache_valid       = true;
@@ -291,7 +294,8 @@ std::vector<uint32_t> metal_render(
     int bg_h,
     const std::vector<float>& stratified_cells,
     std::vector<float>* light,
-    const float* bg_light)
+    const float* bg_light,
+    std::vector<uint32_t>* geo)
 {
     // ── Ensure cached device / compiled library / PSOs ────────
     bool precise_math = true;
@@ -321,6 +325,10 @@ std::vector<uint32_t> metal_render(
     // Fallback chain
     if (!pso) pso = g_cache.pso_single;
     if (!pso) pso = g_cache.pso_unified;
+    if (cp.geo_export != 0) {
+        pso = g_cache.pso_geometry;
+        if (!pso) throw std::runtime_error("trace_pixel_geometry kernel unavailable");
+    }
     if (!pso)
         throw std::runtime_error("No suitable Metal PSO available for requested kernel");
 
@@ -345,6 +353,11 @@ std::vector<uint32_t> metal_render(
     const bool want_light = light && cp.radiance != 0;
     id<MTLBuffer> lightBuf = [device newBufferWithLength:(want_light ? npix * 6 : 1) * sizeof(float)
                                                  options:MTLResourceStorageModeShared];
+    // --gpu-geometry: 20 words (one GeoPixel) per pixel.
+    constexpr NSUInteger GEO_WORDS = 20;
+    const bool want_geo = geo && cp.geo_export != 0;
+    id<MTLBuffer> geoBuf = [device newBufferWithLength:(want_geo ? npix * GEO_WORDS : 1) * sizeof(uint32_t)
+                                               options:MTLResourceStorageModeShared];
 
     struct RenderParams_C {
         uint32_t width;
@@ -460,6 +473,7 @@ std::vector<uint32_t> metal_render(
         [enc setBuffer:rpBuf   offset:0 atIndex:3];
         [enc setBuffer:cellBuf offset:0 atIndex:6];
         [enc setBuffer:lightBuf offset:0 atIndex:7];
+        [enc setBuffer:geoBuf  offset:0 atIndex:8];
         [enc setTexture:bgTex atIndex:0];
         [enc setSamplerState:bgSamp atIndex:0];
 
@@ -543,6 +557,10 @@ std::vector<uint32_t> metal_render(
     if (want_light) {
         light->resize(npix * 6);
         std::memcpy(light->data(), [lightBuf contents], npix * 6 * sizeof(float));
+    }
+    if (want_geo) {
+        geo->resize(npix * GEO_WORDS);
+        std::memcpy(geo->data(), [geoBuf contents], npix * GEO_WORDS * sizeof(uint32_t));
     }
     return pixels;
 }

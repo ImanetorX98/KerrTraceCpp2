@@ -20,6 +20,14 @@ static const char* metal_cpu_reason(const ColorParams& cp, bool bundles, bool ex
 }
 
 #if defined(USE_METAL)
+// --gpu-geometry (audit A4): what the GPU geometry cannot hand the CPU colouring.
+static const char* metal_geometry_cpu_reason(const ColorParams& cp) {
+    if (cp.disk_opacity < 1.0 - 1e-9)
+        return "a semi-transparent disk needs what lies behind each hit, which the GPU does not trace";
+    if (cp.legacy_noise_hash) return "--legacy-noise decides the disk's gaps on the CPU only";
+    return nullptr;
+}
+
 static bool metal_solver_supported(RaySolverMode mode, CoordinateChart chart, double Q_bh, double Lam) {
     if (mode == RaySolverMode::STANDARD)
         return std::abs(Q_bh) <= 1e-15 && std::abs(Lam) <= 1e-15;
@@ -112,6 +120,9 @@ struct MetalPlan {
     bool base_can_use_gpu;     ///< the kernels support this geometry and solver
     const char* cpu_reason;    ///< shading or export feature that needs the CPU
     bool can_use_gpu;
+    /// --gpu-geometry: Metal traces the rays of a frame that needs the CPU only
+    /// for colour or export, and the CPU colours its GeoPixels.
+    bool gpu_geometry;
 };
 
 static MetalPlan plan_metal(const BackendRequest& rq, const ColorParams& cp) {
@@ -128,6 +139,9 @@ static MetalPlan plan_metal(const BackendRequest& rq, const ColorParams& cp) {
     p.cpu_reason = metal_cpu_reason(cp, rq.use_bundles, rq.export_geo);
     p.can_use_gpu = p.base_can_use_gpu && !rq.gpu_fp64 &&
                     spacetime_traits(rq.spacetime).gpu_kernels && !p.cpu_reason;
+    p.gpu_geometry = cp.gpu_geometry && p.cpu_reason && single_ok &&
+                     p.solver == RaySolverMode::STANDARD && !rq.gpu_fp64 &&
+                     spacetime_traits(rq.spacetime).gpu_kernels && !metal_geometry_cpu_reason(cp);
     return p;
 }
 #endif
@@ -159,13 +173,19 @@ static CudaPlan plan_cuda(const BackendRequest& rq, const ColorParams& cp) {
 // failure at run time can still fall back to the CPU; render_image reports the
 // backend actually used in last_render_backend.
 static const char* planned_backend(const BackendRequest& rq, const ColorParams& cp, bool geo_only) {
-    if (geo_only) return "cpu";   // phase 1 on its own always runs on the CPU
 #if defined(USE_METAL)
-    return plan_metal(rq, cp).can_use_gpu ? "gpu-metal" : "cpu";
+    // Phase 1 on its own runs on the CPU, or with --gpu-geometry on Metal.
+    BackendRequest export_rq = rq;
+    export_rq.export_geo = export_rq.export_geo || geo_only;
+    const MetalPlan plan = plan_metal(export_rq, cp);
+    if (plan.gpu_geometry) return "gpu-metal-geo";
+    if (geo_only) return "cpu";
+    return plan.can_use_gpu ? "gpu-metal" : "cpu";
 #elif defined(USE_CUDA)
+    if (geo_only) return "cpu";
     return plan_cuda(rq, cp).can_use_gpu ? "gpu-cuda" : "cpu";
 #else
-    (void)rq; (void)cp;
+    (void)rq; (void)cp; (void)geo_only;
     return "cpu";
 #endif
 }

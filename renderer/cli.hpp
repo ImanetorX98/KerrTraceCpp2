@@ -286,6 +286,7 @@ static int run_cli(int argc, char** argv) {
             cli_inner_emission_floor_width = std::stod(argv[++i]);
         if (arg=="--bundle-edge-geometry") cp.bundle_edge_geometry = true;
         if (arg=="--radiance") cp.radiance = true;
+        if (arg=="--gpu-geometry") cp.gpu_geometry = true;
         if (arg=="--bundle-edge-grid" && i+1<argc)
             cp.bundle_edge_grid = std::max(1, std::stoi(argv[++i]));
         if (arg=="--disk-nasa-gain" && i+1<argc)
@@ -691,17 +692,31 @@ static int run_cli(int argc, char** argv) {
         double t0=get_time();
 
         if (geo_only) {
-            // Phase 1 only: trace and save .kgeo
+            // Phase 1 only: trace and save .kgeo. With --gpu-geometry Metal
+            // traces it; the colour it also makes is dropped.
             KGeoMeta meta;
-            auto geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg,
-                                       int_ctl, 0.0, 0.0, M_bh, Q_bh, Lam, &cp, &meta);
+            std::vector<GeoPixel> geo;
+            const char* geo_backend = "cpu";
+            if (backend_tag == "gpu-metal-geo") {
+                render_image(W, H, fp, bg, use_bundles, solver_mode, chart, intg, int_ctl, 1,
+                             M_bh, Q_bh, Lam, intersection_mode, metal_kernel_mode, gpu_fp64,
+                             elliptic_fallback_black, anti_fireflies, cp, &geo);
+                geo_backend = last_render_backend;
+                KNdSMetric g_tmp(M_bh, fp.a, Q_bh, Lam, fp.disk_sense);
+                meta = KGeoMeta{(uint32_t)W, (uint32_t)H, M_bh, fp.a, Q_bh, Lam,
+                                g_tmp.r_isco(), g_tmp.r_isco(), fp.disk_out,
+                                fp.theta, fp.phi, fp.r_obs};
+            } else {
+                geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg,
+                                      int_ctl, 0.0, 0.0, M_bh, Q_bh, Lam, &cp, &meta);
+            }
             double elapsed=get_time()-t0;
             std::cout << "Trace: " << elapsed << "s  ("
                       << std::fixed << std::setprecision(1)
                       << W*H/elapsed/1e3 << " kpix/s)\n";
 
             const KGeoProvenance prov = kgeo_provenance(W, H, fp, use_bundles, solver_mode, chart,
-                                                        intg, int_ctl, M_bh, Q_bh, Lam, cp, "cpu");
+                                                        intg, int_ctl, M_bh, Q_bh, Lam, cp, geo_backend);
             // --npy alone writes no .kgeo: the NumPy file replaces it.
             if (!geo_file.empty() || npy_prefix.empty()) {
                 std::string kgeo_path = geo_file.empty()

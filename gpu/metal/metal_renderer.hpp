@@ -88,6 +88,7 @@ struct CameraParams_C {
     int   radiance;                   // 1 = also write PixelLight (--radiance)
     int   sky_hdr;                    // 1 = the background texture holds linear light
     float sky_exposure;               // scale of that light (--sky-exposure)
+    int   geo_export;                 // 1 = write GeoPixel records only (--gpu-geometry)
 };
 
 /// Renders the image on the default Metal GPU device.
@@ -118,4 +119,7 @@ std::vector<uint32_t> metal_render(
     // --radiance (cp.radiance = 1): per pixel disk light rgb, sky light rgb.
     std::vector<float>* light = nullptr,
     // An HDR sky (cp.sky_hdr = 1): its linear RGB, bg_w x bg_h, as a half-float texture.
-    const float* bg_light = nullptr);
+    const float* bg_light = nullptr,
+    // --gpu-geometry (cp.geo_export = 1): per pixel the 80-byte GeoPixel
+    // (render_data.hpp) as 20 words; the colour buffer is then left black.
+    std::vector<uint32_t>* geo = nullptr);
