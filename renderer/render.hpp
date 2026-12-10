@@ -185,7 +185,7 @@ static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
                                const CameraParams_C& cpc, int k, int W, int H,
                                const uint8_t* bg_ptr, int bg_w, int bg_h,
                                const std::vector<float>& cells, const ColorParams& cp,
-                               std::vector<LightSample>* frame_light) {
+                               std::vector<LightSample>* frame_light, const float* bg_light) {
     CameraParams_C view = cpc;
     view.ring_order_view = 1;
     view.ring_tint = 0;
@@ -212,7 +212,7 @@ static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
             CameraParams_C sub = cpc;
             sub.pixel_offset_x = cpc.pixel_offset_x + float((i + 0.5) / k - 0.5);
             sub.pixel_offset_y = cpc.pixel_offset_y + float((j + 0.5) / k - 0.5);
-            metal_render_pixels(kpc, sub, pixels, bg_ptr, bg_w, bg_h, cells, &l);
+            metal_render_pixels(kpc, sub, pixels, bg_ptr, bg_w, bg_h, cells, &l, bg_light);
             for (size_t n = 0; n < pixels.size(); ++n) {
                 LightSample s;
                 s.disk = {l[6*n], l[6*n + 1], l[6*n + 2]};
@@ -231,7 +231,7 @@ static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
         CameraParams_C sub = cpc;
         sub.pixel_offset_x = cpc.pixel_offset_x + float((i + 0.5) / k - 0.5);
         sub.pixel_offset_y = cpc.pixel_offset_y + float((j + 0.5) / k - 0.5);
-        const auto px32 = metal_render_pixels(kpc, sub, pixels, bg_ptr, bg_w, bg_h, cells);
+        const auto px32 = metal_render_pixels(kpc, sub, pixels, bg_ptr, bg_w, bg_h, cells, nullptr, bg_light);
         for (size_t n = 0; n < pixels.size(); ++n)
             acc.add(n, {uint8_t(px32[n]), uint8_t(px32[n] >> 8), uint8_t(px32[n] >> 16)});
     }
@@ -485,7 +485,9 @@ static std::vector<RGB> render_image(
                            (float)cp.disk_sigma, (float)cp.disk_hue_offset,
                            (float)cp.nasa_gain,
                            fp.disk_sense,
-                           radiance_on ? 1 : 0};
+                           radiance_on ? 1 : 0,
+                           bg.hdr ? 1 : 0,
+                           (float)bg.sky_exposure};
         const uint8_t* bg_ptr = bg.px.empty() ? nullptr : bg.px.data();
         const int bg_w = bg.px.empty() ? 0 : bg.w;
         const int bg_h = bg.px.empty() ? 0 : bg.h;
@@ -493,8 +495,9 @@ static std::vector<RGB> render_image(
             const std::vector<float> cells = cp.palette == DiskPalette::STRATIFIED
                 ? stratified_cell_table(cp) : std::vector<float>{};
             std::vector<float> light;
+            const float* bg_light = bg.hdr && !bg.light.empty() ? bg.light.data() : nullptr;
             auto px32 = metal_render(kpc, cpc, bg_ptr, bg_w, bg_h, cells,
-                                     radiance_on ? &light : nullptr);
+                                     radiance_on ? &light : nullptr, bg_light);
             if (px32.size() != size_t(W)*size_t(H))
                 throw std::runtime_error("Metal returned an incomplete pixel buffer");
             std::vector<RGB> image(px32.size());
@@ -512,7 +515,7 @@ static std::vector<RGB> render_image(
             }
             if (cp.ring_refine > 1 && !cp.ring_order_view)
                 metal_refine_rings(image, kpc, cpc, cp.ring_refine, W, H, bg_ptr, bg_w, bg_h, cells,
-                                   cp, frame_light.empty() ? nullptr : &frame_light);
+                                   cp, frame_light.empty() ? nullptr : &frame_light, bg_light);
             if (light_out && !frame_light.empty()) *light_out = std::move(frame_light);
             last_render_backend = "gpu-metal";
             return image;

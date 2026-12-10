@@ -134,6 +134,8 @@ struct CameraParams {
     float nasa_gain;                  // NASA palette exposure gain
     int   disk_sense;                 // disk orbit: +1 / -1, 0 = corotating (legacy)
     int   radiance;                   // 1 = also write PixelLight (--radiance)
+    int   sky_hdr;                    // 1 = the background texture holds linear light
+    float sky_exposure;               // scale of that light (--sky-exposure)
 };
 
 struct RenderParams {
@@ -2915,6 +2917,25 @@ static inline void write_pixel(device uint32_t* output, device float* light_out,
     }
 }
 
+// The sky's display colour for a direction, and its light for --radiance. A
+// photo sky is display-referred: its colour as it is, its light in
+// display-linear units. An HDR sky (cp.sky_hdr) is light like the disk's:
+// times sky_exposure, through the disk's tone map, and counted with the disk.
+static float4 sky_pixel(texture2d<float, access::sample> bg_tex, sampler bg_samp,
+                        float theta, float phi, CameraParams cp, thread PixelLight& pl) {
+    if (cp.sky_hdr != 0 && cp.ring_order_view == 0) {
+        const float3 L = max(cp.sky_exposure, 0.0f) *
+                         sample_background(bg_tex, bg_samp, theta, phi, cp.bg_mirror).rgb;
+        pl.disk = L;
+        pl.sky = float3(0.0f);
+        const float e = max(cp.exposure, 0.0f), g = max(cp.gamma, 1e-6f);
+        return float4(tonemap_ch(L.x, e, g), tonemap_ch(L.y, e, g), tonemap_ch(L.z, e, g), 1.0f);
+    }
+    const float4 c = clamp(sky_colour(bg_tex, bg_samp, theta, phi, cp), 0.0f, 1.0f);
+    pl.sky = pow(c.rgb, float3(max(cp.gamma, 1e-6f)));
+    return c;
+}
+
 // ── Main compute implementation (shared by all entry kernels) ─
 static inline void trace_pixel_impl(
     device uint32_t*   output,
@@ -2958,8 +2979,7 @@ static inline void trace_pixel_impl(
             cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
 
         if (c.outcome == 0) {
-            const float4 bgc = clamp(sky_colour(bg_tex, bg_samp, c.theta_esc, c.phi_esc, cp), 0.0f, 1.0f);
-            pl.sky = pow(bgc.rgb, float3(max(cp.gamma, 1e-6f)));
+            const float4 bgc = sky_pixel(bg_tex, bg_samp, c.theta_esc, c.phi_esc, cp, pl);
             colour = pack_abgr(bgc.r, bgc.g, bgc.b);
             write_pixel(output, light_out, py * width + px, colour, pl, cp);
             return;
@@ -3183,9 +3203,8 @@ static inline void trace_pixel_impl(
                     const float ex = sx*cpx*vr + cx*cpx*vt - spx*vp;
                     const float ey = sx*spx*vr + cx*spx*vt + cpx*vp;
                     const float ez = cx*vr - sx*vt;
-                    float4 bgc = clamp(sky_colour(bg_tex, bg_samp, atan2(sqrt(ex*ex + ey*ey), ez),
-                                                  atan2(ey, ex), cp), 0.0f, 1.0f);
-            pl.sky = pow(bgc.rgb, float3(max(cp.gamma, 1e-6f)));
+                    float4 bgc = sky_pixel(bg_tex, bg_samp, atan2(sqrt(ex*ex + ey*ey), ez),
+                                                  atan2(ey, ex), cp, pl);
                     colour = (0xFFu << 24)
                            | (uint32_t(bgc.b*255.0f) << 16)
                            | (uint32_t(bgc.g*255.0f) << 8)
@@ -3362,8 +3381,7 @@ static inline void trace_pixel_impl(
                     (void)X_esc; (void)Y_esc; (void)Z_esc;
                     float th_esc, ph_esc;
                     ks_sky_direction(X, Y, Z, pT, pX, pY, pZ, M, a, Q, th_esc, ph_esc);
-                    float4 bgc = clamp(sky_colour(bg_tex, bg_samp, th_esc, ph_esc, cp), 0.0f, 1.0f);
-            pl.sky = pow(bgc.rgb, float3(max(cp.gamma, 1e-6f)));
+                    float4 bgc = sky_pixel(bg_tex, bg_samp, th_esc, ph_esc, cp, pl);
                     colour = (0xFFu << 24)
                            | (uint32_t(bgc.b*255.0f) << 16)
                            | (uint32_t(bgc.g*255.0f) << 8)
@@ -3395,9 +3413,8 @@ static inline void trace_pixel_impl(
         colour = disk_color_abgr(result.r_hit, result.phi_hit, result.redshift, 1.0f,
                                  M, a, kp.r_isco, kp.r_disk_out, cp, result.ring_order, cells, pl.disk);
     } else if (result.outcome == 0) {
-        const float4 bgc = clamp(sky_colour(bg_tex, bg_samp,
-                                            result.theta_esc, result.phi_esc, cp),0.0f,1.0f);
-            pl.sky = pow(bgc.rgb, float3(max(cp.gamma, 1e-6f)));
+        const float4 bgc = sky_pixel(bg_tex, bg_samp,
+                                            result.theta_esc, result.phi_esc, cp, pl);
         colour = pack_abgr(bgc.r,bgc.g,bgc.b);
     }
 

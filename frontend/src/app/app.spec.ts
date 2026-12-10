@@ -48,6 +48,15 @@ describe('App', () => {
     expect(app.params.camera_spp).toBe(1);
   });
 
+  it('shows the sky exposure for HDR skies only', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    app.params.background = 'starmap_2020_8k_gal.hdr';
+    expect(app.isHdrBackground()).toBe(true);
+    app.params.background = 'sfondo3.jpg';
+    expect(app.isHdrBackground()).toBe(false);
+    expect(app.params.sky_exposure).toBe(1);
+  });
+
   it('should render title', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();

@@ -118,6 +118,15 @@ static std::vector<RGB> colorize_buffer(
              std::abs(p.sky_dth_b) + std::abs(p.sky_dph_b)) > 0.0f &&
             std::isfinite(p.sky_dth_a) && std::isfinite(p.sky_dph_a) &&
             std::isfinite(p.sky_dth_b) && std::isfinite(p.sky_dph_b);
+        if (img.hdr) {   // an HDR sky is light: the disk's tone map, not a photo
+            double l[3];
+            if (!has_fp) img.sample_light(p.theta_esc, p.phi_esc, l);
+            else img.sample_light_footprint(p.theta_esc, p.phi_esc, p.sky_dth_a, p.sky_dph_a,
+                                            p.sky_dth_b, p.sky_dph_b,
+                                            footprint_pattern(cp.bundle_filter_rings,
+                                                              cp.bundle_filter_sigma), l);
+            return light_to_display(Light{l[0], l[1], l[2]}, cp);
+        }
         if (!has_fp) return img.sample(p.theta_esc, p.phi_esc);
         return img.sample_footprint(p.theta_esc, p.phi_esc,
                                     p.sky_dth_a, p.sky_dph_a,
@@ -273,6 +282,22 @@ static std::vector<LightSample> colorize_light(
     const double gam = std::max(cp.gamma, 1e-6);
     auto sky_of = [&](const BackgroundImage& img, const GeoPixel& p, double w, LightSample& s) {
         if (img.px.empty() || w <= 0.0) return;
+        const bool has_fp0 =
+            cp.bundle_filter &&
+            (std::abs(p.sky_dth_a) + std::abs(p.sky_dph_a) +
+             std::abs(p.sky_dth_b) + std::abs(p.sky_dph_b)) > 0.0f &&
+            std::isfinite(p.sky_dth_a) && std::isfinite(p.sky_dph_a) &&
+            std::isfinite(p.sky_dth_b) && std::isfinite(p.sky_dph_b);
+        if (img.hdr) {   // HDR sky: light, tone mapped together with the disk
+            double l[3];
+            if (!has_fp0) img.sample_light(p.theta_esc, p.phi_esc, l);
+            else img.sample_light_footprint(p.theta_esc, p.phi_esc, p.sky_dth_a, p.sky_dph_a,
+                                            p.sky_dth_b, p.sky_dph_b,
+                                            footprint_pattern(cp.bundle_filter_rings,
+                                                              cp.bundle_filter_sigma), l);
+            s.disk.r += w * l[0]; s.disk.g += w * l[1]; s.disk.b += w * l[2];
+            return;
+        }
         const bool has_fp =
             cp.bundle_filter &&
             (std::abs(p.sky_dth_a) + std::abs(p.sky_dph_a) +

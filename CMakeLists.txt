@@ -377,6 +377,11 @@ if(BUILD_TESTING)
         KERRTRACE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
     add_test(NAME kerrtrace.radiance COMMAND kerrtrace_radiance_regression)
     set_tests_properties(kerrtrace.radiance PROPERTIES TIMEOUT 900)
+    add_executable(kerrtrace_hdr_sky_regression tests/hdr_sky_regression.cpp)
+    target_include_directories(kerrtrace_hdr_sky_regression PRIVATE ${CMAKE_SOURCE_DIR})
+    target_compile_options(kerrtrace_hdr_sky_regression PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
+    add_test(NAME kerrtrace.hdr_sky COMMAND kerrtrace_hdr_sky_regression)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME kerrtrace.cli COMMAND ${Python3_EXECUTABLE}
