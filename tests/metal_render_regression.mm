@@ -255,6 +255,54 @@ int main() {
                 std::cout << "  skipped: the paravirtual GPU cannot build the pixel-list kernel\n";
             else if(!on_gpu || mae>0.6 || brighter<10 || darker>brighter/4) ++failures;
         }
+        // HDR sky on the GPU: a half-float texture of linear light, through the
+        // disk's tone map, as on the CPU. Synthetic sky: dim field, scattered stars.
+        {
+            const int SW=256, SH=128;
+            std::vector<float> l(size_t(SW)*SH*3, 0.003f);
+            uint32_t h=12345;
+            for(int k=0;k<400;++k) {
+                h=h*1664525u+1013904223u; const int u=int(h%SW);
+                h=h*1664525u+1013904223u; const int v=int(h%SH);
+                h=h*1664525u+1013904223u; const float b=0.05f+3.0f*float(h%1000)/1000.0f;
+                for(int c=0;c<3;++c) l[3*(size_t(v)*SW+u)+c]=b;
+            }
+            const auto path=(std::filesystem::temp_directory_path()/"kerrtrace-metal-sky.hdr").string();
+            stbi_write_hdr(path.c_str(),SW,SH,3,l.data());
+            BackgroundImage hsky; hsky.sky_exposure=2.0;
+            if(!hsky.load(path.c_str()) || !hsky.hdr) { std::cout << "[FAIL] HDR sky loads\n"; ++failures; }
+            ColorParams colors; colors.palette=DiskPalette::INTERSTELLAR;
+            KGeoMeta meta;
+            const auto geo=trace_geodesics(width,height,frame,false,RaySolverMode::STANDARD,
+                CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,&colors,&meta);
+            for(int radiance=0; radiance<2; ++radiance) {
+                colors.radiance=radiance; colors.ring_refine=radiance?4:1;
+                const auto gpu=render_image(width,height,frame,hsky,false,RaySolverMode::STANDARD,
+                    CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,1,1,0,0,
+                    IntersectionMode::HERMITE,0,false,false,false,colors);
+                const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
+                const auto cpu=colorize_and_refine(geo,width,height,frame,false,RaySolverMode::STANDARD,
+                    CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,colors,hsky,
+                    meta,false,nullptr);
+                double mae=0; int n=0;
+                for(int y=1;y<height-1;++y) for(int x=1;x<width-1;++x) {
+                    const int i=y*width+x;
+                    bool sky_interior=true;
+                    for(int dy=-1;dy<=1;++dy) for(int dx=-1;dx<=1;++dx)
+                        sky_interior=sky_interior && geo[i+dy*width+dx].outcome==0;
+                    if(!sky_interior) continue;
+                    mae+=(std::abs(int(gpu[i].r)-cpu[i].r)+std::abs(int(gpu[i].g)-cpu[i].g)
+                          +std::abs(int(gpu[i].b)-cpu[i].b))/3.0; ++n;
+                }
+                mae/=std::max(n,1);
+                std::cout << "Metal HDR sky radiance=" << radiance << " on_gpu=" << on_gpu
+                          << " sky pixels=" << n << " MAE vs CPU " << mae << '\n';
+                const bool skip=!on_gpu && metal_device_is_paravirtual(device);
+                if(skip) std::cout << "  skipped: the paravirtual GPU cannot build this kernel\n";
+                else if(!on_gpu || n<500 || mae>1.5) ++failures;
+            }
+            std::filesystem::remove(path);
+        }
         return failures?1:0;
     }
 }

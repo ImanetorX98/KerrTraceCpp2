@@ -20,14 +20,83 @@ struct BackgroundImage {
     // mirrored over the other half, so its left and right edges always meet.
     // For photos that are not seamless 360-degree panoramas.
     bool mirror = false;
+    // An HDR sky (Radiance .hdr): its linear radiance in `light`, scaled by
+    // sky_exposure on lookup. Such a sky is light like the disk's and goes
+    // through the same tone map (sample_light; see colorize). `px` then holds
+    // a display version (Reinhard, gamma 2.2) for whatever reads 8-bit colour.
+    bool hdr = false;
+    std::vector<float> light;
+    double sky_exposure = 1.0;
 
     bool load(const char* path) {
         int c;
+        if (stbi_is_hdr(path)) {
+            float* data = stbi_loadf(path, &w, &h, &c, 3);
+            if (!data) return false;
+            light.assign(data, data + (size_t)w*h*3);
+            stbi_image_free(data);
+            hdr = true;
+            refresh_display();
+            return true;
+        }
         uint8_t* data = stbi_load(path, &w, &h, &c, 3);
         if (!data) return false;
         px.assign(data, data + (size_t)w*h*3);
         stbi_image_free(data);
+        hdr = false;
+        light.clear();
         return true;
+    }
+
+    // The 8-bit display version of an HDR sky at the current sky_exposure.
+    void refresh_display() {
+        if (!hdr) return;
+        px.resize(light.size());
+        for (size_t i = 0; i < light.size(); ++i) {
+            double x = std::max(0.0, double(light[i]) * sky_exposure);
+            x = x / (1.0 + x);
+            px[i] = (uint8_t)(255.0 * std::pow(x, 1.0 / 2.2));
+        }
+    }
+
+    // Bilinear taps for a direction: corners (u0, u1) x (v0, v1) and weights.
+    struct Taps { int u0, u1, v0, v1; double fu, fv; };
+    Taps taps(double theta, double phi) const {
+        sphere_wrap(theta, phi);
+        double pw = std::fmod(phi, 2.0*M_PI);
+        if (pw < 0) pw += 2.0*M_PI;
+        double u = pw / (2.0*M_PI);
+        if (mirror) u = (u < 0.5) ? 2.0*u : 2.0 - 2.0*u;
+        const double uf = u * w - 0.5;
+        const double vf = clamp(theta / M_PI, 0.0, 1.0) * h - 0.5;
+        const double uf0 = std::floor(uf), vf0 = std::floor(vf);
+        int u0 = int(uf0), u1 = u0 + 1;
+        if (mirror) { u0 = clamp(u0, 0, w - 1); u1 = clamp(u1, 0, w - 1); }
+        else { u0 %= w; if (u0 < 0) u0 += w; u1 = (w > 1) ? ((u0 + 1) % w) : 0; }
+        return {u0, u1, int(vf0), int(vf0) + 1, uf - uf0, vf - vf0};
+    }
+
+    // HDR sky: linear radiance times sky_exposure, bilinear like sample().
+    void sample_light(double theta, double phi, double out[3]) const {
+        out[0] = out[1] = out[2] = 0.0;
+        if (light.empty()) return;
+        const Taps t = taps(theta, phi);
+        auto at = [&](int u, int v) { return light.data() + 3*(size_t(clamp(v,0,h-1))*w + clamp(u,0,w-1)); };
+        auto lp = [](double a, double b, double f) { return a + f*(b-a); };
+        for (int k = 0; k < 3; ++k)
+            out[k] = sky_exposure * lp(lp(at(t.u0,t.v0)[k], at(t.u1,t.v0)[k], t.fu),
+                                       lp(at(t.u0,t.v1)[k], at(t.u1,t.v1)[k], t.fu), t.fv);
+    }
+    void sample_light_footprint(double theta, double phi, double dth_a, double dph_a,
+                                double dth_b, double dph_b,
+                                const std::vector<FootprintSample>& pat, double out[3]) const {
+        out[0] = out[1] = out[2] = 0.0;
+        for (const FootprintSample& fs : pat) {
+            double l[3];
+            sample_light(theta + fs.s*0.5*dth_a + fs.t*0.5*dth_b,
+                         phi + fs.s*0.5*dph_a + fs.t*0.5*dph_b, l);
+            for (int k = 0; k < 3; ++k) out[k] += fs.w * l[k];
+        }
     }
 
     // A direction past a pole (theta outside [0, pi], from a footprint sample or

@@ -111,6 +111,18 @@ dei 157 s della CPU, scarto medio dalla CPU 0,011 livelli. Le viste diagnostiche
 degli anelli usano il percorso a colori. Test: `kerrtrace.radiance`, e la sezione
 radianza di `kerrtrace.metal_render`.
 
+### Cielo HDR
+Uno sfondo `.hdr` (Radiance; per esempio le Deep Star Maps 2020 della NASA, in
+`assets/backgrounds`, non versionate) è luce, non una foto: `BackgroundImage`
+lo tiene in float (`light`), lo campiona con `sample_light` per `--sky-exposure`
+e lo fa passare per lo stesso tonemapping del disco, nel percorso a colori come
+in radianza (dove conta con la luce del disco, non col cielo da schermo). Una
+stella brillante mediata a metà col nero resta a 212 invece di scendere a 168.
+Su Metal è una texture RGBA16Float (256 MB a 8k) e `sky_pixel` fa lo stesso;
+scarto dalla CPU 0,03 livelli. Gli sfondi JPG/PNG restano come prima. Con la
+mappa NASA, `--sky-exposure 1` dà un cielo scuro con stelle nitide. Test:
+`kerrtrace.hdr_sky` e la sezione HDR di `kerrtrace.metal_render`.
+
 ### Disco semitrasparente: due strati (C4c)
 Il default è un disco opaco a un solo strato. Con `--disk-opacity` α < 1 il raggio
 prosegue dopo il primo impatto; con `--disk-layers 2` (opzionale, per le immagini)

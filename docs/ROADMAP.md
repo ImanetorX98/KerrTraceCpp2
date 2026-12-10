@@ -45,7 +45,7 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 | B1 | Metal: secondo passaggio, riordino dei raggi, coda persistente | L / XL | dopo profiling aggiornato |
 | B3 | CUDA: visibilità Interstellar, fasci | L / XL | serve hardware NVIDIA |
 | D7 | schema unico dei parametri CLI / server / frontend | L / XL | |
-| E2 | filtro spaziale e temporale alla DNGR | L / XL | E2a ed E2b fatti (riferimento 8×8 e `kerrtrace.filter`; bordi dei fasci colorati uno per uno, PR #28). Pipeline in radianza `--radiance` (CPU PR #30, Metal PR #31). Restano: cielo HDR nella radianza, E2c temporale |
+| E2 | filtro spaziale e temporale alla DNGR | L / XL | E2a ed E2b fatti (riferimento 8×8 e `kerrtrace.filter`; bordi dei fasci colorati uno per uno, PR #28). Pipeline in radianza `--radiance` (CPU PR #30, Metal PR #31), cielo HDR `.hdr` con `--sky-exposure` (PR #32). Resta: E2c temporale |
 | C5 | polarizzazione | XL | la premessa "campo B da Connors–Stark–Piran 1980" va corretta |
 | C6 | wormhole con potenziale, disco, rotazione | L / XL | |
 | C7 | cambio di carta, classificazione di Carter, disco spesso, spettri | XL | |

@@ -91,6 +91,7 @@ export class App implements OnInit, OnDestroy {
     background: 'black.png',
     bg_mirror: false,
     disk_sense: 0,
+    sky_exposure: 1,
     save_geo: true,
     ring_order_view: false,
     ring_tint: false,
@@ -468,6 +469,11 @@ export class App implements OnInit, OnDestroy {
   // Quality presets: 1 ray per pixel to explore, 16 for a final image (against
   // a 16-ray reference the thin n = 2 ring is continuous at 16, dashed at 1).
   // The supersampling menu below stays free for any other value.
+  // An HDR sky (.hdr) has an exposure of its own (--sky-exposure).
+  isHdrBackground(): boolean {
+    return /\.hdr$/i.test(this.params.background ?? '');
+  }
+
   setQuality(level: 'preview' | 'final') {
     this.params.camera_spp = level === 'final' ? 16 : 1;
   }
@@ -930,6 +936,7 @@ export class App implements OnInit, OnDestroy {
     // renders as it did when it was saved.
     if (typeof (next as any).bg_mirror !== 'boolean') next.bg_mirror = false;
     if (![-1, 0, 1].includes((next as any).disk_sense)) next.disk_sense = 0;
+    if (typeof (next as any).sky_exposure !== 'number') next.sky_exposure = 1;
     if (typeof (next as any).save_geo !== 'boolean') next.save_geo = next.backend === 'cpu';
     if (typeof (next as any).ring_order_view !== 'boolean') next.ring_order_view = false;
     if (typeof (next as any).ring_tint !== 'boolean') next.ring_tint = false;
@@ -1081,6 +1088,7 @@ export class App implements OnInit, OnDestroy {
       background: this.navBackground ?? this.params.background,
       bg_mirror: this.params.bg_mirror,
       disk_sense: this.params.disk_sense,
+      sky_exposure: this.params.sky_exposure,
     };
     this.svc.startNavBake(body).subscribe(r => {
       if (r.bakeId) {
@@ -1140,6 +1148,7 @@ export class App implements OnInit, OnDestroy {
       background:              this.navBackground ?? this.params.background,
       bg_mirror:               this.params.bg_mirror,
       disk_sense:              this.params.disk_sense,
+      sky_exposure:            this.params.sky_exposure,
     });
   }
 

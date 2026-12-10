@@ -86,6 +86,8 @@ struct CameraParams_C {
     float nasa_gain;                  // NASA palette exposure gain
     int   disk_sense;                 // disk orbit: +1 / -1, 0 = corotating (legacy)
     int   radiance;                   // 1 = also write PixelLight (--radiance)
+    int   sky_hdr;                    // 1 = the background texture holds linear light
+    float sky_exposure;               // scale of that light (--sky-exposure)
 };
 
 /// Renders the image on the default Metal GPU device.
@@ -102,7 +104,8 @@ std::vector<uint32_t> metal_render_pixels(
     int bg_w = 0,
     int bg_h = 0,
     const std::vector<float>& stratified_cells = {},
-    std::vector<float>* light = nullptr);   // --radiance: 6 floats per listed pixel
+    std::vector<float>* light = nullptr,    // --radiance: 6 floats per listed pixel
+    const float* bg_light = nullptr);       // HDR sky: linear RGB, bg_w x bg_h
 
 std::vector<uint32_t> metal_render(
     const KNdSParams_C&  kp,
@@ -113,4 +116,6 @@ std::vector<uint32_t> metal_render(
     // Stratified palette cells (stratified_cell_table): h1, h2, coloured flag.
     const std::vector<float>& stratified_cells = {},
     // --radiance (cp.radiance = 1): per pixel disk light rgb, sky light rgb.
-    std::vector<float>* light = nullptr);
+    std::vector<float>* light = nullptr,
+    // An HDR sky (cp.sky_hdr = 1): its linear RGB, bg_w x bg_h, as a half-float texture.
+    const float* bg_light = nullptr);

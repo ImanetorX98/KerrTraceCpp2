@@ -111,8 +111,40 @@ static void ensure_metal_cache(bool precise_math)
 
 // The equirectangular background as an RGBA8 texture plus its sampler.
 static void make_background(id<MTLDevice> device, const uint8_t* bg_rgb, int bg_w, int bg_h,
-                            id<MTLTexture> __strong& bgTex, id<MTLSamplerState> __strong& bgSamp)
+                            id<MTLTexture> __strong& bgTex, id<MTLSamplerState> __strong& bgSamp,
+                            const float* bg_light = nullptr)
 {
+    // An HDR sky: its linear light as RGBA half floats (the NASA maps are half
+    // precision to begin with; float32 would be 512 MB at 8k).
+    if (bg_light && bg_w > 0 && bg_h > 0) {
+        const size_t n = (size_t)bg_w * (size_t)bg_h;
+        std::vector<__fp16> rgba(n * 4);
+        for (size_t i = 0; i < n; ++i) {
+            rgba[4*i + 0] = (__fp16)std::min(bg_light[3*i + 0], 65000.0f);
+            rgba[4*i + 1] = (__fp16)std::min(bg_light[3*i + 1], 65000.0f);
+            rgba[4*i + 2] = (__fp16)std::min(bg_light[3*i + 2], 65000.0f);
+            rgba[4*i + 3] = (__fp16)1.0f;
+        }
+        MTLTextureDescriptor* td =
+            [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA16Float
+                                                               width:(NSUInteger)bg_w
+                                                              height:(NSUInteger)bg_h
+                                                           mipmapped:NO];
+        td.usage = MTLTextureUsageShaderRead;
+        td.storageMode = MTLStorageModeShared;
+        bgTex = [device newTextureWithDescriptor:td];
+        if (!bgTex) throw std::runtime_error("Failed to create Metal HDR background texture");
+        [bgTex replaceRegion:MTLRegionMake2D(0, 0, bg_w, bg_h) mipmapLevel:0
+                   withBytes:rgba.data() bytesPerRow:(NSUInteger)(bg_w * 4 * sizeof(__fp16))];
+        MTLSamplerDescriptor* sd = [[MTLSamplerDescriptor alloc] init];
+        sd.minFilter = MTLSamplerMinMagFilterLinear;
+        sd.magFilter = MTLSamplerMinMagFilterLinear;
+        sd.sAddressMode = MTLSamplerAddressModeRepeat;
+        sd.tAddressMode = MTLSamplerAddressModeClampToEdge;
+        bgSamp = [device newSamplerStateWithDescriptor:sd];
+        if (!bgSamp) throw std::runtime_error("Failed to create Metal sampler state");
+        return;
+    }
     // ── Background texture (RGB8 -> RGBA8, sampled in shader) ─
     const bool has_bg = (bg_rgb != nullptr && bg_w > 0 && bg_h > 0);
     const int tex_w = has_bg ? bg_w : 1;
@@ -176,7 +208,8 @@ std::vector<uint32_t> metal_render_pixels(
     int bg_w,
     int bg_h,
     const std::vector<float>& stratified_cells,
-    std::vector<float>* light)
+    std::vector<float>* light,
+    const float* bg_light)
 {
     if (pixels.empty()) return {};
     bool precise_math = true;
@@ -209,7 +242,7 @@ std::vector<uint32_t> metal_render_pixels(
                                                options:MTLResourceStorageModeShared];
     id<MTLTexture> bgTex = nil;
     id<MTLSamplerState> bgSamp = nil;
-    make_background(device, bg_rgb, bg_w, bg_h, bgTex, bgSamp);
+    make_background(device, bg_rgb, bg_w, bg_h, bgTex, bgSamp, bg_light);
 
     // Chunks keep each command buffer well inside the GPU watchdog: boundary
     // pixels are the expensive ones (they sit next to the shadow).
@@ -257,7 +290,8 @@ std::vector<uint32_t> metal_render(
     int bg_w,
     int bg_h,
     const std::vector<float>& stratified_cells,
-    std::vector<float>* light)
+    std::vector<float>* light,
+    const float* bg_light)
 {
     // ── Ensure cached device / compiled library / PSOs ────────
     bool precise_math = true;
@@ -323,7 +357,7 @@ std::vector<uint32_t> metal_render(
 
     id<MTLTexture> bgTex = nil;
     id<MTLSamplerState> bgSamp = nil;
-    make_background(device, bg_rgb, bg_w, bg_h, bgTex, bgSamp);
+    make_background(device, bg_rgb, bg_w, bg_h, bgTex, bgSamp, bg_light);
 
     // ── Dispatch ──────────────────────────────────────────────
     // (queue is the cached g_cache.queue)

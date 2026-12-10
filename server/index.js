@@ -918,6 +918,9 @@ function buildNavArgs(msg) {
     if (fs.existsSync(bgPath)) {
       args.push('--bg', bgPath);
       if (msg.bg_mirror === true) args.push('--bg-mirror');
+      const skyExp = Number(msg.sky_exposure);
+      if (/\.hdr$/i.test(bg) && Number.isFinite(skyExp) && skyExp > 0)
+        args.push('--sky-exposure', String(skyExp));
     }
   }
   return args;
@@ -998,7 +1001,7 @@ wss.on('connection', ws => {
 // ── GET /api/info ─────────────────────────────────────────────
 app.get('/api/info', (req, res) => {
   const backgrounds = fs.readdirSync(ASSETS_DIR)
-    .filter(f => /\.(jpg|jpeg|png)$/i.test(f))
+    .filter(f => /\.(jpg|jpeg|png|hdr)$/i.test(f))
     .sort((a, b) => {
       if (a === DEFAULT_BACKGROUND) return -1;
       if (b === DEFAULT_BACKGROUND) return 1;
@@ -1287,6 +1290,9 @@ app.post('/api/render', (req, res) => {
     if (fs.existsSync(bgPath)) {
       args.push('--bg', bgPath);
       if (p.bg_mirror === true) args.push('--bg-mirror');
+      const skyExp = Number(p.sky_exposure);
+      if (/\.hdr$/i.test(requestedBg) && Number.isFinite(skyExp) && skyExp > 0)
+        args.push('--sky-exposure', String(skyExp));
     } else {
       console.warn(`[render] background not found: ${requestedBg}`);
     }
