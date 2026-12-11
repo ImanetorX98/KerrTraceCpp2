@@ -33,6 +33,7 @@ export interface RenderParams {
   disk_sense: number;
   sky_exposure: number;        // --sky-exposure: brightness of an HDR (.hdr) sky          // --disk-sense: 0 corotating with the hole, +1 / -1 fixed orbit sense
   save_geo: boolean;           // --geo-file: keep the .kgeo for recolouring (forces the CPU)
+  gpu_geometry: boolean;       // --gpu-geometry: Metal traces what only the CPU could colour (A4)
   // Photon rings (diagnostics and refinement)
   ring_order_view: boolean;    // --ring-order-view
   ring_tint: boolean;          // --ring-tint

@@ -314,7 +314,8 @@ dalla migrazione in `app.ts`: per le opzioni che cambiano il colore, con il valo
 che riproduce il vecchio aspetto.
 
 **Il `.kgeo` costa la GPU.** Scrivere la geometria richiede la CPU, e il pianificatore
-manda allora tutto il frame alla CPU (salvo `--gpu-geometry`, solo da CLI per ora). Fino a dicembre 2026 il server aggiungeva
+manda allora tutto il frame alla CPU, salvo `--gpu-geometry` (casella "Geometria
+sulla GPU" con il backend Metal, spenta di default). Fino a dicembre 2026 il server aggiungeva
 `--geo-file` a ogni render, quindi un render "Metal" dall'interfaccia girava sempre
 sulla CPU. Ora è la casella "Salva geometria", attiva di default solo con il backend CPU.
 

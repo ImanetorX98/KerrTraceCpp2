@@ -421,8 +421,17 @@
              (click)="params.save_geo = !params.save_geo"
              (keydown.enter)="params.save_geo = !params.save_geo"
              (keydown.space)="$event.preventDefault(); params.save_geo = !params.save_geo">
-          <label>Salva geometria (.kgeo){{ params.backend !== 'cpu' ? ' — usa la CPU' : '' }}</label>
+          <label>Salva geometria (.kgeo){{ params.backend !== 'cpu' && !(canGpuGeometry() && params.gpu_geometry) ? ' — usa la CPU' : '' }}</label>
           <button class="switch" type="button" tabindex="-1" [class.on]="params.save_geo"></button>
+        </div>
+        <div class="switch-row" *ngIf="canGpuGeometry()"
+             matTooltip="Quando il frame andrebbe sulla CPU solo per il colore o per salvare la geometria (.kgeo, Planck, attenuazioni), i raggi li traccia la GPU in FP32 e la CPU li colora: decine di volte più veloce. Fasci e disco semitrasparente restano sulla CPU."
+             tabindex="0" role="switch" [attr.aria-checked]="params.gpu_geometry"
+             (click)="params.gpu_geometry = !params.gpu_geometry"
+             (keydown.enter)="params.gpu_geometry = !params.gpu_geometry"
+             (keydown.space)="$event.preventDefault(); params.gpu_geometry = !params.gpu_geometry">
+          <label>Geometria sulla GPU</label>
+          <button class="switch" type="button" tabindex="-1" [class.on]="params.gpu_geometry"></button>
         </div>
 
         <ng-container *ngIf="params.scene_mode === 'black_hole'">

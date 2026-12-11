@@ -93,6 +93,7 @@ export class App implements OnInit, OnDestroy {
     disk_sense: 0,
     sky_exposure: 1,
     save_geo: true,
+    gpu_geometry: false,
     ring_order_view: false,
     ring_tint: false,
     ring_refine: 1,
@@ -491,6 +492,12 @@ export class App implements OnInit, OnDestroy {
   setBackend(b: string) {
     this.params.backend = b;
     this.params.save_geo = b === 'cpu';
+  }
+
+  // --gpu-geometry (A4): a frame that needs the CPU only to colour or export
+  // it (the .kgeo, Planck, tapers) is traced on Metal instead, in FP32.
+  canGpuGeometry(): boolean {
+    return this.params.backend === 'metal';
   }
 
   toggleAntiFireflies() {
@@ -938,6 +945,7 @@ export class App implements OnInit, OnDestroy {
     if (![-1, 0, 1].includes((next as any).disk_sense)) next.disk_sense = 0;
     if (typeof (next as any).sky_exposure !== 'number') next.sky_exposure = 1;
     if (typeof (next as any).save_geo !== 'boolean') next.save_geo = next.backend === 'cpu';
+    if (typeof (next as any).gpu_geometry !== 'boolean') next.gpu_geometry = false;
     if (typeof (next as any).ring_order_view !== 'boolean') next.ring_order_view = false;
     if (typeof (next as any).ring_tint !== 'boolean') next.ring_tint = false;
     if (typeof (next as any).ring_refine !== 'number') next.ring_refine = 1;

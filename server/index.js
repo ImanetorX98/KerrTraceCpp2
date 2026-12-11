@@ -1476,6 +1476,9 @@ app.post('/api/render', (req, res) => {
   // added to every render, and a "Metal" render from the UI never ran on the
   // GPU. Now it is asked for (save_geo), by default only on the CPU backend.
   const saveGeo = (typeof p.save_geo === 'boolean') ? p.save_geo : String(p.backend || 'cpu') === 'cpu';
+  // --gpu-geometry (A4): Metal traces the frames that need the CPU only to
+  // colour or export them, the .kgeo above included.
+  if (p.gpu_geometry === true && String(p.backend || 'cpu') === 'metal') args.push('--gpu-geometry');
   if (!p.anim && saveGeo) {
     const ts = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 15);
     const geoPath = path.join(OUT_DIR, `geo_${ts}.kgeo`);
