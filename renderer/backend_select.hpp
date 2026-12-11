@@ -21,9 +21,8 @@ static const char* metal_cpu_reason(const ColorParams& cp, bool bundles, bool ex
 
 #if defined(USE_METAL)
 // --gpu-geometry (audit A4): what the GPU geometry cannot hand the CPU colouring.
+// A semi-transparent disk it can: the geometry kernel goes on through it.
 static const char* metal_geometry_cpu_reason(const ColorParams& cp) {
-    if (cp.disk_opacity < 1.0 - 1e-9)
-        return "a semi-transparent disk needs what lies behind each hit, which the GPU does not trace";
     if (cp.legacy_noise_hash) return "--legacy-noise decides the disk's gaps on the CPU only";
     return nullptr;
 }

@@ -89,6 +89,7 @@ struct CameraParams_C {
     int   sky_hdr;                    // 1 = the background texture holds linear light
     float sky_exposure;               // scale of that light (--sky-exposure)
     int   geo_export;                 // 1 = write GeoPixel records only (--gpu-geometry)
+    int   disk_layers;                // disk hits a semi-transparent disk records (--disk-layers)
 };
 
 /// Renders the image on the default Metal GPU device.

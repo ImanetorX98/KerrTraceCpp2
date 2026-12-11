@@ -137,6 +137,7 @@ struct CameraParams {
     int   sky_hdr;                    // 1 = the background texture holds linear light
     float sky_exposure;               // scale of that light (--sky-exposure)
     int   geo_export;                 // 1 = write GeoPixel records only (--gpu-geometry)
+    int   disk_layers;                // disk hits a semi-transparent disk records (--disk-layers)
 };
 
 struct RenderParams {
@@ -2353,17 +2354,35 @@ static float4 sky_colour(texture2d<float, access::sample> bg_tex, sampler bg_sam
     return sample_background(bg_tex, bg_samp, theta, phi, cp.bg_mirror);
 }
 
-static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
-                                                      float M, float a, float Q, float L,
-                                                      float r_obs, float theta_obs, float phi_obs,
-                                                      float r_horizon, float r_isco, float r_disk_out,
-                                                      int intersection_mode,
-                                                      int integrator_mode,
-                                                      int max_steps,
-                                                      float step_init,
-                                                      float integrator_tol,
-                                                      CameraParams cp_cfg,
-    constant float* cells) {
+// --gpu-geometry with a semi-transparent disk (audit A4): the disk hits to
+// record (1, or 2 with --disk-layers 2; 0 = stop at the first hit, an opaque
+// disk) and what was found: the second hit, and what lies behind the last hit
+// (0 sky, 2 horizon). The CPU's disk_continuation, by integrating on through
+// the plane instead of restarting there.
+struct DiskLayers {
+    int layers;
+    int hits;
+    int behind;
+    int second_hit;
+    float second_r, second_redshift, second_phi;
+    int second_ring_order;
+};
+
+// LAYERED = false is the colour kernels' tracer; true, only the geometry
+// kernel's, which goes on through a semi-transparent disk (lay).
+template <bool LAYERED>
+static RayTraceResultBL trace_standard_bl_layered(float alpha, float beta,
+                                                  float M, float a, float Q, float L,
+                                                  float r_obs, float theta_obs, float phi_obs,
+                                                  float r_horizon, float r_isco, float r_disk_out,
+                                                  int intersection_mode,
+                                                  int integrator_mode,
+                                                  int max_steps,
+                                                  float step_init,
+                                                  float integrator_tol,
+                                                  CameraParams cp_cfg,
+                                                  constant float* cells,
+                                                  thread DiskLayers& lay) {
     RayTraceResultBL res{};
     res.outcome = 2;
     res.r_hit = 0.0f;
@@ -2468,7 +2487,8 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
         const float q1 = theta - M_PI_2_F;
         const bool maybe_equator = sign_change_f(q0, q1) ||
                                    (intersection_mode != 0 && min(abs(q0), abs(q1)) < 0.35f);
-        if (maybe_equator) {
+        const bool disk_done = LAYERED && lay.layers > 0 && lay.hits >= lay.layers;
+        if (maybe_equator && !disk_done) {
             float dr0=0.0f, dth0=0.0f, dphi0=0.0f, dpr0=0.0f, dpth0=0.0f;
             float dr1=0.0f, dth1=0.0f, dphi1=0.0f, dpr1=0.0f, dpth1=0.0f;
             geodesic_rhs(prev_r, prev_theta, prev_pr, prev_pth, pt, pphi, M, a, Q, L,
@@ -2490,9 +2510,15 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
                     } else {
                     const float red = robust_disk_redshift(r_hit, pt, pphi, M, a, Q, L, cp_cfg.observer_ut, cp_cfg.disk_sense);
 
-                    res.r_hit = r_hit;
-                    res.redshift = red;
-                    res.phi_hit = phi_hit;
+                    if (LAYERED && lay.hits > 0) {
+                        lay.second_r = r_hit;
+                        lay.second_redshift = red;
+                        lay.second_phi = phi_hit;
+                    } else {
+                        res.r_hit = r_hit;
+                        res.redshift = red;
+                        res.phi_hit = phi_hit;
+                    }
                     best_alpha = alpha;
                     best_event = 1;
                     }
@@ -2524,16 +2550,33 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
         }
 
         if (best_event == 1) {
-            res.outcome = 1;
-            res.ring_order = eqc.count;
-            return res;
+            if (LAYERED && lay.layers > 0) {
+                // Record the hit and go on through the disk; a horizon or an
+                // escape later in this same step ends the ray behind it.
+                if (lay.hits == 0) { res.outcome = 1; res.ring_order = eqc.count; }
+                else { lay.second_hit = 1; lay.second_ring_order = eqc.count; }
+                ++lay.hits;
+                if (escape_cross) {
+                    lay.behind = 0;
+                    bl_sky_direction(r, theta, phi, pr, pth, pt, pphi, M, a, Q, L,
+                                     res.theta_esc, res.phi_esc);
+                    return res;
+                }
+                if (horizon_cross) { lay.behind = 2; return res; }
+            } else {
+                res.outcome = 1;
+                res.ring_order = eqc.count;
+                return res;
+            }
         }
         if (best_event == 2) {
+            if (LAYERED && lay.hits > 0) { lay.behind = 2; return res; }
             res.outcome = 2;
             return res;
         }
         if (best_event == 3) {
-            res.outcome = 0;
+            if (LAYERED && lay.hits > 0) lay.behind = 0;
+            else res.outcome = 0;
             bl_sky_direction(r, theta, phi, pr, pth, pt, pphi, M, a, Q, L,
                              res.theta_esc, res.phi_esc);
             return res;
@@ -2550,17 +2593,19 @@ static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
     return res;
 }
 
-static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
-                                                      float M, float a, float Q, float L,
-                                                      float r_obs, float theta_obs, float phi_obs,
-                                                      float r_horizon, float r_isco, float r_disk_out,
-                                                      int intersection_mode,
-                                                      int integrator_mode,
-                                                      int max_steps,
-                                                      float step_init,
-                                                      float integrator_tol,
-                                                      CameraParams cp_cfg,
-    constant float* cells) {
+template <bool LAYERED>
+static RayTraceResultBL trace_standard_ks_layered(float alpha, float beta,
+                                                  float M, float a, float Q, float L,
+                                                  float r_obs, float theta_obs, float phi_obs,
+                                                  float r_horizon, float r_isco, float r_disk_out,
+                                                  int intersection_mode,
+                                                  int integrator_mode,
+                                                  int max_steps,
+                                                  float step_init,
+                                                  float integrator_tol,
+                                                  CameraParams cp_cfg,
+                                                  constant float* cells,
+                                                  thread DiskLayers& lay) {
     RayTraceResultBL res{};
     res.outcome = 2;
     res.r_hit = 0.0f;
@@ -2683,8 +2728,9 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
         int best_event = 0; // 0 none, 1 disk, 2 horizon, 3 escape
 
         {
-            const bool maybe_eq_ks = sign_change_f(prevZ, Z) ||
-                                     (intersection_mode != 0 && min(abs(prevZ), abs(Z)) < 0.35f);
+            const bool disk_done = LAYERED && lay.layers > 0 && lay.hits >= lay.layers;
+            const bool maybe_eq_ks = !disk_done && (sign_change_f(prevZ, Z) ||
+                                     (intersection_mode != 0 && min(abs(prevZ), abs(Z)) < 0.35f));
             float alpha_evt = 0.0f;
             bool hit_event = false;
 
@@ -2721,9 +2767,15 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
                                       pr_hit, pth_hit, pphi_hit);
                     const float red = robust_disk_redshift(r_hit, pT, pphi_hit, M, a, Q, L, cp_cfg.observer_ut, cp_cfg.disk_sense);
 
-                    res.r_hit = r_hit;
-                    res.redshift = red;
-                    res.phi_hit = ph_hit_bl;
+                    if (LAYERED && lay.hits > 0) {
+                        lay.second_r = r_hit;
+                        lay.second_redshift = red;
+                        lay.second_phi = ph_hit_bl;
+                    } else {
+                        res.r_hit = r_hit;
+                        res.redshift = red;
+                        res.phi_hit = ph_hit_bl;
+                    }
                     best_alpha = alpha_evt;
                     best_event = 1;
                     }
@@ -2754,11 +2806,25 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
         }
 
         if (best_event == 1) {
-            res.outcome = 1;
-            res.ring_order = eqc.count;
-            return res;
+            if (LAYERED && lay.layers > 0) {
+                // As in the BL tracer: record, go on through the disk.
+                if (lay.hits == 0) { res.outcome = 1; res.ring_order = eqc.count; }
+                else { lay.second_hit = 1; lay.second_ring_order = eqc.count; }
+                ++lay.hits;
+                if (escape_cross) {
+                    lay.behind = 0;
+                    ks_sky_direction(X, Y, Z, pT, pX, pY, pZ, M, a, Q, res.theta_esc, res.phi_esc);
+                    return res;
+                }
+                if (horizon_cross) { lay.behind = 2; return res; }
+            } else {
+                res.outcome = 1;
+                res.ring_order = eqc.count;
+                return res;
+            }
         }
         if (best_event == 2) {
+            if (LAYERED && lay.hits > 0) { lay.behind = 2; return res; }
             res.outcome = 2;
             return res;
         }
@@ -2767,7 +2833,8 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
             const float Y_esc = prevY + best_alpha*(Y - prevY);
             const float Z_esc = prevZ + best_alpha*(Z - prevZ);
             (void)X_esc; (void)Y_esc; (void)Z_esc;
-            res.outcome = 0;
+            if (LAYERED && lay.hits > 0) lay.behind = 0;
+            else res.outcome = 0;
             ks_sky_direction(X, Y, Z, pT, pX, pY, pZ, M, a, Q, res.theta_esc, res.phi_esc);
             return res;
         }
@@ -2779,6 +2846,43 @@ static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
     }
 
     return res;
+}
+
+// The colour kernels' tracers: stop at the first disk hit.
+static RayTraceResultBL trace_standard_bl_from_angles(float alpha, float beta,
+                                                      float M, float a, float Q, float L,
+                                                      float r_obs, float theta_obs, float phi_obs,
+                                                      float r_horizon, float r_isco, float r_disk_out,
+                                                      int intersection_mode,
+                                                      int integrator_mode,
+                                                      int max_steps,
+                                                      float step_init,
+                                                      float integrator_tol,
+                                                      CameraParams cp_cfg,
+    constant float* cells) {
+    DiskLayers none{};
+    return trace_standard_bl_layered<false>(alpha, beta, M, a, Q, L, r_obs, theta_obs, phi_obs,
+                                            r_horizon, r_isco, r_disk_out, intersection_mode,
+                                            integrator_mode, max_steps, step_init, integrator_tol,
+                                            cp_cfg, cells, none);
+}
+
+static RayTraceResultBL trace_standard_ks_from_angles(float alpha, float beta,
+                                                      float M, float a, float Q, float L,
+                                                      float r_obs, float theta_obs, float phi_obs,
+                                                      float r_horizon, float r_isco, float r_disk_out,
+                                                      int intersection_mode,
+                                                      int integrator_mode,
+                                                      int max_steps,
+                                                      float step_init,
+                                                      float integrator_tol,
+                                                      CameraParams cp_cfg,
+    constant float* cells) {
+    DiskLayers none{};
+    return trace_standard_ks_layered<false>(alpha, beta, M, a, Q, L, r_obs, theta_obs, phi_obs,
+                                            r_horizon, r_isco, r_disk_out, intersection_mode,
+                                            integrator_mode, max_steps, step_init, integrator_tol,
+                                            cp_cfg, cells, none);
 }
 
 static RayTraceResultBL trace_standard_chart_from_angles(float alpha, float beta,
@@ -2920,14 +3024,15 @@ static inline void write_pixel(device uint32_t* output, device float* light_out,
 
 // --gpu-geometry (audit A4): the ray's GeoPixel (render_data.hpp), 80 bytes as
 // 20 words, for the host to colour. Single ray: magnif 1, coverage 1, no
-// footprints, no second hit. The disk is opaque, so what lies behind a hit is
-// not traced: _pad[1] = 2, the horizon, as the CPU writes it then.
+// footprints. Behind a hit on a semi-transparent disk, lay says what lies
+// there and the second hit; on an opaque disk nothing is traced behind it and
+// _pad[1] = 2, the horizon, as the CPU writes it then.
 constant uint GEO_WORDS = 20;
-static inline void write_geo(device uint* geo_out, int idx, RayTraceResultBL c) {
+static inline void write_geo(device uint* geo_out, int idx, RayTraceResultBL c, DiskLayers lay) {
     device uint* o = geo_out + GEO_WORDS * uint(idx);
     const bool hit = c.outcome == 1;
     const uint order = hit ? uint(clamp(c.ring_order, 0, 255)) : 0u;
-    const uint behind = hit ? 2u : 0u;
+    const uint behind = hit ? (lay.layers > 0 ? uint(lay.behind) : 2u) : 0u;
     o[0] = uint(c.outcome) | (behind << 16) | (order << 24);   // outcome, _pad[0], _pad[1], ring_order
     o[1] = as_type<uint>(c.r_hit);
     o[2] = as_type<uint>(c.redshift);
@@ -2937,7 +3042,12 @@ static inline void write_geo(device uint* geo_out, int idx, RayTraceResultBL c) 
     o[6] = as_type<uint>(c.phi_esc);
     for (uint k = 7; k < 11; ++k) o[k] = 0u; // disk footprint
     o[11] = as_type<uint>(1.0f);             // coverage
-    for (uint k = 12; k < GEO_WORDS; ++k) o[k] = 0u;  // sky footprint, second hit
+    for (uint k = 12; k < 16; ++k) o[k] = 0u;  // sky footprint
+    const bool second = hit && lay.second_hit != 0;
+    o[16] = as_type<uint>(second ? lay.second_r : 0.0f);
+    o[17] = as_type<uint>(second ? lay.second_redshift : 0.0f);
+    o[18] = as_type<uint>(second ? lay.second_phi : 0.0f);
+    o[19] = second ? (1u | (uint(clamp(lay.second_ring_order, 0, 255)) << 8)) : 0u;
 }
 
 // The sky's display colour for a direction, and its light for --radiance. A
@@ -3467,13 +3577,20 @@ kernel void trace_pixel_geometry(
     const float pyf = float(py) + cp.pixel_offset_y;
     const float alpha = cp.fov_h*(pxf - 0.5f*(width-1))  / float(span);
     const float beta  = cp.fov_h*(0.5f*(height-1) - pyf) / float(span);
-    const RayTraceResultBL c = trace_standard_chart_from_angles(
-        alpha, beta, kp.M, kp.a, kp.Q, kp.Lambda,
-        cp.r_obs, cp.theta_obs, cp.phi_obs,
-        kp.r_horizon, kp.r_isco, kp.r_disk_out,
-        cp.chart, cp.intersection_mode, cp.integrator_mode,
-        cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
-    write_geo(geo_out, py * width + px, c);
+    // A semi-transparent disk: record one hit, or two, and go on through it.
+    DiskLayers lay{};
+    lay.layers = cp.disk_opacity < 1.0f - 1e-6f ? max(cp.disk_layers, 1) : 0;
+    lay.behind = 2;
+    const RayTraceResultBL c = (cp.chart == 1 && abs(kp.Lambda) <= 1e-8f)
+        ? trace_standard_ks_layered<true>(alpha, beta, kp.M, kp.a, kp.Q, kp.Lambda,
+              cp.r_obs, cp.theta_obs, cp.phi_obs, kp.r_horizon, kp.r_isco, kp.r_disk_out,
+              cp.intersection_mode, cp.integrator_mode, cp.max_steps, cp.step_init,
+              cp.integrator_tol, cp, cells, lay)
+        : trace_standard_bl_layered<true>(alpha, beta, kp.M, kp.a, kp.Q, kp.Lambda,
+              cp.r_obs, cp.theta_obs, cp.phi_obs, kp.r_horizon, kp.r_isco, kp.r_disk_out,
+              cp.intersection_mode, cp.integrator_mode, cp.max_steps, cp.step_init,
+              cp.integrator_tol, cp, cells, lay);
+    write_geo(geo_out, py * width + px, c, lay);
 }
 
 kernel void trace_pixel(

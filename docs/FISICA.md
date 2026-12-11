@@ -147,9 +147,14 @@ continuazione riparte dallo stato esatto all'inizio del passo che ha attraversat
 il disco, saltando quell'attraversamento: uno stato interpolato nel punto
 d'impatto, dopo un giro vicino all'orbita fotonica, sposta il secondo impatto
 dello 0,1%. Il redshift del secondo impatto usa la frequenza della camera.
-Solo CPU, raggio singolo (BL, KS; semi-analitico ed ellittico ricadono su
+Colore sulla CPU, raggio singolo (BL, KS; semi-analitico ed ellittico ricadono su
 questi); i fasci di raggi compongono ancora un solo strato. Test:
 `kerrtrace.multi_hit` (Binet in Schwarzschild, 254 secondi impatti su 5458).
+Con `--gpu-geometry` la geometria la traccia Metal, che non riparte: integra
+senza interruzioni attraverso il piano. Dietro un solo strato la CPU riparte invece
+da uno stato interpolato linearmente, e le sue due ripartenze danno per lo stesso
+raggio direzioni di fuga diverse fino a 1e-2 rad (BL) e 2e-2 (KS) vicino
+all'anello; la GPU sta entro quella differenza (`kerrtrace.metal_geometry`).
 
 ### Verso del disco (C2)
 σ = +1 se il disco orbita verso +φ, −1 verso −φ (`--disk-sense`,
