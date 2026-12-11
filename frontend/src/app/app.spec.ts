@@ -57,6 +57,19 @@ describe('App', () => {
     expect(app.params.sky_exposure).toBe(1);
   });
 
+  it('offers the GPU geometry on Metal only, off by default (A4)', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    expect(app.params.gpu_geometry).toBe(false);
+    app.setBackend('metal');
+    expect(app.canGpuGeometry()).toBe(true);
+    app.setBackend('cpu');
+    expect(app.canGpuGeometry()).toBe(false);
+    app.presets = [{ name: 'old', createdAt: '', params: { ...app.params, gpu_geometry: undefined } as any }];
+    app.selectedPresetName = 'old';
+    app.applySelectedPreset();
+    expect(app.params.gpu_geometry).toBe(false);   // a preset saved before A4
+  });
+
   it('should render title', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
