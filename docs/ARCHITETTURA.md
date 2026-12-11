@@ -54,7 +54,7 @@ KerrTraceCpp2/
 │   ├── tracer.cu                624  kernel CUDA + launcher
 │   └── tracer.cuh                26
 │
-├── tests/                             34 test per build, tutti via ctest
+├── tests/                             35 test per build, tutti via ctest
 │   ├── core_tests.cpp           124  unità pure
 │   ├── bump_detector.cpp        324  self-test
 │   ├── spin_orientation_regression.cpp   268
@@ -275,6 +275,13 @@ double e passata come `buffer(6)`.
 
 `tracer.metal` rispecchia i tracciatori di `renderer/` in float32. Regole:
 
+- **Modalità matematica** (`--metal-math`, B1): `relaxed` di default, `safe` per i
+  frame di prima di dicembre 2026, `fast`. Safe vieta FMA e riassociazioni ed è
+  circa 10 volte più lenta (4K: 1,9 s contro 0,15 s) senza essere più accurata: gli
+  errori di geometria rispetto alla CPU FP64 sono identici. Relaxed conserva NaN e
+  infiniti, quindi `isfinite` funziona; cade solo il trucco `x != x`, da non usare
+  nello shader (`kerrtrace.metal_math`). La divergenza fra raggi non è il collo di
+  bottiglia: efficienza SIMD 97–98% misurata contando i passi di ogni raggio.
 - **Si carica dal sorgente**, `exeDir/../gpu/metal/tracer.metal`
   (`metal_renderer.mm:49`), non dalla copia in build. Modificarlo ha effetto al
   run successivo senza ricompilare; patchare `build*/tracer.metal` non fa nulla.
@@ -331,7 +338,7 @@ sulla CPU. Ora è la casella "Salva geometria", attiva di default solo con il ba
 cmake -B build_rcpu -DUSE_METAL=OFF && cmake --build build_rcpu -j8   # CPU + kerr_tracer_metal
 cmake -B build      -DUSE_METAL=ON  && cmake --build build -j8        # Metal: kerr_tracer
 cmake -B build      -DUSE_CUDA=ON   && cmake --build build -j8        # CUDA (Linux/Windows, nvcc)
-ctest --test-dir build_rcpu && ctest --test-dir build                 # 34 test ciascuna
+ctest --test-dir build_rcpu && ctest --test-dir build                 # 35 test ciascuna
 ```
 
 **CI** (`.github/workflows/ci.yml`, Ubuntu e macOS a ogni push e PR): guardarla

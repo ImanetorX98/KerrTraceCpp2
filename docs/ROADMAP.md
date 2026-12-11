@@ -42,7 +42,7 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 |---|---|---|---|
 | A2 | blackbody Metal "slavato" | M diagnosi | non riprodotto: prima un caso |
 | A4 | export della geometria dalla GPU | L / XL | A4a fatto: `--gpu-geometry`, raggio singolo e disco opaco (PR #34), casella nell'interfaccia (PR #35), disco semitrasparente a uno e due strati (PR #36) |
-| B1 | Metal: secondo passaggio, riordino dei raggi, coda persistente | L / XL | dopo profiling aggiornato |
+| B1 | Metal: secondo passaggio, riordino dei raggi, coda persistente | — | chiusa (PR #37): misurata l'efficienza SIMD al 97–98% in cinque scene, riordino e compattazione renderebbero al più il 2–3%. Il tempo era nella modalità matematica Safe: con Relaxed (`--metal-math`, nuovo default) 4K da 1,9 s a 0,15 s, stessa accuratezza |
 | B3 | CUDA: visibilità Interstellar, fasci | L / XL | serve hardware NVIDIA |
 | D7 | schema unico dei parametri CLI / server / frontend | L / XL | |
 | E2 | filtro spaziale e temporale alla DNGR | L / XL | E2a ed E2b fatti (riferimento 8×8 e `kerrtrace.filter`; bordi dei fasci colorati uno per uno, PR #28). Pipeline in radianza `--radiance` (CPU PR #30, Metal PR #31), cielo HDR `.hdr` con `--sky-exposure` (PR #32). Resta: E2c temporale |

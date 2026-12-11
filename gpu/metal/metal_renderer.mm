@@ -30,15 +30,24 @@ struct MetalCache {
     id<MTLComputePipelineState> pso_list    = nil; // trace_pixel_list (ring refinement)
     id<MTLComputePipelineState> pso_geometry = nil; // trace_pixel_geometry (--gpu-geometry)
     id<MTLCommandQueue>        queue   = nil;
-    bool                       precise = false;
+    MetalMath                  math    = MetalMath::RELAXED;
 };
 
 static MetalCache g_cache;
 static bool       g_cache_valid = false;
+static int        g_math_set = -1;   // -1: not set, take KERR_METAL_PRECISE_MATH or RELAXED
 
-static void ensure_metal_cache(bool precise_math)
+static MetalMath resolve_math()
 {
-    if (g_cache_valid && g_cache.precise == precise_math) return;
+    if (g_math_set >= 0) return static_cast<MetalMath>(g_math_set);
+    if (const char* env = std::getenv("KERR_METAL_PRECISE_MATH"))
+        return std::atoi(env) != 0 ? MetalMath::SAFE : MetalMath::FAST;
+    return MetalMath::RELAXED;
+}
+
+static void ensure_metal_cache(MetalMath math)
+{
+    if (g_cache_valid && g_cache.math == math) return;
 
     NSError* err = nil;
 
@@ -67,9 +76,11 @@ static void ensure_metal_cache(bool precise_math)
     MTLCompileOptions* opts = [[MTLCompileOptions alloc] init];
     opts.languageVersion = MTLLanguageVersion2_4;
     if (@available(macOS 15.0, *)) {
-        opts.mathMode = precise_math ? MTLMathModeSafe : MTLMathModeFast;
+        opts.mathMode = math == MetalMath::SAFE    ? MTLMathModeSafe
+                      : math == MetalMath::RELAXED ? MTLMathModeRelaxed : MTLMathModeFast;
     } else {
-        opts.fastMathEnabled = precise_math ? NO : YES;
+        // No Relaxed before macOS 15: fast math there assumes finite values.
+        opts.fastMathEnabled = math == MetalMath::FAST ? YES : NO;
     }
 
     id<MTLLibrary> lib = [device newLibraryWithSource:src options:opts error:&err];
@@ -107,7 +118,7 @@ static void ensure_metal_cache(bool precise_math)
     g_cache.pso_list    = pso_list;
     g_cache.pso_geometry = pso_geometry;
     g_cache.queue       = queue;
-    g_cache.precise     = precise_math;
+    g_cache.math        = math;
     g_cache_valid       = true;
 }
 
@@ -203,6 +214,17 @@ id<MTLBuffer> make_cell_buffer(id<MTLDevice> device, const std::vector<float>& c
 
 } // namespace
 
+void metal_set_math(MetalMath mode) { g_math_set = static_cast<int>(mode); }
+MetalMath metal_math() { return resolve_math(); }
+const char* metal_math_name(MetalMath mode) {
+    switch (mode) {
+        case MetalMath::SAFE:    return "safe";
+        case MetalMath::RELAXED: return "relaxed";
+        case MetalMath::FAST:    return "fast";
+    }
+    return "relaxed";
+}
+
 std::vector<uint32_t> metal_render_pixels(
     const KNdSParams_C&  kp,
     const CameraParams_C& cp,
@@ -215,10 +237,7 @@ std::vector<uint32_t> metal_render_pixels(
     const float* bg_light)
 {
     if (pixels.empty()) return {};
-    bool precise_math = true;
-    if (const char* env = std::getenv("KERR_METAL_PRECISE_MATH"))
-        precise_math = (std::atoi(env) != 0);
-    ensure_metal_cache(precise_math);
+    ensure_metal_cache(resolve_math());
     id<MTLDevice> device = g_cache.device;
     id<MTLComputePipelineState> pso = g_cache.pso_list;
     if (!pso) throw std::runtime_error("trace_pixel_list kernel missing from tracer.metal");
@@ -298,11 +317,7 @@ std::vector<uint32_t> metal_render(
     std::vector<uint32_t>* geo)
 {
     // ── Ensure cached device / compiled library / PSOs ────────
-    bool precise_math = true;
-    if (const char* env = std::getenv("KERR_METAL_PRECISE_MATH"))
-        precise_math = (std::atoi(env) != 0);
-
-    ensure_metal_cache(precise_math);
+    ensure_metal_cache(resolve_math());
 
     id<MTLDevice>       device = g_cache.device;
     id<MTLCommandQueue> queue  = g_cache.queue;

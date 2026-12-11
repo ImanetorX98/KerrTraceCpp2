@@ -92,6 +92,18 @@ struct CameraParams_C {
     int   disk_layers;                // disk hits a semi-transparent disk records (--disk-layers)
 };
 
+/// Floating-point mode the shader is compiled in (audit B1, --metal-math).
+/// SAFE keeps every operation separate (no fused multiply-add, no
+/// reassociation): the default until December 2026, about ten times slower.
+/// RELAXED, the default, allows those and keeps NaN and infinity, which the
+/// tracers test with isfinite; the geometry matches SAFE's error against the
+/// CPU. FAST also assumes finite values. KERR_METAL_PRECISE_MATH=1 / 0 still
+/// selects SAFE / FAST when no mode was set.
+enum class MetalMath { SAFE = 0, RELAXED = 1, FAST = 2 };
+void metal_set_math(MetalMath mode);
+MetalMath metal_math();
+const char* metal_math_name(MetalMath mode);
+
 /// Renders the image on the default Metal GPU device.
 /// Returns the RGBA pixel buffer (width × height × 4 bytes, ABGR order).
 /// Throws std::runtime_error if Metal is unavailable.
