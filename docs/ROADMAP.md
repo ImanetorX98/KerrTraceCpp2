@@ -41,7 +41,7 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 | ID | voce | effort | note |
 |---|---|---|---|
 | A2 | blackbody Metal "slavato" | M diagnosi | non riprodotto: prima un caso |
-| A4 | export della geometria dalla GPU | L / XL | A4a fatto: `--gpu-geometry`, raggio singolo e disco opaco (PR #34), casella nell'interfaccia (PR #35). Resta: continuazione oltre il disco (opacità < 1, secondo strato) |
+| A4 | export della geometria dalla GPU | L / XL | A4a fatto: `--gpu-geometry`, raggio singolo e disco opaco (PR #34), casella nell'interfaccia (PR #35), disco semitrasparente a uno e due strati (PR #36) |
 | B1 | Metal: secondo passaggio, riordino dei raggi, coda persistente | L / XL | dopo profiling aggiornato |
 | B3 | CUDA: visibilità Interstellar, fasci | L / XL | serve hardware NVIDIA |
 | D7 | schema unico dei parametri CLI / server / frontend | L / XL | |

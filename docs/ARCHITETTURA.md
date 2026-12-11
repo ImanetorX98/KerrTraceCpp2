@@ -289,10 +289,14 @@ double e passata come `buffer(6)`.
   colore o l'export (`.kgeo`, `--npy`, Planck, attenuazioni), Metal traccia i raggi
   e scrive i `GeoPixel` (buffer 8, 20 parole per pixel, `write_geo`); la CPU li
   colora con la fase 2 normale. Backend `gpu-metal-geo`, provenienza
-  `trace.precision: fp32`. Solo raggio singolo, solver standard, disco opaco:
-  fasci, opacità < 1 e `--legacy-noise` restano alla CPU
-  (`metal_geometry_cpu_reason`). Un frame 1080p con Planck ed export passa da 24 s
-  a 0,7 s. L'errore FP32 rispetto alla CPU è di circa 1e-4 (r, direzione di fuga),
+  `trace.precision: fp32`. Solo raggio singolo e solver standard: fasci e
+  `--legacy-noise` restano alla CPU (`metal_geometry_cpu_reason`). Il disco
+  semitrasparente sì: il kernel della geometria usa i tracciatori istanziati con
+  `LAYERED = true` (`DiskLayers`), che registrano il primo impatto (e il secondo
+  con `--disk-layers 2`) e proseguono attraverso il piano fino al cielo o
+  all'orizzonte; i kernel colore usano l'istanza `false`, identica a prima. Un
+  frame 1080p con Planck ed export passa da 24 s a 0,7 s; con opacità 0,85 e due
+  strati da 27 s a 0,8 s. L'errore FP32 rispetto alla CPU è di circa 1e-4 (r, direzione di fuga),
   fino a 1e-3 accanto all'anello di fotoni: per `.kgeo` di riferimento resta la CPU
   in FP64 (`kerrtrace.metal_geometry`).
 - CUDA restituisce `GeoPixel[]` e condivide la fase colore CPU; la funzione

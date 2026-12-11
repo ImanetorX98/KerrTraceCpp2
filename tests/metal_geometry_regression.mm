@@ -7,8 +7,10 @@
 //      same outcome and ring order, r, redshift, disk azimuth and escape
 //      direction close; the single-ray fields as the CPU writes them;
 //   3. the image is the CPU colouring of that geometry;
-//   4. without the flag, or where the GPU geometry cannot serve (ray bundles,
-//      a semi-transparent disk), the frame stays on the CPU tracer.
+//   4. a semi-transparent disk too: what lies behind the hit (sky or
+//      horizon, and where the ray escapes) and, with two layers, the second
+//      hit, as the CPU continues the ray through the disk;
+//   5. without the flag, or with ray bundles, the frame stays on the CPU.
 #import <Metal/Metal.h>
 #define KERRTRACE_NO_MAIN
 #define OUT_DIR "."
@@ -46,13 +48,17 @@ int main() {
 
         for (auto chart : {CoordinateChart::BL, CoordinateChart::KS}) {
             const std::string name = chart == CoordinateChart::BL ? "BL" : "KS";
-            for (int variant : {0, 1}) {
+            for (int variant : {0, 1, 2, 3}) {
                 ColorParams cp;
                 cp.gpu_geometry = true;
                 // 0: the .kgeo export; 1: stratified, whose see-through cells
-                // the tracer must skip as the CPU does.
+                // the tracer must skip as the CPU does; 2 and 3: a disk at
+                // opacity 0.5, with one layer and with two.
                 if (variant == 1) { cp.palette = DiskPalette::STRATIFIED; cp.disk_sigma = 0.2; }
-                const std::string what = name + (variant ? " stratified" : " blackbody");
+                if (variant >= 2) cp.disk_opacity = 0.5;
+                if (variant == 3) cp.disk_layers = 2;
+                const char* names[] = {" blackbody", " stratified", " opacity 0.5", " two layers"};
+                const std::string what = name + names[variant];
                 std::vector<GeoPixel> gpu;
                 const auto image = render(cp, chart, false, &gpu);
                 if (std::string(last_render_backend) == "cpu" && metal_device_is_paravirtual(device)) {
@@ -69,16 +75,20 @@ int main() {
                                                  Integrator::RK4_DOUBLING, controls, 0, 0, 1, 0, 0,
                                                  &cp, &meta);
                 int compared = 0, outcome_wrong = 0, order_wrong = 0, fields_wrong = 0;
-                double r_err = 0, g_err = 0, phi_err = 0, esc_err = 0;
+                int behind_wrong = 0, second_wrong = 0, seconds = 0, behind_escapes = 0;
+                double r_err = 0, g_err = 0, phi_err = 0, esc_err = 0, second_err = 0, behind_err = 0;
                 std::vector<double> r_errs, esc_errs;
                 for (int y = 1; y < H - 1; ++y) for (int x = 1; x < W - 1; ++x) {
                     const int i = y * W + x;
-                    // Skip a pixel next to a change of outcome or ring order:
-                    // FP32 can move a marginal ray across it.
+                    // Skip a pixel next to a change of outcome, ring order or
+                    // what lies behind: FP32 can move a marginal ray across it.
                     bool edge = false;
                     for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
                         const GeoPixel& n = cpu[i + dy * W + dx];
-                        edge |= n.outcome != cpu[i].outcome || n.ring_order != cpu[i].ring_order;
+                        const GeoPixel& m = cpu[i];
+                        edge |= n.outcome != m.outcome || n.ring_order != m.ring_order ||
+                                n._pad[1] != m._pad[1] || n.second_hit != m.second_hit ||
+                                n.second_ring_order != m.second_ring_order;
                     }
                     if (edge) continue;
                     ++compared;
@@ -86,8 +96,23 @@ int main() {
                     const GeoPixel& g = gpu[i];
                     if (g.outcome != c.outcome) { ++outcome_wrong; continue; }
                     fields_wrong += g.magnif != 1.0f || g.coverage != 1.0f || g.fp_dr_a != 0.0f ||
-                                    g.fp_dphi_b != 0.0f || g.sky_dth_a != 0.0f || g.second_hit != 0 ||
-                                    g._pad[0] != 0 || g._pad[1] != c._pad[1];
+                                    g.fp_dphi_b != 0.0f || g.sky_dth_a != 0.0f || g._pad[0] != 0;
+                    behind_wrong += g._pad[1] != c._pad[1];
+                    second_wrong += g.second_hit != c.second_hit ||
+                                    (c.second_hit && g.second_ring_order != c.second_ring_order);
+                    if (c.second_hit && g.second_hit) {
+                        ++seconds;
+                        second_err = std::max({second_err, double(std::abs(g.second_r - c.second_r) / c.second_r),
+                                               double(std::abs(g.second_redshift - c.second_redshift)),
+                                               angle_diff(g.second_phi, c.second_phi)});
+                    }
+                    // The sky behind a semi-transparent hit is where the ray escapes.
+                    if (c.outcome == 1 && cp.disk_opacity < 1 && c._pad[1] == 0 && g._pad[1] == 0) {
+                        ++behind_escapes;
+                        esc_errs.push_back(std::abs(double(g.theta_esc) - c.theta_esc) +
+                                           angle_diff(g.phi_esc, c.phi_esc));
+                        behind_err = std::max(behind_err, esc_errs.back());
+                    }
                     if (c.outcome == 1) {
                         order_wrong += g.ring_order != c.ring_order;
                         r_errs.push_back(std::abs(g.r - c.r) / c.r);
@@ -109,7 +134,10 @@ int main() {
                 std::cout << "  " << what << ": " << compared << " pixels, outcome differs "
                           << outcome_wrong << ", ring order " << order_wrong << "; |dr|/r median "
                           << r_med << " max " << r_err << ", |dg| max " << g_err << ", |dphi| max "
-                          << phi_err << ", escape median " << esc_med << " max " << esc_err << '\n';
+                          << phi_err << ", escape median " << esc_med << " max " << esc_err
+                          << "; behind differs " << behind_wrong << " (" << behind_escapes
+                          << " escape behind the disk, max error " << behind_err << "), second hit differs " << second_wrong
+                          << " (" << seconds << " second hits, max error " << second_err << ")\n";
                 check(compared > W * H / 2 && outcome_wrong == 0 && order_wrong == 0,
                       what + ": same outcome and ring order as the CPU");
                 // FP32: about 1e-4 typically (measured 5e-5 in r, 1.7e-4 rad in the
@@ -119,6 +147,16 @@ int main() {
                 check(r_err < 2e-3 && g_err < 2e-3 && phi_err < 1e-2 && esc_err < 3e-3,
                       what + ": worst r, redshift, azimuth and escape direction within FP32 error");
                 check(fields_wrong == 0, what + ": single-ray fields written as the CPU writes them");
+                check(behind_wrong == 0 && (variant < 2 || behind_escapes > 100),
+                      what + ": what lies behind each hit as on the CPU");
+                // Behind one layer the CPU restarts from a linearly interpolated
+                // state on the plane; behind two, from the exact state before the
+                // step. Its two answers for the same ray differ by up to 1e-2 (BL)
+                // and 2e-2 (KS) here; the GPU integrates on without a restart.
+                check(behind_err < (variant == 2 ? 2.5e-2 : 3e-3),
+                      what + ": the escape behind the disk within the CPU's own restart error");
+                check(second_wrong == 0 && (variant < 3 || seconds >= 5) && second_err < 3e-3,
+                      what + ": the second hit as on the CPU");
 
                 KGeoMeta m{(uint32_t)W, (uint32_t)H, 1, frame.a, 0, 0, meta.r_isco, meta.r_isco,
                            frame.disk_out, frame.theta, frame.phi, frame.r_obs};
@@ -141,10 +179,10 @@ int main() {
             ColorParams off; off.planck_emission = true;
             render(off, chart, false, nullptr);
             check(std::string(last_render_backend) == "cpu", name + ": without the flag, the CPU");
-            ColorParams translucent = planck; translucent.disk_opacity = 0.5;
+            ColorParams translucent; translucent.disk_opacity = 0.5;
             render(translucent, chart, false, nullptr);
             check(std::string(last_render_backend) == "cpu",
-                  name + ": a semi-transparent disk stays on the CPU");
+                  name + ": a semi-transparent disk without the flag, the CPU");
         }
         ColorParams bundled; bundled.gpu_geometry = true; bundled.planck_emission = true;
         render(bundled, CoordinateChart::BL, true, nullptr);

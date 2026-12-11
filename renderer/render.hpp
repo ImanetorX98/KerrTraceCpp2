@@ -506,7 +506,8 @@ static std::vector<RGB> render_image(
                            radiance_on ? 1 : 0,
                            bg.hdr ? 1 : 0,
                            (float)bg.sky_exposure,
-                           gpu_geometry ? 1 : 0};
+                           gpu_geometry ? 1 : 0,
+                           cp.disk_layers};
         const uint8_t* bg_ptr = bg.px.empty() ? nullptr : bg.px.data();
         const int bg_w = bg.px.empty() ? 0 : bg.w;
         const int bg_h = bg.px.empty() ? 0 : bg.h;
