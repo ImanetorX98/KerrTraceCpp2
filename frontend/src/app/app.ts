@@ -475,8 +475,22 @@ export class App implements OnInit, OnDestroy {
     return /\.hdr$/i.test(this.params.background ?? '');
   }
 
+  // Final quality: 16 rays per pixel, traced on the CPU in FP64 (the GPU is
+  // FP32). The preview goes back to the backend in use before it.
+  private backendBeforeFinal: string | null = null;
   setQuality(level: 'preview' | 'final') {
     this.params.camera_spp = level === 'final' ? 16 : 1;
+    if (level === 'final' && this.params.backend !== 'cpu') {
+      this.backendBeforeFinal = this.params.backend;
+      this.setBackend('cpu');
+    } else if (level === 'preview' && this.backendBeforeFinal) {
+      this.setBackend(this.backendBeforeFinal);
+      this.backendBeforeFinal = null;
+    }
+  }
+
+  isFinalQuality(): boolean {
+    return this.params.camera_spp === 16 && this.params.backend === 'cpu';
   }
 
   toggleBundles() {

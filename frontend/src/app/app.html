@@ -334,8 +334,8 @@
               Anteprima
             </button>
             <button class="backend-btn"
-                    matTooltip="16 raggi per pixel: anelli continui e bordi puliti, praticamente l'immagine esatta. Circa 15 volte il tempo dell'anteprima."
-                    [class.active]="params.camera_spp === 16"
+                    matTooltip="16 raggi per pixel sulla CPU in doppia precisione: anelli continui, bordi puliti, la geometria più accurata. Lento: circa 6-7 minuti a 1080p, mezz'ora a 4K."
+                    [class.active]="isFinalQuality()"
                     (click)="setQuality('final')">
               Qualità finale
             </button>

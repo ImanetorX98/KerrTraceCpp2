@@ -48,6 +48,17 @@ describe('App', () => {
     expect(app.params.camera_spp).toBe(1);
   });
 
+  it('the final quality runs on the CPU (FP64), the preview goes back to the GPU', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    app.setBackend('metal');
+    app.setQuality('final');
+    expect(app.params.backend).toBe('cpu');
+    expect(app.isFinalQuality()).toBe(true);
+    app.setQuality('preview');
+    expect(app.params.backend).toBe('metal');
+    expect(app.isFinalQuality()).toBe(false);
+  });
+
   it('shows the sky exposure for HDR skies only', () => {
     const app = TestBed.createComponent(App).componentInstance;
     app.params.background = 'starmap_2020_8k_gal.hdr';
