@@ -275,6 +275,9 @@ double e passata come `buffer(6)`.
 
 `tracer.metal` rispecchia i tracciatori di `renderer/` in float32. Regole:
 
+- **Preset dell'interfaccia**: "Anteprima" è 1 raggio per pixel sul backend scelto;
+  "Qualità finale" è 16 raggi per pixel sulla CPU in FP64 (1080p circa 6–7 minuti),
+  e tornando all'anteprima si ritrova il backend di prima.
 - **Modalità matematica** (`--metal-math`, B1): `relaxed` di default, `safe` per i
   frame di prima di dicembre 2026, `fast`. Safe vieta FMA e riassociazioni ed è
   circa 10 volte più lenta (4K: 1,9 s contro 0,15 s) senza essere più accurata: gli
