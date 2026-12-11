@@ -88,6 +88,13 @@ int main() {
             check(false, "the frame runs on Metal");
         }
         const auto relaxed = render(MetalMath::RELAXED);
+        // The CI's paravirtual GPU builds the kernels compiled Safe but not
+        // those compiled Relaxed; there the frame falls back to the CPU.
+        if (relaxed.second != "gpu-metal" && metal_device_is_paravirtual(device)) {
+            std::cout << "SKIP: the paravirtual GPU cannot build the Relaxed kernels\n";
+            metal_set_math(MetalMath::RELAXED);
+            return 77;
+        }
         const auto safe_again = render(MetalMath::SAFE);
         KGeoMeta meta;
         const ColorParams cp;
