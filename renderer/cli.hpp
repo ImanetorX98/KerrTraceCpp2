@@ -164,6 +164,17 @@ static int run_cli(int argc, char** argv) {
             else if (s=="elliptic" || s=="elliptic-closed" || s=="elliptic_closed")
                 solver_mode=RaySolverMode::ELLIPTIC_CLOSED;
         }
+#if defined(USE_METAL)
+        // Shader floating-point mode (audit B1): relaxed (default), safe (the
+        // pre-December 2026 frames, ~10x slower), fast.
+        if (arg=="--metal-math" && i+1<argc) {
+            const std::string m = argv[++i];
+            if (m=="safe") metal_set_math(MetalMath::SAFE);
+            else if (m=="relaxed") metal_set_math(MetalMath::RELAXED);
+            else if (m=="fast") metal_set_math(MetalMath::FAST);
+            else std::cerr << "Warning: unknown --metal-math value '" << m << "', using relaxed\n";
+        }
+#endif
         if (arg=="--metal-kernel" && i+1<argc) {
             const std::string k = argv[++i];
             if (k=="auto") metal_kernel_mode = 0;
@@ -671,6 +682,7 @@ static int run_cli(int argc, char** argv) {
 #if defined(USE_METAL)
                   << "  metal-kernel="
                   << metal_kernel_mode_name(static_cast<MetalKernelMode>(metal_kernel_mode))
+                  << "  metal-math=" << metal_math_name(metal_math())
 #endif
                   << "  " << W << "x" << H << "\n"
                   << "ColorParams: exp=" << cp.exposure
