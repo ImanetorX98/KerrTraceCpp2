@@ -47,11 +47,47 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 | D7 | schema unico dei parametri CLI / server / frontend | L / XL | |
 | E2 | filtro spaziale e temporale alla DNGR | L / XL | E2a ed E2b fatti (riferimento 8×8 e `kerrtrace.filter`; bordi dei fasci colorati uno per uno, PR #28). Pipeline in radianza `--radiance` (CPU PR #30, Metal PR #31), cielo HDR `.hdr` con `--sky-exposure` (PR #32). Resta: E2c temporale |
 | C5 | polarizzazione | XL | la premessa "campo B da Connors–Stark–Piran 1980" va corretta |
-| C6 | wormhole con potenziale, disco, rotazione | L / XL | |
+| C6 | wormhole con potenziale, disco, rotazione | L / XL | **priorità per un'immagine da pubblicare**: studio sotto |
 | C7 | cambio di carta, classificazione di Carter, disco spesso, spettri | XL | |
 | E1 | modalità interattiva nativa | XL | piano sotto |
 
 ---
+
+## Studio: wormhole DNEG rotante con dischi nei due universi (C6)
+
+Obiettivo: un'immagine da pubblicare del wormhole di Interstellar (metrica DNEG,
+`wormhole_metric.hpp`) che ruota, con un disco di accrescimento da questa parte e
+uno dall'altra, visto con i due cieli, Doppler e beaming, in alta risoluzione.
+
+**Già pubblicato (dicembre 2026).** Il disco dall'altra parte della gola non è
+nuovo: Paul, Shaikh, Banerjee, Sarkar 2019 (arXiv:1911.05525,
+`sources/WormholeDisks_BothSides_Paul_2019_1911.05525.pdf`) mostrano wormhole di Teo
+e "Kerr-like" rotanti con il disco dalla parte dell'osservatore, dall'altra parte
+(più immagini annidate dentro la gola) e la sovrapposizione dei due. Sono mappe di
+flusso in falsi colori, osservatore all'infinito, nessun cielo, nessun colore
+fisico. Altri: Rahaman, Manna, Shaikh et al. 2021 (arXiv:2110.09820, Teo rotante:
+orbite marginalmente stabili, spettri, immagini dai due lati), Hassan, Balani,
+Sahoo 2026 (arXiv:2608.09974, wormhole rotanti in materia oscura, dischi con
+Doppler; PDF di 29 MB non salvato), Batic e coautori 2026 (arXiv:2602.21906 e
+2609.22823, Morris–Thorne rotante esatto: ombre ed ergoregione, nessun disco). Le immagini del
+wormhole DNEG (James et al. 2015) sono statiche e senza disco. Non ho trovato il
+wormhole DNEG rotante, né un'immagine con i due dischi *e* i due cieli resa con
+colori fisici: questa è la parte nuova, da ricontrollare prima di pubblicare.
+
+**Piano** (dalla derivazione dell'ottobre 2026, in memoria):
+1. **Potenziale Φ(ℓ) = −m/r(ℓ)**: senza Φ non ci sono orbite circolari stabili,
+   quindi nessun disco fisico. Con Φ: anello di fotoni a r = m, ISCO a r = 2m in
+   forma chiusa, redshift fra gli universi e^{Φ_oss − Φ_∞}.
+2. **Disco** in ognuno dei due universi (il wormhole è simmetrico in ℓ → −ℓ): stesso
+   modello Novikov–Thorne o Interstellar, con redshift e Doppler da Ω² = e^{2Φ} m/r³.
+3. **Rotazione** (Batic et al., eq. 36, generalizzata): ω′ = −6J/r(ℓ)⁴ per ogni r(ℓ),
+   quindi vale per la forma DNEG. Separabile (costante K come in Kerr), E → E − ωL.
+   Soglia dell'ergoregione J_c (DNEG a = 0,01: 0,140). Il cielo dell'universo B
+   ruota; dentro l'ergoregione la camera dev'essere ZAMO. Da ricavare: ISCO e Ω
+   prograda/retrograda con ω ≠ 0.
+4. Validazione: limite J = 0 uguale al codice attuale; Φ e disco contro una
+   geodetica integrata indipendentemente; ombra rotante contro Batic et al.
+5. Immagini: disco solo qui, solo di là, entrambi; CPU FP64 a 16 raggi per pixel.
 
 ## Studio di fattibilità: modalità interattiva (E1)
 
