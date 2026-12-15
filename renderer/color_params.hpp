@@ -118,6 +118,13 @@ struct ColorParams {
     // export (.kgeo, Planck, tapers), Metal traces the rays in FP32 and writes
     // the GeoPixels, the CPU colours them. Off: the CPU traces in FP64, as before.
     bool   gpu_geometry = false;
+    // --white-hole: the shadow is light coming out of the past horizon, from
+    // matter flowing out of the white hole (renderer/white_hole.hpp), a black
+    // body at white_hole_temp in its own frame, seen at g * T. Brightness
+    // white_hole_glow at the centre of a non-rotating one seen from afar (g = 2).
+    bool   white_hole = false;
+    double white_hole_temp = 4500.0;
+    double white_hole_glow = 1.0;
     int    bundle_filter_rings  = 2;    // sample rings inside the footprint
     double bundle_filter_sigma  = 0.5;  // Gaussian sigma in footprint radii
 

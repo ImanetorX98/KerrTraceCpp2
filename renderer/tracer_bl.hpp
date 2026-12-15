@@ -6,6 +6,7 @@
 
 #include "trace_types.hpp"
 #include "disk_physics.hpp"
+#include "white_hole.hpp"
 
 static TraceResult trace_terminal_no_disk(GeodesicState s, const KNdSMetric& g,
                                           double r_escape,
@@ -247,7 +248,11 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
         }
         if (best_event == StepEvent::HORIZON) {
             const double r_h = s_prev.r + best_alpha * (s.r - s_prev.r);
-            return {Outcome::HORIZON, r_h, 0.0};
+            TraceResult out{Outcome::HORIZON, r_h, 0.0};
+            if (cp_ptr && cp_ptr->white_hole)   // light out of the past horizon
+                out.redshift = white_hole_redshift(
+                    s_prev, s_prev.theta + best_alpha * (s.theta - s_prev.theta), g, observer_frequency);
+            return out;
         }
         if (best_event == StepEvent::ESCAPE) {
             double th_esc, ph_esc;

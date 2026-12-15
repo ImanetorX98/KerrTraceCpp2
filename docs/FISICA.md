@@ -176,6 +176,32 @@ Simmetria: l'immagine con (a, σ) è lo specchio destra-sinistra di quella con
 provenienza del `.kgeo` (`metric.disk_sense`). Test: `kerrtrace.disk_sense`, e la
 variante retrograda di `kerrtrace.metal_render`.
 
+### Buco bianco (`--white-hole`)
+Fuori dall'orizzonte un buco bianco di Kerr è lo stesso spaziotempo del buco nero:
+lente, anello di fotoni e disco non cambiano. Cambia l'ombra: un raggio che,
+tracciato all'indietro, raggiunge l'orizzonte viene dall'orizzonte passato. La
+sorgente scelta è la materia che esce dal buco bianco, l'inverso temporale della
+goccia di Doran (E = 1, L = 0, in caduta da ferma dall'infinito):
+u_μ = (−1, +√(2Mr(r²+a²))/Δ, 0, 0) in BL. Per un fotone (E, L, Q) che lascia
+l'orizzonte passato, i due termini in 1/Δ si cancellano e resta la forma chiusa
+
+−k·u = [ (r₊²+a²) K/(2P) + P/2 − a(aE sin²θ − L) ] / Σ,  P = 2Mr₊E − aL,  K = Q + (L − aE)²,
+
+con θ dove il raggio incontra l'orizzonte. P ≥ 0 per ogni fotone che attraversa
+l'orizzonte, quindi è finita. In Schwarzschild g = 2/(√f_oss (1 + b²/4M²)): visto
+da lontano il centro è spostato verso il blu di 2, il bordo dell'ombra
+(b = 3√3 M) verso il rosso a 0,26. Con lo spin il massimo si sposta sul lato dei
+fotoni co-rotanti (a = 0,9, equatore: L ≈ +0,5). L'emissione è un corpo nero a
+`--white-hole-temp` nel riferimento della materia, vista a gT, con intensità
+∝ g⁴ (`--white-hole-glow` = luminosità a g = 2). I tracciatori CPU (BL, KS,
+separabile) scrivono g nel campo `redshift` dei pixel dell'orizzonte; Metal,
+fasci e la coda dietro un disco semitrasparente non lo calcolano (dietro il disco
+l'orizzonte resta nero). Test: `kerrtrace.white_hole` (formula di Schwarzschild
+pixel per pixel, limite della forma chiusa in Kerr, BL contro KS). Studi:
+Strokov 2026 (arXiv:2608.05270, emissione termica dalla regione del buco bianco
+di un buco nero eterno), Bi & Cao 2026 (arXiv:2607.20945, buchi bianchi di Kerr
+da rimbalzo quantistico), Eardley 1974 (instabilità).
+
 ### Spacetime non-Kerr: wormhole DNEG
 Metrica di James, von Tunzelmann, Franklin & Thorne (2015), "Visualizing
 Interstellar's Wormhole" (arXiv:1502.03809): Morris–Thorne statico con Φ = 0,

@@ -31,6 +31,7 @@ static void kgeo_visibility(KGeoProvenance& p, const ColorParams& cp) {
     p.set("visibility.palette", disk_palette_name(cp.palette));
     p.set("visibility.disk_opacity", cp.disk_opacity);
     p.set("visibility.disk_layers", cp.disk_layers);
+    if (cp.white_hole) p.set("white_hole", true);   // shadow pixels carry the white hole's g
     if (cp.palette == DiskPalette::STRATIFIED) {
         p.set("visibility.disk_rings", cp.disk_rings);
         p.set("visibility.disk_sectors", cp.disk_sectors);

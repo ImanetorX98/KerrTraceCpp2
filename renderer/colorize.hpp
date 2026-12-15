@@ -53,6 +53,16 @@ static RGB ring_tint_colour(RGB c, int ring_order) {
 }
 
 // Phase 2: GeoPixel buffer → RGB image
+// --white-hole: the light of a shadow pixel, a black body at white_hole_temp in
+// the frame of the matter flowing out, seen at g * T with I ~ g^4 (bolometric);
+// g from the tracers (renderer/white_hole.hpp). glow is the brightness at g = 2.
+static Light white_hole_light(double g, const ColorParams& cp) {
+    if (!(g > 0.0)) return {0.0, 0.0, 0.0};
+    const RGB c = blackbody(cp.white_hole_temp * g);
+    const double I = std::max(0.0, cp.white_hole_glow) * std::pow(g / 2.0, 4);
+    return {c.r / 255.0 * I, c.g / 255.0 * I, c.b / 255.0 * I};
+}
+
 static std::vector<RGB> colorize_buffer(
     const std::vector<GeoPixel>& geo, int W, int H,
     const ColorParams& cp,
@@ -223,6 +233,8 @@ static std::vector<RGB> colorize_buffer(
                     (uint8_t)clamp(alpha * disk_col.b + ia * bb, 0.0, 255.0),
                 };
             }
+        } else if (p.outcome == 2 && cp.white_hole) {
+            image[i] = light_to_display(white_hole_light(p.redshift, cp), cp);
         } else if (p.outcome == 3) {
             // Universe B — use secondary background if provided, else bg
             const BackgroundImage& bgB = (bg_b && !bg_b->px.empty()) ? *bg_b : bg;
@@ -366,6 +378,9 @@ static std::vector<LightSample> colorize_light(
                 if (code == 0) sky_of(bg, p, behind, s);
                 else if (code == 3) sky_of(bgB, p, behind, s);
             }
+        } else if (p.outcome == 2 && cp.white_hole) {
+            const Light L = white_hole_light(p.redshift, cp);
+            s.disk.r += L.r; s.disk.g += L.g; s.disk.b += L.b;
         } else if (p.outcome == 3) {
             sky_of(bgB, p, 1.0, s);
         } else if (p.outcome == 0) {

@@ -34,6 +34,7 @@ KerrTraceCpp2/
 │   ├── tracer_separable.hpp     303  Kerr separabile (Q=0, Λ=0)
 │   ├── tracer_elliptic.hpp      651  forma chiusa, Carlson + Jacobi
 │   ├── tracer_wormhole.hpp       47  integrazione DNEG di un raggio
+│   ├── white_hole.hpp            60  buco bianco: g della luce dall'orizzonte passato
 │   ├── colorize.hpp             172  fase 2: GeoPixel → RGB
 │   ├── palettes.hpp             649  palette del disco, profili radiali
 │   ├── frame.hpp                 54  FrameParams, Spacetime, spacetime_traits
@@ -54,7 +55,7 @@ KerrTraceCpp2/
 │   ├── tracer.cu                624  kernel CUDA + launcher
 │   └── tracer.cuh                26
 │
-├── tests/                             35 test per build, tutti via ctest
+├── tests/                             36 test per build, tutti via ctest
 │   ├── core_tests.cpp           124  unità pure
 │   ├── bump_detector.cpp        324  self-test
 │   ├── spin_orientation_regression.cpp   268
@@ -341,7 +342,7 @@ sulla CPU. Ora è la casella "Salva geometria", attiva di default solo con il ba
 cmake -B build_rcpu -DUSE_METAL=OFF && cmake --build build_rcpu -j8   # CPU + kerr_tracer_metal
 cmake -B build      -DUSE_METAL=ON  && cmake --build build -j8        # Metal: kerr_tracer
 cmake -B build      -DUSE_CUDA=ON   && cmake --build build -j8        # CUDA (Linux/Windows, nvcc)
-ctest --test-dir build_rcpu && ctest --test-dir build                 # 35 test ciascuna
+ctest --test-dir build_rcpu && ctest --test-dir build                 # 36 test ciascuna
 ```
 
 **CI** (`.github/workflows/ci.yml`, Ubuntu e macOS a ogni push e PR): guardarla
