@@ -59,6 +59,25 @@ describe('App', () => {
     expect(app.isFinalQuality()).toBe(false);
   });
 
+  it('white hole: off by default, CPU, an old preset loads without it', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    expect(app.params.white_hole).toBe(false);
+    expect(app.params.disk_visible).toBe(true);
+    expect(app.params.white_hole_temp).toBe(4500);
+    app.setBackend('metal');
+    app.setWhiteHole(true);
+    expect(app.params.white_hole).toBe(true);
+    expect(app.params.backend).toBe('cpu');      // the white hole is traced on the CPU
+    app.presets = [{ name: 'old', createdAt: '', params: { ...app.params, white_hole: undefined,
+      white_hole_temp: undefined, white_hole_glow: undefined, disk_visible: undefined } as any }];
+    app.selectedPresetName = 'old';
+    app.applySelectedPreset();
+    expect(app.params.white_hole).toBe(false);
+    expect(app.params.white_hole_temp).toBe(4500);
+    expect(app.params.white_hole_glow).toBe(1);
+    expect(app.params.disk_visible).toBe(true);
+  });
+
   it('shows the sky exposure for HDR skies only', () => {
     const app = TestBed.createComponent(App).componentInstance;
     app.params.background = 'starmap_2020_8k_gal.hdr';

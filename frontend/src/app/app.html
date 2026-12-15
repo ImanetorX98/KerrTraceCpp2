@@ -102,12 +102,44 @@
                        [min]="-5" [max]="5" [step]="0.1" [decimals]="3">
             </num-input>
           </div>
-          <div class="param-row">
+          <div class="param-row" *ngIf="params.disk_visible">
             <label>Disk r<sub>out</sub></label>
             <num-input [(value)]="params.disk_out"
                        [min]="6" [max]="60" [step]="0.5" [decimals]="1" unit="M">
             </num-input>
           </div>
+          <div class="switch-row" matTooltip="Spento: nessun disco, solo il buco e il cielo deformato."
+               tabindex="0" role="switch" [attr.aria-checked]="params.disk_visible"
+               (click)="params.disk_visible = !params.disk_visible"
+               (keydown.enter)="params.disk_visible = !params.disk_visible"
+               (keydown.space)="$event.preventDefault(); params.disk_visible = !params.disk_visible">
+            <label>Disco di accrescimento</label>
+            <button class="switch" type="button" tabindex="-1" [class.on]="params.disk_visible"></button>
+          </div>
+          <div class="switch-row"
+               matTooltip="Buco bianco: lo stesso spaziotempo del buco nero, ma dall'orizzonte la luce esce invece di entrare. L'ombra diventa luminosa: bianco-azzurra al centro, rossa al bordo. Gira sulla CPU."
+               tabindex="0" role="switch" [attr.aria-checked]="params.white_hole"
+               (click)="setWhiteHole(!params.white_hole)"
+               (keydown.enter)="setWhiteHole(!params.white_hole)"
+               (keydown.space)="$event.preventDefault(); setWhiteHole(!params.white_hole)">
+            <label>Buco bianco{{ params.white_hole ? ' — usa la CPU' : '' }}</label>
+            <button class="switch" type="button" tabindex="-1" [class.on]="params.white_hole"></button>
+          </div>
+          <ng-container *ngIf="params.white_hole">
+            <div class="param-row"
+                 matTooltip="Temperatura della materia che esce dal buco bianco. Al centro si vede circa il doppio (più azzurra), al bordo un quarto (rossa).">
+              <label>Temperatura</label>
+              <num-input [(value)]="params.white_hole_temp"
+                         [min]="1500" [max]="15000" [step]="250" [decimals]="0" unit="K">
+              </num-input>
+            </div>
+            <div class="param-row" matTooltip="Luminosità al centro del buco bianco.">
+              <label>Luminosità</label>
+              <num-input [(value)]="params.white_hole_glow"
+                         [min]="0.1" [max]="20" [step]="0.1" [decimals]="2">
+              </num-input>
+            </div>
+          </ng-container>
         </div>
 
         <!-- Wormhole params -->
