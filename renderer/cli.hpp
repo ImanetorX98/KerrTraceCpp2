@@ -344,6 +344,11 @@ static int run_cli(int argc, char** argv) {
             cli_nt_gaussian_taper = false;
         if (arg=="--nt-taper-sigma" && i+1<argc)
             cli_nt_taper_sigma_scale = std::stod(argv[++i]);
+        // White hole (renderer/white_hole.hpp): the shadow is light from the
+        // past horizon. Kerr only, single ray, CPU.
+        if (arg=="--white-hole") cp.white_hole = true;
+        if (arg=="--white-hole-temp" && i+1<argc) cp.white_hole_temp = std::stod(argv[++i]);
+        if (arg=="--white-hole-glow" && i+1<argc) cp.white_hole_glow = std::stod(argv[++i]);
         if (arg=="--planck-emission")
             cli_planck_emission = true;
         if (arg=="--no-planck-emission")
@@ -472,6 +477,17 @@ static int run_cli(int argc, char** argv) {
     // ── Derived constants ────────────────────────────────────
     const double M_bh=1.0;
     const double Q_bh=arg_Q, Lam=arg_Lam;
+    if (cp.white_hole) {
+        if (arg_spacetime != Spacetime::KNDS || std::abs(Q_bh) > 1e-15 || std::abs(Lam) > 1e-15) {
+            std::cerr << "Error: --white-hole needs a Kerr hole (no --wormhole, --charge or --lambda)\n";
+            return 1;
+        }
+        if (use_bundles) {
+            std::cerr << "Info: --white-hole traces single rays; ignoring --bundles.\n";
+            use_bundles = false;
+            anti_fireflies = false;
+        }
+    }
     if (chart == CoordinateChart::GKS && use_bundles && std::abs(Lam) > 1e-15) {
         std::cerr << "Info: GKS + Lambda != 0 disables ray bundles in this build; running single-ray mode.\n";
         use_bundles = false;

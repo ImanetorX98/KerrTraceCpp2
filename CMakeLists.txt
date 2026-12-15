@@ -388,6 +388,11 @@ if(BUILD_TESTING)
         $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
     add_test(NAME kerrtrace.kerr_shadow COMMAND kerrtrace_kerr_shadow_regression)
     set_tests_properties(kerrtrace.kerr_shadow PROPERTIES TIMEOUT 900)
+    add_executable(kerrtrace_white_hole_regression tests/white_hole_regression.cpp)
+    target_include_directories(kerrtrace_white_hole_regression PRIVATE ${CMAKE_SOURCE_DIR})
+    target_compile_options(kerrtrace_white_hole_regression PRIVATE
+        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
+    add_test(NAME kerrtrace.white_hole COMMAND kerrtrace_white_hole_regression)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME kerrtrace.cli COMMAND ${Python3_EXECUTABLE}

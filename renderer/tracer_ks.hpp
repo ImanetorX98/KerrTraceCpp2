@@ -481,7 +481,15 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
         }
         if (best_event == StepEvent::HORIZON) {
             const double r_h = prev_r_ks + best_alpha * (r_now - prev_r_ks);
-            return {Outcome::HORIZON, r_h, 0.0};
+            TraceResult out{Outcome::HORIZON, r_h, 0.0};
+            if (cp_ptr && cp_ptr->white_hole) {   // light out of the past horizon
+                double rb, thb, phb;
+                KNdSMetric::KS_to_BL_spatial(s_prev.X + best_alpha * (s.X - s_prev.X),
+                                             s_prev.Y + best_alpha * (s.Y - s_prev.Y),
+                                             s_prev.Z + best_alpha * (s.Z - s_prev.Z), g.a, rb, thb, phb);
+                out.redshift = white_hole_redshift(s_bl, thb, g, observer_frequency);
+            }
+            return out;
         }
         if (best_event == StepEvent::ESCAPE) {
             const double X_esc = s_prev.X + best_alpha * (s.X - s_prev.X);

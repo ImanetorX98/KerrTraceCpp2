@@ -292,7 +292,11 @@ static TraceResult trace_single_separable_kerr(GeodesicState s_bl, const KNdSMet
         }
         if (best_event == StepEvent::HORIZON) {
             const double r_h = s_prev.r + best_alpha * (s.r - s_prev.r);
-            return {Outcome::HORIZON, r_h, 0.0};
+            TraceResult out{Outcome::HORIZON, r_h, 0.0};
+            if (cp_ptr && cp_ptr->white_hole)   // light out of the past horizon
+                out.redshift = white_hole_redshift(
+                    s_bl, s_prev.theta + best_alpha * (s.theta - s_prev.theta), g, observer_frequency);
+            return out;
         }
         if (best_event == StepEvent::ESCAPE) {
             const SeparableState x = sep_locate_event(c, s_prev, step_used, best_alpha,

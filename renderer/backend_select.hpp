@@ -16,6 +16,7 @@ static const char* metal_cpu_reason(const ColorParams& cp, bool bundles, bool ex
     if (cp.disk_opacity < 1.0 - 1e-9) return "disk transparency requires CPU compositing";
     if (cp.nt_gaussian_taper || cp.planck_emission || cp.radial_ring_taper || cp.zero_torque_taper)
         return "the selected emission/taper controls require CPU shading";
+    if (cp.white_hole) return "--white-hole is implemented on the CPU only";
     return nullptr;
 }
 
@@ -24,6 +25,7 @@ static const char* metal_cpu_reason(const ColorParams& cp, bool bundles, bool ex
 // A semi-transparent disk it can: the geometry kernel goes on through it.
 static const char* metal_geometry_cpu_reason(const ColorParams& cp) {
     if (cp.legacy_noise_hash) return "--legacy-noise decides the disk's gaps on the CPU only";
+    if (cp.white_hole) return "the white hole's light is computed by the CPU tracers";
     return nullptr;
 }
 
@@ -86,6 +88,7 @@ static const char* cuda_cpu_reason(const ColorParams& cp, bool bundles,
     if (solver != RaySolverMode::STANDARD) return "the selected solver requires CPU integration";
     if (integrator != Integrator::RK4_DOUBLING) return "DOPRI5 requires CPU integration";
     if (cp.disk_opacity < 1.0 - 1e-9) return "disk transparency requires CPU compositing";
+    if (cp.white_hole) return "--white-hole is implemented on the CPU only";
     if (cp.palette != DiskPalette::BLACKBODY)
         return "procedural disk visibility requires CPU integration";
     return nullptr;
