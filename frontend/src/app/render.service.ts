@@ -33,7 +33,11 @@ export interface RenderParams {
   disk_sense: number;
   sky_exposure: number;        // --sky-exposure: brightness of an HDR (.hdr) sky          // --disk-sense: 0 corotating with the hole, +1 / -1 fixed orbit sense
   save_geo: boolean;           // --geo-file: keep the .kgeo for recolouring (forces the CPU)
-  gpu_geometry: boolean;       // --gpu-geometry: Metal traces what only the CPU could colour (A4)
+  gpu_geometry: boolean;
+  disk_visible: boolean;       // false: no accretion disk (--disk-out 0)
+  white_hole: boolean;         // --white-hole: the shadow is light from the past horizon (CPU)
+  white_hole_temp: number;     // --white-hole-temp: K, in the frame of the matter flowing out
+  white_hole_glow: number;     // --white-hole-glow: brightness at the centre       // --gpu-geometry: Metal traces what only the CPU could colour (A4)
   // Photon rings (diagnostics and refinement)
   ring_order_view: boolean;    // --ring-order-view
   ring_tint: boolean;          // --ring-tint

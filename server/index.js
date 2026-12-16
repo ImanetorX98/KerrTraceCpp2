@@ -1254,7 +1254,16 @@ app.post('/api/render', (req, res) => {
   // Fixed sense of the disk's orbit (+1 / -1); absent = corotating (legacy).
   if (Number(p.disk_sense) === 1 || Number(p.disk_sense) === -1)
     args.push('--disk-sense', String(Number(p.disk_sense)));
-  args.push('--disk-out', String(p.disk_out !== undefined ? p.disk_out : DEFAULT_DISK_OUT));
+  // disk_visible false: no accretion disk (its outer edge at 0, inside the ISCO).
+  args.push('--disk-out', p.disk_visible === false ? '0'
+    : String(p.disk_out !== undefined ? p.disk_out : DEFAULT_DISK_OUT));
+  // White hole (CPU): the shadow is light from the past horizon.
+  if (p.white_hole === true) {
+    args.push('--white-hole');
+    const t = Number(p.white_hole_temp), g = Number(p.white_hole_glow);
+    if (Number.isFinite(t) && t > 0) args.push('--white-hole-temp', String(t));
+    if (Number.isFinite(g) && g > 0) args.push('--white-hole-glow', String(g));
+  }
   if (p.theta  !== undefined) args.push('--theta',   String(p.theta));
   args.push('--r-obs', String(p.r_obs !== undefined ? p.r_obs : DEFAULT_R_OBS));
   if (p.q      !== undefined && p.q  !== 0) args.push('--charge', String(p.q));

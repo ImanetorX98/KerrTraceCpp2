@@ -49,7 +49,7 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 | C5 | polarizzazione | XL | la premessa "campo B da Connors–Stark–Piran 1980" va corretta |
 | C6 | wormhole con potenziale, disco, rotazione | L / XL | **priorità per un'immagine da pubblicare**: studio sotto |
 | C7 | cambio di carta, classificazione di Carter, disco spesso, spettri | XL | |
-| C8 | buco bianco | M | fatto su CPU (`--white-hole`, Schwarzschild e Kerr, PR #40). Resta: Metal, interfaccia, l'orizzonte dietro un disco semitrasparente |
+| C8 | buco bianco | M | fatto su CPU (`--white-hole`, Schwarzschild e Kerr, PR #40), interfaccia con "Buco bianco" e "Disco di accrescimento" (PR #41). Resta: Metal, l'orizzonte dietro un disco semitrasparente |
 | E1 | modalità interattiva nativa | XL | piano sotto |
 
 ---
