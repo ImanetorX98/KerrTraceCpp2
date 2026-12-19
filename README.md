@@ -35,6 +35,20 @@ Developer documentation (Italian): [architecture and workflow](docs/ARCHITETTURA
 [physics and conventions](docs/FISICA.md), [roadmap and status](docs/ROADMAP.md),
 [open issues](docs/OPEN-ISSUES.md).
 
+## Install (Homebrew)
+
+```bash
+brew install imanetorx98/kerrtracecpp2/kerrtracecpp2
+kerr_tracer --a 0.9 --theta 80 --white-hole --disk-out 0   # writes the PNG in the current directory
+brew upgrade kerrtracecpp2                                  # later, for a new version
+```
+
+On macOS it builds the Metal version (falling back to the CPU where a feature
+needs it); on Linux the CPU one. Images go to the current directory, or to
+`--out-dir` / `$KERRTRACE_OUT_DIR`. The formula lives in
+[ImanetorX98/homebrew-kerrtracecpp2](https://github.com/ImanetorX98/homebrew-kerrtracecpp2).
+From a checkout, `cmake --install build --prefix <dir>` installs the same files.
+
 ## Build
 
 Requirements:
