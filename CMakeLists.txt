@@ -143,9 +143,12 @@ target_compile_features(kgeo_to_npy PRIVATE cxx_std_17)
 
 target_include_directories(kerr_tracer PRIVATE ${CMAKE_SOURCE_DIR})
 
-# Inject absolute output path so the binary finds it regardless of CWD
+# Default output directory, compiled in so the binary finds it regardless of
+# CWD. An installed build (Homebrew) passes -DKERRTRACE_OUT_DIR= and writes to
+# the current directory; --out-dir and $KERRTRACE_OUT_DIR override it at run time.
+set(KERRTRACE_OUT_DIR "${CMAKE_SOURCE_DIR}/out" CACHE STRING "Default output directory (empty: current directory)")
 target_compile_definitions(kerr_tracer PRIVATE
-    OUT_DIR="${CMAKE_SOURCE_DIR}/out")
+    OUT_DIR="${KERRTRACE_OUT_DIR}")
 
 # Code revision for the .kgeo provenance. Read at configure time; configure
 # re-runs when HEAD or the current branch moves, so it follows commits, but an
@@ -212,7 +215,7 @@ if(APPLE AND NOT USE_METAL)
     target_include_directories(kerr_tracer_metal PRIVATE ${CMAKE_SOURCE_DIR})
     target_compile_definitions(kerr_tracer_metal PRIVATE
         USE_METAL
-        OUT_DIR="${CMAKE_SOURCE_DIR}/out"
+        OUT_DIR="${KERRTRACE_OUT_DIR}"
         ${KERRTRACE_BUILD_INFO})
     target_compile_options(kerr_tracer_metal PRIVATE
         $<$<COMPILE_LANGUAGE:CXX>:-O3 ${KERRTRACE_ARCH_FLAGS} -Wall -Wextra>)
@@ -257,6 +260,18 @@ file(GENERATE OUTPUT ${CMAKE_BINARY_DIR}/kerrtrace-binaries.json CONTENT
 "{\n  \"version\": \"${PROJECT_VERSION}\",\n  \"binaries\": [\n${_kt_manifest_entries}\n  ]\n}\n")
 
 # ── Tests ───────────────────────────────────────────────────────
+# ── Installation (cmake --install, Homebrew) ─────────────────
+# bin/kerr_tracer (Metal-enabled when USE_METAL), bin/kgeo_to_npy, and the
+# Metal shader in share/kerrtrace/, where an installed binary looks for it.
+include(GNUInstallDirs)
+install(TARGETS kerr_tracer kgeo_to_npy RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+if(TARGET kerr_tracer_metal)
+    install(TARGETS kerr_tracer_metal RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+endif()
+if(APPLE)
+    install(FILES gpu/metal/tracer.metal DESTINATION ${CMAKE_INSTALL_DATADIR}/kerrtrace)
+endif()
+
 if(BUILD_TESTING)
     add_executable(kerrtrace_contour_metrics_tests tests/contour_metrics_tests.cpp)
     target_compile_options(kerrtrace_contour_metrics_tests PRIVATE -O2 -Wall -Wextra)
@@ -398,6 +413,9 @@ if(BUILD_TESTING)
         add_test(NAME kerrtrace.cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/cli_regression.py $<TARGET_FILE:kerr_tracer>)
         set_tests_properties(kerrtrace.cli PROPERTIES TIMEOUT 180)
+        add_test(NAME kerrtrace.install COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_SOURCE_DIR}/tests/install_regression.py ${CMAKE_BINARY_DIR})
+        set_tests_properties(kerrtrace.install PROPERTIES TIMEOUT 600)
         add_test(NAME kerrtrace.kgeo_npy COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/kgeo_npy_regression.py
             $<TARGET_FILE:kerr_tracer> $<TARGET_FILE:kgeo_to_npy>)

@@ -55,7 +55,7 @@ KerrTraceCpp2/
 │   ├── tracer.cu                624  kernel CUDA + launcher
 │   └── tracer.cuh                26
 │
-├── tests/                             36 test per build, tutti via ctest
+├── tests/                             37 test per build, tutti via ctest
 │   ├── core_tests.cpp           124  unità pure
 │   ├── bump_detector.cpp        324  self-test
 │   ├── spin_orientation_regression.cpp   268
@@ -338,11 +338,21 @@ sulla CPU. Ora è la casella "Salva geometria", attiva di default solo con il ba
 
 ## Build e test
 
+**Installazione** (`cmake --install`, base della formula Homebrew):
+`bin/kerr_tracer` (con Metal se `USE_METAL`), `bin/kgeo_to_npy` e lo shader in
+`share/kerrtrace/tracer.metal`, dove il binario installato lo cerca (dalla repo lo
+carica invece da `gpu/metal/`). Il binario trova la propria cartella dal percorso
+reale dell'eseguibile, non da `argv[0]`: lanciato dal PATH attraverso un link
+simbolico, come fa Homebrew, `argv[0]` non ha cartella. Le uscite vanno in
+`--out-dir`, altrimenti in `$KERRTRACE_OUT_DIR`, altrimenti nella cartella
+compilata `KERRTRACE_OUT_DIR` (la `out/` della repo; vuota per un'installazione:
+la cartella corrente). Test: `kerrtrace.install`.
+
 ```bash
 cmake -B build_rcpu -DUSE_METAL=OFF && cmake --build build_rcpu -j8   # CPU + kerr_tracer_metal
 cmake -B build      -DUSE_METAL=ON  && cmake --build build -j8        # Metal: kerr_tracer
 cmake -B build      -DUSE_CUDA=ON   && cmake --build build -j8        # CUDA (Linux/Windows, nvcc)
-ctest --test-dir build_rcpu && ctest --test-dir build                 # 36 test ciascuna
+ctest --test-dir build_rcpu && ctest --test-dir build                 # 37 test ciascuna
 ```
 
 **CI** (`.github/workflows/ci.yml`, Ubuntu e macOS a ogni push e PR): guardarla

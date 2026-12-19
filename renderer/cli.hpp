@@ -116,6 +116,7 @@ static int run_cli(int argc, char** argv) {
     int  anim_frames=60, anim_fps=30, anim_crf=18;
     double anim_orbits=0.0;
     std::string anim_output, anim_frames_dir;
+    std::string arg_out_dir;   // --out-dir
 
     std::optional<double> anim_theta_start, anim_theta_end;
     std::optional<double> anim_phi_start, anim_phi_end;
@@ -388,6 +389,7 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--no-encode")              anim_no_encode=true;
         if (arg=="--orbits"   && i+1<argc)   anim_orbits=std::stod(argv[++i]);
         if (arg=="--output"   && i+1<argc)   anim_output=argv[++i];
+        if (arg=="--out-dir"  && i+1<argc)   arg_out_dir=argv[++i];
         if (arg=="--frames-dir"&&i+1<argc)   anim_frames_dir=argv[++i];
         if (arg=="--theta-start"    &&i+1<argc) anim_theta_start    =std::stod(argv[++i]);
         if (arg=="--theta-end"      &&i+1<argc) anim_theta_end      =std::stod(argv[++i]);
@@ -568,8 +570,16 @@ static int run_cli(int argc, char** argv) {
         return 0;
     }
 
+    // Where the outputs go: --out-dir, else $KERRTRACE_OUT_DIR, else the
+    // directory compiled in (the repository's out/; empty for an installed
+    // binary, which then writes to the current directory).
+    const char* env_out_dir = std::getenv("KERRTRACE_OUT_DIR");
+    std::string out_dir = !arg_out_dir.empty() ? arg_out_dir
+                        : (env_out_dir && *env_out_dir) ? std::string(env_out_dir)
+                        : std::string(OUT_DIR);
+    if (out_dir.empty()) out_dir = ".";
     // A fresh checkout has no out/ directory (render outputs are gitignored).
-    std::filesystem::create_directories(OUT_DIR);
+    std::filesystem::create_directories(out_dir);
 
     // ── Helper: build timestamp ───────────────────────────────
     auto make_ts = []()->std::string {
@@ -657,7 +667,7 @@ static int run_cli(int argc, char** argv) {
                 std::cout << "Backend used: " << last_render_backend << "\n";
                 const std::string actual_mode_backend = mode_tag + "_" + last_render_backend + fp64_tag + spp_tag;
                 std::string ts_str = make_ts();
-                std::string outfile = std::string(OUT_DIR)+"/"+res_tag
+                std::string outfile = out_dir+"/"+res_tag
                                     +"_"+std::to_string(W)+"x"+std::to_string(H)
                                     +"_"+actual_mode_backend
                                     +"_"+ts_str+".png";
@@ -748,7 +758,7 @@ static int run_cli(int argc, char** argv) {
             // --npy alone writes no .kgeo: the NumPy file replaces it.
             if (!geo_file.empty() || npy_prefix.empty()) {
                 std::string kgeo_path = geo_file.empty()
-                    ? std::string(OUT_DIR)+"/"+res_tag
+                    ? out_dir+"/"+res_tag
                       +"_"+std::to_string(W)+"x"+std::to_string(H)
                       +"_"+mode_backend_tag
                       +"_"+make_ts()+".kgeo"
@@ -778,7 +788,7 @@ static int run_cli(int argc, char** argv) {
             std::cout << "Backend used: " << last_render_backend << "\n";
             const std::string actual_mode_backend = mode_tag + "_" + last_render_backend + fp64_tag + spp_tag;
             std::string ts_str = make_ts();
-            std::string outfile = std::string(OUT_DIR)+"/"+res_tag
+            std::string outfile = out_dir+"/"+res_tag
                                 +"_"+std::to_string(W)+"x"+std::to_string(H)
                                 +"_"+actual_mode_backend
                                 +"_"+ts_str+".png";
@@ -834,11 +844,11 @@ static int run_cli(int argc, char** argv) {
     std::string anim_tag=tag_ss.str();
 
     std::string frames_dir = anim_frames_dir.empty()
-        ? std::string(OUT_DIR)+"/anim_"+anim_tag : anim_frames_dir;
+        ? out_dir+"/anim_"+anim_tag : anim_frames_dir;
     std::filesystem::create_directories(frames_dir);
 
     std::string output_file = anim_output.empty()
-        ? std::string(OUT_DIR)+"/"+anim_tag+".mp4" : anim_output;
+        ? out_dir+"/"+anim_tag+".mp4" : anim_output;
 
     std::cout<<"Animation: "<<anim_frames<<" frames @ "<<anim_fps<<" fps\n"
              <<"  theta:  "<<theta_start<<"° → "<<theta_end<<"°\n";
