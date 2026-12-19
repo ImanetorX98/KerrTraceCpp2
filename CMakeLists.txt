@@ -271,6 +271,28 @@ endif()
 if(APPLE)
     install(FILES gpu/metal/tracer.metal DESTINATION ${CMAKE_INSTALL_DATADIR}/kerrtrace)
 endif()
+install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
+
+# ── Debian package (cpack -G DEB; .github/workflows/package-deb.yml) ──
+# Installs into /usr. Configure the package build with -DKERRTRACE_OUT_DIR=
+# (images in the current directory) and -DKERRTRACE_NATIVE_ARCH=OFF (runs on
+# any CPU of the architecture). Library dependencies (libgomp, libstdc++) are
+# read from the binary by dpkg-shlibdeps.
+set(CPACK_PACKAGE_NAME "kerrtracecpp2")
+set(CPACK_PACKAGE_VENDOR "Iman Rosignoli")
+set(CPACK_PACKAGE_CONTACT "Iman Rosignoli <85925137+ImanetorX98@users.noreply.github.com>")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY
+    "Relativistic ray tracer for Kerr black holes, white holes and wormholes")
+set(CPACK_PACKAGE_HOMEPAGE_URL "https://github.com/ImanetorX98/KerrTraceCpp2")
+set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_SOURCE_DIR}/LICENSE")
+set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+set(CPACK_DEBIAN_PACKAGE_SECTION "science")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_GENERATOR "TGZ")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(CPACK_GENERATOR "DEB")
+endif()
+include(CPack)
 
 if(BUILD_TESTING)
     add_executable(kerrtrace_contour_metrics_tests tests/contour_metrics_tests.cpp)
