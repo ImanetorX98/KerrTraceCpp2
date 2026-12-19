@@ -38,7 +38,8 @@ Developer documentation (Italian): [architecture and workflow](docs/ARCHITETTURA
 ## Install (Homebrew)
 
 ```bash
-brew install imanetorx98/kerrtracecpp2/kerrtracecpp2
+brew tap imanetorx98/kerrtracecpp2      # once
+brew install kerrtracecpp2
 kerr_tracer --a 0.9 --theta 80 --white-hole --disk-out 0   # writes the PNG in the current directory
 brew upgrade kerrtracecpp2                                  # later, for a new version
 ```
