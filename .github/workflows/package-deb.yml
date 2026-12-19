@@ -63,10 +63,11 @@ jobs:
       - name: Install with apt
         run: apt-get update && apt-get install -y ./*.deb
       - name: Render a frame
+        # Two frames in one second get the same file name: one directory each.
         run: |
-          mkdir /work && cd /work
-          kerr_tracer --custom-res 64 36 --a 0.9 --theta 80
-          kerr_tracer --custom-res 64 36 --a 0.9 --white-hole --disk-out 0
-          ls -l /work
-          test "$(ls /work/*.png | wc -l)" -eq 2
-          kgeo_to_npy --help || true
+          mkdir -p /work/bh /work/wh && cd /work
+          kerr_tracer --custom-res 64 36 --a 0.9 --theta 80 --out-dir /work/bh
+          kerr_tracer --custom-res 64 36 --a 0.9 --white-hole --disk-out 0 --out-dir /work/wh
+          ls -l /work/bh /work/wh
+          test -n "$(ls /work/bh/*.png)" && test -n "$(ls /work/wh/*.png)"
+          command -v kgeo_to_npy
