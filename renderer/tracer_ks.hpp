@@ -4,6 +4,8 @@
 // Part of the single-translation-unit renderer included by main.cpp;
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
+#include <atomic>
+
 #include "tracer_bl.hpp"
 
 // ── KS single-ray tracing (CPU) ───────────────────────────────
@@ -321,10 +323,9 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
         return trace_single(s_bl, g, r_disk_in, r_disk_out, r_escape, intg, ctl, cp_ptr);
 
     if (intg == Integrator::DOPRI5) {
-        static bool warned_dopri5_ks = false;
-        if (!warned_dopri5_ks) {
+        static std::atomic<bool> warned_dopri5_ks{false};
+        if (!warned_dopri5_ks.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: KS chart currently uses RK4-doubling; ignoring --dopri5.\n";
-            warned_dopri5_ks = true;
         }
     }
 
