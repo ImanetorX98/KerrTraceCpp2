@@ -55,12 +55,24 @@ static void ensure_metal_cache(MetalMath math)
     if (!device)
         throw std::runtime_error("No Metal-capable GPU found");
 
-    NSString* exeDir = [[[NSProcessInfo processInfo]
-                          arguments][0] stringByDeletingLastPathComponent];
+    // The executable's real directory: argv[0] holds no directory when the
+    // binary is found on the PATH, and an installed one (Homebrew) is reached
+    // through a symlink.
+    NSString* exeDir = [[[[NSBundle mainBundle] executablePath]
+                          stringByResolvingSymlinksInPath] stringByDeletingLastPathComponent];
+    // In the repository: build*/kerr_tracer -> gpu/metal/tracer.metal, loaded
+    // from source so an edit takes effect on the next run. Installed
+    // (cmake --install, Homebrew): bin/kerr_tracer -> share/kerrtrace/tracer.metal.
     NSString* shaderPath = [exeDir stringByAppendingPathComponent:@"../gpu/metal/tracer.metal"];
     NSString* src = [NSString stringWithContentsOfFile:shaderPath
                                               encoding:NSUTF8StringEncoding
                                                  error:&err];
+    if (!src) {
+        shaderPath = [exeDir stringByAppendingPathComponent:@"../share/kerrtrace/tracer.metal"];
+        src = [NSString stringWithContentsOfFile:shaderPath
+                                        encoding:NSUTF8StringEncoding
+                                           error:&err];
+    }
     if (!src) {
         shaderPath = [[[NSBundle mainBundle] resourcePath]
                         stringByAppendingPathComponent:@"tracer.metal"];
