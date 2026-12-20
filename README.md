@@ -316,6 +316,37 @@ GitHub Actions workflow: `.github/workflows/ci.yml`
 This project is licensed under the MIT License.
 See [LICENSE](LICENSE).
 
+### Kokkos CUDA compile check (Ubuntu)
+
+The Kokkos NVCC workflow builds the renderer, core tests and portable kernel
+tests with nvcc_wrapper, CUDA 12.6.3, Kokkos 4.7.01 and an explicit Ampere
+SM 80 target. It checks the binary with cuobjdump; it does not run CUDA.
+The independent OpenMP job runs core, kernel, audit, golden and CLI tests.
+The audit includes a host simulation of native CUDA, not a GPU execution.
+NVCC 12.6.85 emitted #20013-D warnings for host-only callbacks in shared
+RK4 templates. Compilation is not validation of the device paths: test
+both --rk4 and --dopri5 on real hardware before relying on them.
+
+From the repository root on Ubuntu 22.04 with Git, CMake, Make, g++,
+Python 3 and the CUDA development toolkit on PATH:
+
+```bash
+git clone --branch 4.7.01 --depth 1 https://github.com/kokkos/kokkos.git ../kt-kokkos-src
+export KOKKOS_SRC="$(cd ../kt-kokkos-src && pwd)"
+bash tools/check_kokkos.sh cuda
+cuobjdump --list-elf build-kokkos-cuda/app/kerr_tracer | grep sm_80
+OMP_NUM_THREADS=4 OMP_PROC_BIND=false bash tools/check_kokkos.sh openmp
+```
+
+This is separate from USE_CUDA (native renderer). On compatible NVIDIA
+hardware, run these additional checks; require CUDA in both the experimental
+ray and phase 2 log lines, not merely a successful exit:
+
+```bash
+ctest --test-dir build-kokkos-cuda/app --output-on-failure -R '^kerrtrace\.(core|kokkos_radius)$'
+build-kokkos-cuda/app/kerr_tracer --kokkos-rays --ks --dopri5 --disk-interstellar --disk-opacity 0.55 --disk-layers 2 --custom-res 256 144
+```
+
 ### Optional Kokkos CPU build
 
 With a C++17 Kokkos 4.7.01 installation built with OpenMP, use a separate
