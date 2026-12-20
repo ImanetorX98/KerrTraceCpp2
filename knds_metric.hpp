@@ -339,16 +339,7 @@ public:
     /// Invariant nu_obs/nu_emit, using the observer's measured photon frequency.
     double disk_frequency_shift(double r, double pt, double pphi,
                                 double observer_frequency) const {
-        const double omega = -keplerian_omega(r);
-        double metric[4][4];
-        covariant_BL(r, M_PI/2.0, metric);
-        const double d2 = -(metric[0][0] + 2.0*metric[0][3]*omega
-                            + metric[3][3]*omega*omega);
-        const double ut = 1.0/std::sqrt(std::max(d2, 1e-8));
-        const double emitted_frequency = -(pt + omega*pphi)*ut;
-        const double shift = observer_frequency/std::max(emitted_frequency, 1e-8);
-        if (!std::isfinite(shift)) return 0.0;
-        return std::max(0.0, std::min(shift, 6.0));
+        return kt::MetricMath{M,a,Q,Lambda}.frequency_shift(r,pt,pphi,observer_frequency,-keplerian_omega(r));
     }
 
     // ── BL ↔ KS Cartesian coordinate transforms (Λ=0) ─────────

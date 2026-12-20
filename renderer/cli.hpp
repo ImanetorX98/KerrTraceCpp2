@@ -134,6 +134,7 @@ static int run_cli(int argc, char** argv) {
             explicit_integrator = true;
             intg = arg=="--dopri5" ? Integrator::DOPRI5 : Integrator::RK4_DOUBLING;
         }
+        if (arg=="--kokkos-rays") int_ctl.kokkos_rays = true;
         if (arg=="--max-steps" && i+1<argc) int_ctl.max_steps = std::max(1, std::stoi(argv[++i]));
         if ((arg=="--step-init" || arg=="--step-size") && i+1<argc) int_ctl.step_init = std::stod(argv[++i]);
         if ((arg=="--integrator-tol" || arg=="--tol") && i+1<argc) {
@@ -527,6 +528,18 @@ static int run_cli(int argc, char** argv) {
                         : use_bundles ? "bundles" : "trace";
 
     // ── COLOR-ONLY mode ──────────────────────────────────────
+    if (int_ctl.kokkos_rays) {
+#ifndef KT_USE_KOKKOS
+        throw std::runtime_error("--kokkos-rays requires -DKERRTRACE_KOKKOS=ON");
+#else
+        if (color_only || arg_spacetime != Spacetime::KNDS || chart != CoordinateChart::KS ||
+            solver_mode != RaySolverMode::STANDARD || use_bundles || Q_bh != 0 || Lam != 0 ||
+            cp.white_hole || cp.palette != DiskPalette::BLACKBODY || cp.disk_opacity != 1 ||
+            cp.ring_refine > 1 || intersection_mode != IntersectionMode::HERMITE)
+            throw std::runtime_error("--kokkos-rays requires standard Kerr KS, Hermite, single rays, opaque Blackbody, no ring refinement");
+        std::cerr << "Experimental Kokkos rays: " << Kokkos::DefaultExecutionSpace::name() << "\n";
+#endif
+    }
     if (color_only) {
         if (geo_file.empty()) {
             std::cerr << "Error: --color-only requires a .kgeo file path\n";

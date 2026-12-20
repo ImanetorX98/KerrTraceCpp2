@@ -357,3 +357,21 @@ in `renderer/ks_transform.hpp`. The disk crossing and first-event selection
 in `renderer/ks_events.hpp` are separate from host palette visibility and
 shading. The Kokkos math test exercises these helpers in the
 configured execution space; it is not a full device renderer.
+
+### Experimental Kokkos KS rays
+
+With the optional build above, run:
+
+```sh
+../kt-host/kerr_tracer --kokkos-rays --ks --dopri5 --disk-blackbody --custom-res 256 145
+```
+
+This opt-in path traces one complete Kerr geodesic per work item in
+Kokkos::DefaultExecutionSpace, from camera initialization to disk, capture,
+escape or a diagnostic outcome. Geometry returns to the host in tiles of
+up to 64 rows. Shading remains on the CPU. Use --rk4 instead for adaptive
+step doubling. Tested on OpenMP, not validated on a GPU.
+
+Use standard Kerr (Q = Lambda = 0), Hermite intersections, single rays and
+opaque Blackbody without ring refinement. Unsupported CLI combinations
+are rejected. Omit --kokkos-rays for the usual tracer.

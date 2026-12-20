@@ -122,6 +122,23 @@ struct MetricMath {
                - hamiltonian(r, theta-et, pr, pth, pt, pp))/(2.0*et);
     }
 
+    KT_METRIC_INLINE double frequency_shift(double r, double pt, double pphi,
+                                            double observer_frequency, double omega) const {
+        double metric[4][4];
+        covariant_BL(r, 1.57079632679489661923, metric);
+        const double d2 = -(metric[0][0] + 2.0*metric[0][3]*omega
+                            + metric[3][3]*omega*omega);
+        const double ut = 1.0/::sqrt(::fmax(d2, 1e-8));
+        const double emitted_frequency = -(pt + omega*pphi)*ut;
+        const double shift = observer_frequency/::fmax(emitted_frequency, 1e-8);
+#ifdef KT_USE_KOKKOS
+        if (!Kokkos::isfinite(shift)) return 0.0;
+#else
+        if (!std::isfinite(shift)) return 0.0;
+#endif
+        return ::fmax(0.0, ::fmin(shift, 6.0));
+    }
+
     // Cartesian Kerr-Schild chart (Lambda = 0).
     KT_METRIC_INLINE double H_KS(double r, double rho2) const {
         return (2.0*M*r - Q*Q) / rho2;

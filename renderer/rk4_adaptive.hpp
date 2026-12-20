@@ -1,4 +1,5 @@
 #pragma once
+#include "ray_inline.hpp"
 #include <cmath>
 #ifdef KT_USE_KOKKOS
 #include <Kokkos_Core.hpp>
@@ -61,7 +62,7 @@ bool rk4_adjust(double& h, double err, double tol) {
 
 // Only commit the two-half-step state after all stages and the error test pass.
 template<StepPolicy P, class State, class Step, class Norm>
-inline bool rk4_doubling(State& state, double& h, double tol, Step step, Norm norm) {
+KT_RAY_INLINE bool rk4_doubling(State& state, double& h, double tol, Step step, Norm norm) {
     State full = state, fine = state;
     if (!step(full, h) || !step(fine, h*0.5) || !step(fine, h*0.5)) {
         h *= 0.5;

@@ -12,4 +12,5 @@ struct IntegratorControls {
     int    max_steps = 500000;
     double step_init = 1.0;
     double tol       = 1e-7;
+    bool kokkos_rays = false;
 };

@@ -403,6 +403,42 @@ int main() {
 #ifdef KT_USE_KOKKOS
     Kokkos::ScopeGuard guard;
 #endif
+#ifdef KT_USE_KOKKOS
+    for (auto method : {Integrator::RK4_DOUBLING, Integrator::DOPRI5})
+    for (double spin : {0., .998}) {
+        FrameParams fp;
+        fp.a = spin;
+        fp.r_obs = 40;
+        fp.fov = 45;
+        ColorParams cp;
+        cp.palette = DiskPalette::BLACKBODY;
+        IntegratorControls ctl;
+        ctl.tol = 1e-9;
+        auto run = [&](bool kernel) {
+            ctl.kokkos_rays = kernel;
+            return trace_geodesics(80,67,fp,false,RaySolverMode::STANDARD,
+                CoordinateChart::KS,method,ctl,.25,-.25,1,0,0,&cp);
+        };
+        auto ref = run(false), got = run(true);
+        int differences = 0, hits = 0, sky = 0;
+        for (size_t i=0; i<ref.size(); ++i) {
+            const auto& a = ref[i];
+            const auto& b = got.at(i);
+            hits += a.outcome == 1;
+            sky += a.outcome == 0;
+            differences += a.outcome != b.outcome || a.ring_order != b.ring_order ||
+                !(std::abs(a.r-b.r)<.001 && std::abs(a.redshift-b.redshift)<.001 &&
+                  std::abs(a.phi_disk-b.phi_disk)<.001 &&
+                  std::abs(a.theta_esc-b.theta_esc)<.001 && std::abs(a.phi_esc-b.phi_esc)<.001);
+        }
+        check(!differences && hits && sky, "Kokkos KS parity including partial tile");
+        ctl.max_steps = 1;
+        got = run(true);
+        check(std::all_of(got.begin(),got.end(),[](const GeoPixel& p){
+            return p.outcome == GEO_STEP_LIMIT;
+        }), "Kokkos records exhausted rays");
+    }
+#endif
     physics_tests();colour_law_tests();ring_tint_tests();bundle_horizon_tests();io_tests();backend_tests();ks_dopri_tests();cuda_trace_tests();
     return failures?1:0;
 }

@@ -1,5 +1,5 @@
 #pragma once
-#include "ks_events.hpp"
+#include "ks_steps.hpp"
 #include "ray_frame.hpp"
 #include "rk4_adaptive.hpp"
 // Kerr-Schild Cartesian tracer, horizon-penetrating.
@@ -23,74 +23,13 @@ static bool init_ks_state(const GeodesicState& ray, const KNdSMetric& g, KSState
     return kt::init_ks_state(ray, {g.M, g.a, g.Q, g.Lambda}, state);
 }
 
+using kt::KSRate;
 static void geodesic_rhs_ks(const KNdSMetric& g, const KSState& s,
-                            double& dX, double& dY, double& dZ,
-                            double& dpX, double& dpY, double& dpZ) {
-    const kt::KsHamiltonian H{{g.M, g.a, g.Q, g.Lambda}, {s.pT, s.pX, s.pY, s.pZ}, KS_INGOING};
-    H.rhs(s.X, s.Y, s.Z, dX, dY, dZ, dpX, dpY, dpZ);
+                            double& x, double& y, double& z, double& px, double& py, double& pz) {
+    kt::geodesic_rhs_ks({g.M,g.a,g.Q,g.Lambda},s,x,y,z,px,py,pz);
 }
-
-static void ks_sky_direction(const KNdSMetric& g, const KSState& s,
-                             double& theta_sky, double& phi_sky) {
-    double dX, dY, dZ, dpX, dpY, dpZ;
-    geodesic_rhs_ks(g, s, dX, dY, dZ, dpX, dpY, dpZ);
-    theta_sky = std::atan2(std::sqrt(dX*dX + dY*dY), dZ);
-    phi_sky   = std::atan2(dY, dX);
-}
-
-static void rk4_step_ks(const KNdSMetric& g, KSState& s, double dlam) {
-    double y[] = {s.X, s.Y, s.Z, s.pX, s.pY, s.pZ};
-    kt::rk4_advance(y, dlam, [&](const double* x, double* k) {
-        const KSState stage{x[0], x[1], x[2], x[3], x[4], x[5], s.pT};
-        geodesic_rhs_ks(g, stage, k[0], k[1], k[2], k[3], k[4], k[5]);
-    });
-    s.X = y[0];
-    s.Y = y[1];
-    s.Z = y[2];
-    s.pX = y[3];
-    s.pY = y[4];
-    s.pZ = y[5];
-}
-
-struct KSRate {
-    double v[6] = {};
-    bool valid = false;
-};
-
 static void eval_rhs(const KNdSMetric& g, const KSState& s, KSRate& k) {
-    geodesic_rhs_ks(g, s, k.v[0], k.v[1], k.v[2], k.v[3], k.v[4], k.v[5]);
-    k.valid = true;
-    for (double value : k.v) k.valid = k.valid && std::isfinite(value);
-}
-
-static KSState advance(KSState s, double h, const KSRate* k, const double* w, int n) {
-    for (int i = 0; i < n; ++i) {
-        const double scale = h*w[i];
-        s.X  += scale*k[i].v[0];
-        s.Y  += scale*k[i].v[1];
-        s.Z  += scale*k[i].v[2];
-        s.pX += scale*k[i].v[3];
-        s.pY += scale*k[i].v[4];
-        s.pZ += scale*k[i].v[5];
-    }
-    return s; // pT is conserved.
-}
-
-static bool rk4_adaptive_ks(const KNdSMetric& g, KSState& s, double& dlam, double tol = 1e-7) {
-    return kt::rk4_doubling<kt::StepPolicy::Affine>(s, dlam, tol,
-        [&](KSState& x, double dt) {
-            rk4_step_ks(g, x, dt);
-            return true;
-        },
-        [&](const KSState& sA, const KSState& sB) {
-            return std::sqrt(
-                (sA.X  - sB.X)  * (sA.X  - sB.X)  +
-                (sA.Y  - sB.Y)  * (sA.Y  - sB.Y)  +
-                (sA.Z  - sB.Z)  * (sA.Z  - sB.Z)  +
-                (sA.pX - sB.pX) * (sA.pX - sB.pX) +
-                (sA.pY - sB.pY) * (sA.pY - sB.pY) +
-                (sA.pZ - sB.pZ) * (sA.pZ - sB.pZ));
-        });
+    kt::eval_rhs({g.M, g.a, g.Q, g.Lambda}, s, k);
 }
 
 static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
@@ -120,8 +59,8 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
         while (true) {
             step_used = dlam;
             const bool accepted = intg == Integrator::DOPRI5
-                ? dopri5_step(g, s, dlam, fsal, ctl.tol)
-                : rk4_adaptive_ks(g, s, dlam, ctl.tol);
+                ? dopri5_step(metric, s, dlam, fsal, ctl.tol)
+                : rk4_adaptive_ks(metric, s, dlam, ctl.tol);
             if (accepted) break;
             if (!std::isfinite(dlam) || ++rejects > 64) {
                 return {Outcome::NUMERICAL_FAILURE, prev_r_ks, 0.0};
@@ -210,7 +149,7 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
             const double Y_esc = s_prev.Y + best_alpha * (s.Y - s_prev.Y);
             const double Z_esc = s_prev.Z + best_alpha * (s.Z - s_prev.Z);
             double th_esc, ph_esc;
-            ks_sky_direction(g, s, th_esc, ph_esc);
+            ks_sky_direction(metric, s, th_esc, ph_esc);
             return {Outcome::ESCAPED, KNdSMetric::r_KS(X_esc, Y_esc, Z_esc, g.a), 1.0, 0.0, th_esc, ph_esc};
         }
 

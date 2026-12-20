@@ -7,6 +7,9 @@
 
 #include "pixel_tracers.hpp"
 #include "palettes.hpp"
+#ifdef KT_USE_KOKKOS
+#include "kokkos_rays.hpp"
+#endif
 
 // ── Phase 1: trace all geodesics → GeoPixel buffer ───────────
 static std::vector<GeoPixel> trace_geodesics(
@@ -130,6 +133,20 @@ static std::vector<GeoPixel> trace_geodesics(
     // Pick the tracer once for the frame; trace_frame runs a loop specialised for it.
     const KndsFrameSetup setup{cam, g, r_disk_in, r_disk_out, r_escape, ctl,
                                pixel_offset_x, pixel_offset_y, cp_ptr, debug_elliptic};
+#ifdef KT_USE_KOKKOS
+    if (ctl.kokkos_rays) {
+        if (only_pixels || eff_use_bundles || eff_chart != CoordinateChart::KS ||
+            solver_mode != RaySolverMode::STANDARD || Q_bh != 0 || Lam != 0 ||
+            (cp_ptr && (cp_ptr->palette != DiskPalette::BLACKBODY || cp_ptr->white_hole ||
+                        cp_ptr->disk_opacity != 1)))
+            throw std::invalid_argument("Unsupported experimental KS ray configuration");
+        const auto frame = KsPixelTracer{setup, intg}.frame;
+        auto pixels = kt::launch_rays({frame, g.r_horizon()*1.03,
+                                       g.static_observer_ut(cam.r_obs,cam.theta_obs),g.orbit_sign()});
+        report_trace_failures(pixels);
+        return pixels;
+    }
+#endif
     const PixelTracer tracer =
           eff_use_bundles
             ? PixelTracer{BundlePixelTracer{setup, disk_transp}}
