@@ -1,3 +1,4 @@
+#include "renderer/ray_frame.hpp"
 #include "renderer/rk4.hpp"
 #include "renderer/host_buffer.hpp"
 #include "renderer/metric_math.hpp"
@@ -52,6 +53,31 @@ int main() {
     }
 
     int errors = 0;
+    const kt::KsFrame frame{{40, 1.4, .25, .75, 64, 64}, {1, .998, 0, 0},
+                            1.24, 12, 42, .25, -.25, {60000, 1, 1e-9}, Integrator::DOPRI5};
+    Kokkos::parallel_reduce("Camera and KS dynamics", 64*64, KOKKOS_LAMBDA(int i, int& failures) {
+        const auto s = frame.initial_ray(i%64, i/64);
+        const double H = frame.metric.hamiltonian(s.r, s.theta, s.pr, s.ptheta, s.pt, s.pphi);
+        if (!(s.pt < 0 && s.pr < 0 && Kokkos::abs(H) < 1e-12)) ++failures;
+
+        // Minkowski space: a Cartesian null ray keeps its momentum.
+        const kt::KsHamiltonian flat{{0,0,0,0}, {-1,.6,0,.8}, true};
+        double x = 1.0 + i/128.0;
+        double dx, dy, dz, dpx, dpy, dpz;
+        flat.rhs(x, 2, 1, dx, dy, dz, dpx, dpy, dpz);
+        if (!(Kokkos::abs(flat(x,2,1)) < 1e-12 && dx == .6 && dy == 0 && dz == .8 &&
+              dpx == 0 && dpy == 0 && dpz == 0)) ++failures;
+
+        // Schwarzschild ingoing radial null covector: H = 0 on the positive X axis.
+        const kt::KsHamiltonian radial{{1,0,0,0}, {-1,-1,0,0}, true};
+        radial.rhs(x, 0, 0, dx, dy, dz, dpx, dpy, dpz);
+        if (!(Kokkos::abs(radial(x,0,0)) < 1e-12 && Kokkos::abs(dx+1) < 1e-12 &&
+              Kokkos::abs(dpx) < 1e-9 && dpy == 0 && dpz == 0)) ++failures;
+    }, errors);
+    if (errors) {
+        std::cerr << "Invalid camera or KS dynamics: " << errors << '\n';
+        return 1;
+    }
     // Independent analytic reference for coupled states and both step signs.
     Kokkos::parallel_reduce("RK4 oscillator", count, KOKKOS_LAMBDA(int i, int& failures) {
         const double t = (i - 2048) / 2048.0;

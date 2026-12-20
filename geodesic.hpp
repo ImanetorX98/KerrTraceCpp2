@@ -1,4 +1,5 @@
 #pragma once
+#include "renderer/ray_types.hpp"
 #include "renderer/rk4_adaptive.hpp"
 // ============================================================
 //  Geodesic integrator — Hamiltonian formulation
@@ -29,13 +30,6 @@
 #include <cmath>
 #include <algorithm>
 #include <limits>
-
-// ── Reduced BL state ─────────────────────────────────────────
-struct GeodesicState {
-    double r, theta, phi; ///< position  (BL coordinates; φ integrated for background)
-    double pr, ptheta;    ///< covariant momenta
-    double pt, pphi;      ///< conserved (set once at initialisation)
-};
 
 // ── φ velocity: dφ/dλ = g^{φt} p_t + g^{φφ} p_φ ─────────────
 inline double dphi_vel(const KNdSMetric& g, double r, double th,
@@ -405,9 +399,6 @@ inline bool dopri5_adaptive(const KNdSMetric& g, GeodesicState& s,
                              double tol = 1e-7) {
     return dopri5_step(g, s, h, k1_fsal, tol);
 }
-
-// ── Integrator selector ───────────────────────────────────────
-enum class Integrator { RK4_DOUBLING, DOPRI5 };
 
 // Unified adaptive step: hides the FSAL bookkeeping from callers
 // that just want a drop-in replacement for rk4_adaptive().

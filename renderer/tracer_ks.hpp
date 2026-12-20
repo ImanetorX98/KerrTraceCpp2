@@ -1,4 +1,5 @@
 #pragma once
+#include "ray_frame.hpp"
 #include "rk4_adaptive.hpp"
 // Kerr-Schild Cartesian tracer, horizon-penetrating.
 //
@@ -208,16 +209,8 @@ static bool init_ks_state(const GeodesicState& s_bl, const KNdSMetric& g, KSStat
 static void geodesic_rhs_ks(const KNdSMetric& g, const KSState& s,
                             double& dX, double& dY, double& dZ,
                             double& dpX, double& dpY, double& dpZ) {
-    double gUU[4][4];
-    g.contravariant_KS(0.0, s.X, s.Y, s.Z, KS_INGOING, gUU);
-
-    auto Hxyz = [&](double X, double Y, double Z) {
-        double p[4] = {s.pT, s.pX, s.pY, s.pZ};
-        return g.hamiltonian_KS(0.0, X, Y, Z, p, KS_INGOING);
-    };
-
-    kt::rhs_KS(gUU, s.X, s.Y, s.Z, s.pT, s.pX, s.pY, s.pZ, Hxyz,
-               dX, dY, dZ, dpX, dpY, dpZ);
+    const kt::KsHamiltonian H{{g.M, g.a, g.Q, g.Lambda}, {s.pT, s.pX, s.pY, s.pZ}, KS_INGOING};
+    H.rhs(s.X, s.Y, s.Z, dX, dY, dZ, dpX, dpY, dpZ);
 }
 
 static void ks_sky_direction(const KNdSMetric& g, const KSState& s,

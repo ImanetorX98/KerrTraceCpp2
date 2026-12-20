@@ -1,4 +1,5 @@
 #pragma once
+#include "ray_types.hpp"
 // Ray outcomes, charts, solver modes, integrator controls.
 //
 // Part of the single-translation-unit renderer included by main.cpp;
@@ -35,12 +36,6 @@ struct TraceResult {
     bool   second_hit=false;
     double second_r=0.0, second_redshift=1.0, second_phi=0.0;
     int    second_ring_order=0;
-};
-
-struct IntegratorControls {
-    int    max_steps = 500000;
-    double step_init = 1.0;
-    double tol       = 1e-7;
 };
 
 // Forward declarations for stratified segmented disk pass-through logic.

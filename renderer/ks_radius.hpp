@@ -9,6 +9,8 @@ namespace kt {
 template<class Real>
 #ifdef KT_USE_KOKKOS
 KOKKOS_INLINE_FUNCTION
+#elif defined(__CUDACC__)
+__host__ __device__ inline
 #else
 inline
 #endif

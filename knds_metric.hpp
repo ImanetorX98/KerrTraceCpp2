@@ -105,7 +105,7 @@ public:
 
     /// KS scalar  H(r, ρ²)
     double H_KS(double r, double rho2) const {
-        return (2.0*M*r - Q*Q) / rho2;
+        return kt::MetricMath{M, a, Q, Lambda}.H_KS(r, rho2);
     }
 
     /// KS null co-vector  l_a   (ingoing: sign=+1, outgoing: sign=−1)
@@ -118,12 +118,7 @@ public:
                               double r, double a_spin,
                               int sign,   // +1 ingoing, −1 outgoing
                               double l[4]) {
-        const double r2a2 = r*r + a_spin*a_spin;
-        const double sa   = double(sign) * a_spin;  // ±a
-        l[0] =  double(sign);
-        l[1] = (r*X + sa*Y) / r2a2;
-        l[2] = (r*Y - sa*X) / r2a2;
-        l[3] =  Z / r;
+        kt::MetricMath::null_covector(X, Y, Z, r, a_spin, sign, l);
     }
 
     /// KS covariant metric  g_ab  (Λ=0)
@@ -150,32 +145,13 @@ public:
     //  ⟹ the Sherman-Morrison inverse collapses to this form.
     void contravariant_KS(double /*T*/, double X, double Y, double Z,
                           bool ingoing, double gUU[4][4]) const {
-        const double r    = r_KS(X, Y, Z, a);
-        const double rho2 = r*r + a*a*Z*Z/(r*r);
-        const double H    = H_KS(r, rho2);
-        double l[4];
-        null_covector(X, Y, Z, r, a, ingoing ? +1 : -1, l);
-
-        // l^a = η^ab l_b  →  l^T = -l[0], l^i = +l[i]
-        const double lU[4] = {-l[0], l[1], l[2], l[3]};
-
-        for (int i=0;i<4;i++) for (int j=0;j<4;j++) gUU[i][j]=0.0;
-        gUU[0][0]=-1.0; gUU[1][1]=1.0; gUU[2][2]=1.0; gUU[3][3]=1.0;
-        for (int mu=0;mu<4;mu++)
-            for (int nu=0;nu<4;nu++)
-                gUU[mu][nu] -= H * lU[mu] * lU[nu];
+        kt::MetricMath{M, a, Q, Lambda}.contravariant_KS(0.0, X, Y, Z, ingoing, gUU);
     }
 
     // ── Hamiltonian in KS coords  (Λ=0) ───────────────────────
     double hamiltonian_KS(double T, double X, double Y, double Z,
                           const double p[4], bool ingoing) const {
-        double gUU[4][4];
-        contravariant_KS(T, X, Y, Z, ingoing, gUU);
-        double H = 0.0;
-        for (int mu=0;mu<4;mu++)
-            for (int nu=0;nu<4;nu++)
-                H += gUU[mu][nu]*p[mu]*p[nu];
-        return 0.5*H;
+        return kt::MetricMath{M, a, Q, Lambda}.hamiltonian_KS(T, X, Y, Z, p, ingoing);
     }
 
     // ──────────────────────────────────────────────────────────

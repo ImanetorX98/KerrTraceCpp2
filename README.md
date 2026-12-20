@@ -346,3 +346,12 @@ colorizer marks these samples before filtering. The renderer logs nonzero
 counts per trace pass, including refinement batches, not unique frame pixels.
 These codes do not change the record size. Metal and Jacobi bundles have
 separate tracing paths and do not yet provide these diagnostics.
+
+### Portable ray inputs
+
+`renderer/ray_frame.hpp` isolates the single-ray KS inputs from host objects.
+`kt::KsFrame` is copied by value; angles are radians and offsets are in pixels.
+Its initial ray is in BL coordinates. Cartesian KS dynamics assume Lambda = 0.
+The CPU adapter retains disk visibility, event handling and BL-to-KS conversion.
+The Kokkos math test exercises the camera and Cartesian derivatives in the
+configured execution space; it is not a full device renderer.

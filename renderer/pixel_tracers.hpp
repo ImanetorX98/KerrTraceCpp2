@@ -165,14 +165,21 @@ struct EllipticPixelTracer {
 
 // ── Kerr-Schild Cartesian, numerical ─────────────────────────
 struct KsPixelTracer {
-    const KndsFrameSetup& f;
-    Integrator intg;
+    kt::KsFrame frame;
+    const KNdSMetric& metric;
+    const ColorParams* palette;
+    bool debug;
+
+    KsPixelTracer(const KndsFrameSetup& f, Integrator method)
+        : frame{f.cam.ray_camera(), {f.g.M, f.g.a, f.g.Q, f.g.Lambda},
+                f.r_disk_in, f.r_disk_out, f.r_escape, f.pixel_offset_x, f.pixel_offset_y,
+                f.ctl, method}, metric(f.g), palette(f.cp_ptr), debug(f.debug_elliptic) {}
 
     void operator()(int px, int py, GeoPixel& pix) const {
-        auto s = f.cam.pixel_ray(px, py, f.g, f.pixel_offset_x, f.pixel_offset_y);
-        store_single_ray(trace_single_ks(s, f.g, f.r_disk_in, f.r_disk_out, f.r_escape,
-                                         intg, f.ctl, f.cp_ptr), pix);
-        finish_knds_pixel(pix, f.debug_elliptic);
+        const auto s = frame.initial_ray(px, py);
+        store_single_ray(trace_single_ks(s, metric, frame.r_disk_in, frame.r_disk_out, frame.r_escape,
+                                         frame.integrator, frame.controls, palette), pix);
+        finish_knds_pixel(pix, debug);
     }
 };
 
