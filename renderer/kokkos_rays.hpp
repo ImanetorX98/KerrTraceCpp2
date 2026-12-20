@@ -4,12 +4,13 @@
 
 namespace kt {
 inline bool needs_host_palette(const ColorParams& cp) {
-    return cp.palette != DiskPalette::BLACKBODY || cp.disk_opacity < 1;
+    return cp.disk_opacity < 1;
 }
 
 struct KerrRayKernel {
     KsFrame frame;
     double horizon_cut, observer_ut, orbit_sign;
+    ColorParams colors;
 
     // Host-only palette callbacks are never captured by the device launch.
     KOKKOS_INLINE_FUNCTION GeoPixel trace(int px, int py,
@@ -46,10 +47,8 @@ struct KerrRayKernel {
             if (!Kokkos::isfinite(next)) return out;
             DiskCrossing hit{};
             bool disk = disk_crossing(before,s,g,used,frame.r_disk_in,frame.r_disk_out,hit);
-            KOKKOS_IF_ON_HOST((
-                if (disk && palette && ks_disk_gap(hit, frame.r_disk_in, frame.r_disk_out,
-                                                   palette->palette)) disk = false;
-            ))
+            if (disk && disk_gap(hit.r, hit.phi, frame.r_disk_in, frame.r_disk_out, colors))
+                disk = false;
             double alpha;
             const auto event = first_ks_event(r,next,horizon_cut,frame.r_escape,
                                               disk ? hit.alpha : 2.0,alpha);

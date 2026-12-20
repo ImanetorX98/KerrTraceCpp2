@@ -356,16 +356,8 @@ static std::vector<LightSample> colorize_light(
         if (p.outcome == 1) {
             auto light_at = [&](double rr, double pp, double red) -> Light {
                 const double mag = double(p.magnif);
-                if (cp.palette == DiskPalette::STRATIFIED)
-                    return disk_light_stratified(rr, pp, red, mag, r_disk_in, r_disk_out,
-                                                 M_bh, a_bh, r_isco, cp, flux_ref);
-                if (cp.palette == DiskPalette::INTERSTELLAR)
-                    return disk_light_interstellar(rr, pp, red, mag, r_disk_in, r_disk_out,
-                                                   M_bh, a_bh, r_isco, cp, flux_ref);
-                if (cp.palette == DiskPalette::INTERSTELLAR_NASA)
-                    return disk_light_interstellar_nasa(rr, pp, red, mag, r_disk_in, r_disk_out,
-                                                        r_isco, cp);
-                return disk_light(rr, red, mag, M_bh, a_bh, r_isco, r_disk_out, cp, flux_ref);
+                return kt::palette_light(rr, pp, red, mag, r_disk_in, r_disk_out,
+                                         M_bh, a_bh, r_isco, cp, flux_ref);
             };
             const bool has_footprint =
                 cp.bundle_filter &&

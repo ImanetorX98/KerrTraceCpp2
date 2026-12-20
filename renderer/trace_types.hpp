@@ -38,14 +38,7 @@ struct TraceResult {
     int    second_ring_order=0;
 };
 
-// Forward declarations for stratified segmented disk pass-through logic.
-static double cell_hash(int cell_id, double salt_a, double salt_b);
-static bool stratified_disk_tile_transparent(double r, double phi,
-                                             double r_in, double r_out,
-                                             const ColorParams& cp);
-static double interstellar_disk_soft_mask(double r, double phi,
-                                          double r_in, double r_out,
-                                          const ColorParams& cp);
+#include "palette_math.hpp"
 
 static const char* chart_label(CoordinateChart chart) {
     switch (chart) {

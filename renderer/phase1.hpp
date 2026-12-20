@@ -120,13 +120,7 @@ static std::vector<GeoPixel> trace_geodesics(
         disk_transp.fn = [](double rr, double pp, const void* vctx) -> bool {
             const BundleTranspCtx* c = static_cast<const BundleTranspCtx*>(vctx);
             if (!c || !c->cp) return false;
-            if (c->cp->palette == DiskPalette::STRATIFIED)
-                return stratified_disk_tile_transparent(rr, pp, c->r_in, c->r_out, *c->cp);
-            if (c->cp->palette == DiskPalette::INTERSTELLAR ||
-                c->cp->palette == DiskPalette::INTERSTELLAR_NASA)
-                return interstellar_disk_soft_mask(rr, pp, c->r_in, c->r_out, *c->cp)
-                       < std::max(0.0, c->cp->interstellar_edge_transparency);
-            return false;
+            return kt::disk_gap(rr, pp, c->r_in, c->r_out, *c->cp);
         };
     }
 
@@ -141,7 +135,7 @@ static std::vector<GeoPixel> trace_geodesics(
             throw std::invalid_argument("Unsupported experimental KS ray configuration");
         const KsPixelTracer tracer{setup, intg};
         const kt::KerrRayKernel kernel{tracer.frame, g.r_horizon()*1.03,
-            g.static_observer_ut(cam.r_obs,cam.theta_obs),g.orbit_sign()};
+            g.static_observer_ut(cam.r_obs,cam.theta_obs),g.orbit_sign(), cp_ptr ? *cp_ptr : ColorParams{}};
         auto pixels = cp_ptr && kt::needs_host_palette(*cp_ptr)
             ? kt::launch_palette_rays(kernel, tracer) : kt::launch_rays(kernel);
         report_trace_failures(pixels);

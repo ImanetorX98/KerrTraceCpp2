@@ -1,3 +1,4 @@
+#include "renderer/palette_math.hpp"
 #include "renderer/ks_events.hpp"
 #include "renderer/ray_frame.hpp"
 #include "renderer/rk4.hpp"
@@ -15,8 +16,56 @@ struct Oscillator {
     }
 };
 
+struct PaletteSample {
+    Light light;
+    bool gap;
+};
+
+static KT_RAY_INLINE PaletteSample sample_palette(int i, const ColorParams& cp) {
+    const double r = 3.0 + 9.0 * i / 127.0;
+    const double phi = (i - 64) * .17;
+    return {kt::palette_light(r, phi, .7 + .01*i, 1., 3., 12., 1., .7, 3., cp, .001),
+            kt::disk_gap(r, phi, 3., 12., cp)};
+}
+
+static bool check_palettes() {
+    Kokkos::View<PaletteSample*> results("palette samples", 128);
+    for (auto mode : {DiskPalette::BLACKBODY, DiskPalette::STRATIFIED,
+                      DiskPalette::INTERSTELLAR, DiskPalette::INTERSTELLAR_NASA}) {
+        ColorParams cp;
+        cp.palette = mode;
+        cp.disk_sigma = .15;
+        cp.interstellar_time = 1.25;
+        cp.planck_emission = true;
+        cp.radial_profile = DiskRadialProfile::PHYSICAL_NT;
+        Kokkos::parallel_for("palette parity", 128, KOKKOS_LAMBDA(int i) {
+            results(i) = sample_palette(i, cp);
+        });
+        Kokkos::fence();
+        auto host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, results);
+        int gaps = 0, lit = 0;
+        for (int i=0; i<128; ++i) {
+            const auto ref = sample_palette(i, cp);
+            const auto got = host(i);
+            auto equal = [](double x, double y) {
+                return std::abs(x-y) <= 1e-8*(1+std::abs(y));
+            };
+            if (ref.gap != got.gap || !equal(got.light.r,ref.light.r) ||
+                !equal(got.light.g,ref.light.g) || !equal(got.light.b,ref.light.b)) {
+                std::cerr << "Palette " << int(mode) << " mismatch at " << i << "\n";
+                return false;
+            }
+            gaps += got.gap;
+            lit += got.light.r > 0;
+        }
+        if (!lit || (mode != DiskPalette::BLACKBODY && !gaps)) return false;
+    }
+    return true;
+}
+
 int main() {
     Kokkos::ScopeGuard guard;
+    if (!check_palettes()) return 1;
     for (size_t size : {0u, 1u, 257u, 4096u}) {
         std::vector<double> storage(size, 3.0);
         const auto output = kt::host_view(storage.data(), size);

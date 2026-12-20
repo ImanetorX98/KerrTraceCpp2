@@ -34,16 +34,7 @@ static void eval_rhs(const KNdSMetric& g, const KSState& s, KSRate& k) {
 
 static bool ks_disk_gap(const kt::DiskCrossing& hit, double r_disk_in, double r_disk_out,
                         const ColorParams* cp_ptr) {
-    bool pass_through = false;
-    if (cp_ptr && cp_ptr->palette == DiskPalette::STRATIFIED) {
-        pass_through = stratified_disk_tile_transparent(
-            hit.r, hit.phi, r_disk_in, r_disk_out, *cp_ptr);
-    } else if (cp_ptr && (cp_ptr->palette == DiskPalette::INTERSTELLAR ||
-                          cp_ptr->palette == DiskPalette::INTERSTELLAR_NASA)) {
-        pass_through = interstellar_disk_soft_mask(
-            hit.r, hit.phi, r_disk_in, r_disk_out, *cp_ptr) < std::max(0.0, cp_ptr->interstellar_edge_transparency);
-    }
-    return pass_through;
+    return cp_ptr && kt::disk_gap(hit.r, hit.phi, r_disk_in, r_disk_out, *cp_ptr);
 }
 
 // Preserve the exact pre-crossing state for the optional second disk layer.
