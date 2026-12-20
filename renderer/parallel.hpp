@@ -1,5 +1,5 @@
 #pragma once
-// Row-parallel loop shared by the phase-1 tracers.
+// Row-parallel loop shared by tracing and colorization.
 //
 // Part of the single-translation-unit renderer included by main.cpp;
 // see docs/ARCHITETTURA.md for how the modules fit together.

@@ -154,6 +154,19 @@ cmake -S . -B build -DUSE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89
 cmake -S . -B build -DUSE_CUDA=ON -DCUDA_ENABLE_FAST_MATH=ON
 ```
 
+## Local web UI
+
+Build the renderer with CMake first. From the repository root, use Node 22.12+ and npm:
+
+```bash
+npm run setup  # first install or after lockfile changes
+npm start
+```
+
+Open http://localhost:3001. One Node process serves Angular, /api and /ws.
+Set PORT to change the port. For development, the separate Angular dev server
+and its proxy remain available with npm start --prefix frontend.
+
 ## CLI Quick Start
 
 ### Single frame (KS chart)

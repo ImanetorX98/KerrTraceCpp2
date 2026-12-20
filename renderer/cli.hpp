@@ -632,6 +632,25 @@ static int run_cli(int argc, char** argv) {
     const std::string mode_backend_tag = mode_tag + "_" + backend_tag + fp64_tag + spp_tag;
 
     // ── SINGLE FRAME mode / BAKE mode ───────────────────────────
+    RenderOptions options;
+    options.use_bundles = use_bundles;
+    options.solver_mode = solver_mode;
+    options.chart = chart;
+    options.intg = intg;
+    options.ctl = int_ctl;
+    options.camera_spp = camera_spp;
+    options.M_bh = M_bh;
+    options.Q_bh = Q_bh;
+    options.Lam = Lam;
+    options.intersection_mode = intersection_mode;
+    options.metal_kernel_mode = metal_kernel_mode;
+    options.gpu_fp64 = gpu_fp64;
+    options.elliptic_fallback_black = elliptic_fallback_black;
+    options.anti_fireflies = anti_fireflies;
+    options.cp = cp;
+    options.debug_elliptic = debug_elliptic;
+    options.bg_b = bg_b;
+
     if (!anim_mode) {
         FrameParams fp;
         fp.a=arg_a; fp.theta=arg_theta; fp.phi=arg_phi; fp.disk_sense=arg_disk_sense;
@@ -657,12 +676,7 @@ static int run_cli(int argc, char** argv) {
                 fp.theta = bake_theta;
                 fp.phi   = bake_phi;
 
-                auto image = render_image(W, H, fp, bg, use_bundles, solver_mode, chart, intg,
-                                          int_ctl, camera_spp, M_bh, Q_bh, Lam,
-                                          intersection_mode, metal_kernel_mode, gpu_fp64,
-                                          elliptic_fallback_black, anti_fireflies, cp,
-                                          nullptr, debug_elliptic,
-                                          0.0, 0.0, bg_b);
+                auto image = render_image(W, H, fp, bg, options);
 
                 std::cout << "Backend used: " << last_render_backend << "\n";
                 const std::string actual_mode_backend = mode_tag + "_" + last_render_backend + fp64_tag + spp_tag;
@@ -736,9 +750,12 @@ static int run_cli(int argc, char** argv) {
             std::vector<GeoPixel> geo;
             const char* geo_backend = "cpu";
             if (backend_tag == "gpu-metal-geo") {
-                render_image(W, H, fp, bg, use_bundles, solver_mode, chart, intg, int_ctl, 1,
-                             M_bh, Q_bh, Lam, intersection_mode, metal_kernel_mode, gpu_fp64,
-                             elliptic_fallback_black, anti_fireflies, cp, &geo);
+                auto geometry = options;
+                geometry.camera_spp = 1;
+                geometry.geo_out = &geo;
+                geometry.debug_elliptic = false;
+                geometry.bg_b = nullptr;
+                render_image(W, H, fp, bg, geometry);
                 geo_backend = last_render_backend;
                 KNdSMetric g_tmp(M_bh, fp.a, Q_bh, Lam, fp.disk_sense);
                 meta = KGeoMeta{(uint32_t)W, (uint32_t)H, M_bh, fp.a, Q_bh, Lam,
@@ -773,13 +790,8 @@ static int run_cli(int argc, char** argv) {
         } else {
             // Full render (Phase 1 + Phase 2, optionally save .kgeo)
             std::vector<GeoPixel> geo;
-            auto image = render_image(W, H, fp, bg, use_bundles, solver_mode, chart, intg,
-                                      int_ctl, camera_spp, M_bh, Q_bh, Lam,
-                                      intersection_mode, metal_kernel_mode, gpu_fp64,
-                                      elliptic_fallback_black, anti_fireflies, cp,
-                                      (geo_file.empty() && npy_prefix.empty()) ? nullptr : &geo,
-                                      debug_elliptic,
-                                      0.0, 0.0, bg_b);
+            if (!geo_file.empty() || !npy_prefix.empty()) options.geo_out = &geo;
+            auto image = render_image(W, H, fp, bg, options);
             double elapsed=get_time()-t0;
             std::cout << "Time: " << elapsed << "s  ("
                       << std::fixed << std::setprecision(1)
@@ -900,11 +912,7 @@ static int run_cli(int argc, char** argv) {
                  <<"°  r="<<std::setprecision(2)<<fp.r_obs
                  <<"  a="<<std::setprecision(4)<<fp.a<<" ...\n"<<std::flush;
 
-        auto image=render_image(W,H,fp,bg,use_bundles,solver_mode,chart,intg,
-                                int_ctl, camera_spp, M_bh,Q_bh,Lam,
-                                intersection_mode,metal_kernel_mode,gpu_fp64,
-                                elliptic_fallback_black,anti_fireflies,cp,nullptr,debug_elliptic,
-                                0.0, 0.0, bg_b);
+        auto image=render_image(W, H, fp, bg, options);
         std::cout << "Backend used: " << last_render_backend << "\n";
         write_png(fname,image,W,H);
 

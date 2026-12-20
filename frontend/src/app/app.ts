@@ -287,6 +287,7 @@ export class App implements OnInit, OnDestroy {
     this.loadPresets();
     this.svc.getInfo().subscribe(info => {
       this.info = info;
+      if (this.params.wormhole) this.selectWormholeSky();
       if (info.backgrounds?.length && !info.backgrounds.includes(this.params.background)) {
         this.params.background = info.backgrounds[0];
       }
@@ -415,14 +416,44 @@ export class App implements OnInit, OnDestroy {
     });
   }
 
-  setSceneMode(mode: 'black_hole' | 'wormhole') {
-    this.params.scene_mode = mode;
+  private holeBackground = 'black.png';
+  private wormholeBackground?: string;
+
+  private selectWormholeSky() {
+    const skies = this.info?.backgrounds ?? [];
+    this.params.background = this.wormholeBackground ??
+      skies.find(name => name !== 'black.png') ?? this.params.background;
+  }
+
+  readonly scenes = [
+    { id: 'black_hole', label: 'Black Hole' },
+    { id: 'white_hole', label: 'White Hole' },
+    { id: 'wormhole', label: 'Wormhole' },
+  ] as const;
+
+  get selectedScene() {
+    return this.params.white_hole ? 'white_hole' : this.params.scene_mode;
+  }
+
+  setSceneMode(mode: 'black_hole' | 'white_hole' | 'wormhole') {
+    if (mode === 'wormhole' && !this.params.wormhole) {
+      this.holeBackground = this.params.background;
+      if (this.params.background !== 'black.png' && this.wormholeBackground === undefined) {
+        this.wormholeBackground = this.params.background;
+      }
+      this.selectWormholeSky();
+    } else if (mode !== 'wormhole' && this.params.wormhole) {
+      this.wormholeBackground = this.params.background;
+      this.params.background = this.holeBackground;
+    }
+    this.params.scene_mode = mode === 'wormhole' ? 'wormhole' : 'black_hole';
+    this.setWhiteHole(mode === 'white_hole');
     this.params.wormhole = (mode === 'wormhole');
     // The throat shows the whole local sky in a ring and the whole remote sky
     // inside, so a mirrored background puts its fold in view and doubles every
     // feature left and right. Off on entering the wormhole; still selectable.
     if (mode === 'wormhole') this.params.bg_mirror = false;
-    if (mode === 'black_hole') {
+    if (mode !== 'wormhole') {
       this.syncIntegrationChartForMetric(true);
     }
   }
@@ -508,6 +539,7 @@ export class App implements OnInit, OnDestroy {
   // Saving the .kgeo needs the CPU geometry pipeline, so on a GPU backend it
   // would silently send the whole frame to the CPU: off by default there.
   setBackend(b: string) {
+    if (this.params.white_hole && b !== 'cpu') return;
     this.params.backend = b;
     this.params.save_geo = b === 'cpu';
   }
@@ -980,7 +1012,12 @@ export class App implements OnInit, OnDestroy {
     if (typeof (next as any).ring_refine !== 'number') next.ring_refine = 1;
     if (typeof (next as any).disk_temp_exponent !== 'number') next.disk_temp_exponent = 0.5;
     if (typeof (next as any).interstellar_ramp_exponent !== 'number') next.interstellar_ramp_exponent = 0;
+    if (next.wormhole) {
+      if (!this.params.wormhole) this.holeBackground = this.params.background;
+      this.wormholeBackground = next.background;
+    }
     this.params = next;
+    this.setWhiteHole(next.scene_mode !== 'wormhole' && next.white_hole);
     this.enforceSolverConstraints();
     if (!this.params.bundles) this.params.anti_fireflies = false;
   }

@@ -251,30 +251,55 @@ static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
 // ── Full render (trace + colorize, for animation / single frame) ──
 static thread_local const char* last_render_backend = "cpu";
 
-static std::vector<RGB> render_image(
-    int W, int H,
-    const FrameParams& fp,
-    const BackgroundImage& bg,
-    bool use_bundles,
-    RaySolverMode solver_mode,
-    CoordinateChart chart,
-    Integrator intg,
-    const IntegratorControls& ctl,
-    int camera_spp,
-    double M_bh, double Q_bh, double Lam,
-    IntersectionMode intersection_mode = IntersectionMode::HERMITE,
-    int metal_kernel_mode = 0,
-    bool gpu_fp64 = false,
-    bool elliptic_fallback_black = false,
-    bool anti_fireflies = false,
-    const ColorParams& cp = ColorParams{},
-    std::vector<GeoPixel>* geo_out = nullptr,
-    bool debug_elliptic = false,
-    double pixel_offset_x = 0.0,
-    double pixel_offset_y = 0.0,
-    const BackgroundImage* bg_b = nullptr,  // Universe B background (wormhole)
-    std::vector<LightSample>* light_out = nullptr)  // --radiance: the light samples
+// Output buffers and the optional second sky are borrowed for this call.
+struct RenderOptions {
+    bool use_bundles = false;
+    RaySolverMode solver_mode = RaySolverMode::STANDARD;
+    CoordinateChart chart = CoordinateChart::KS;
+    Integrator intg = Integrator::RK4_DOUBLING;
+    IntegratorControls ctl = {};
+    int camera_spp = 1;
+    double M_bh = 1.0;
+    double Q_bh = 0.0;
+    double Lam = 0.0;
+    IntersectionMode intersection_mode = IntersectionMode::HERMITE;
+    int metal_kernel_mode = 0;
+    bool gpu_fp64 = false;
+    bool elliptic_fallback_black = false;
+    bool anti_fireflies = false;
+    ColorParams cp = {};
+    std::vector<GeoPixel>* geo_out = nullptr;
+    bool debug_elliptic = false;
+    double pixel_offset_x = 0.0;
+    double pixel_offset_y = 0.0;
+    const BackgroundImage* bg_b = nullptr;
+    std::vector<LightSample>* light_out = nullptr;
+};
+
+static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
+                                     const BackgroundImage& bg, const RenderOptions& options)
 {
+    const auto& use_bundles = options.use_bundles;
+    const auto& solver_mode = options.solver_mode;
+    const auto& chart = options.chart;
+    const auto& intg = options.intg;
+    const auto& ctl = options.ctl;
+    const auto& camera_spp = options.camera_spp;
+    const auto& M_bh = options.M_bh;
+    const auto& Q_bh = options.Q_bh;
+    const auto& Lam = options.Lam;
+    const auto& intersection_mode = options.intersection_mode;
+    const auto& metal_kernel_mode = options.metal_kernel_mode;
+    const auto& gpu_fp64 = options.gpu_fp64;
+    const auto& elliptic_fallback_black = options.elliptic_fallback_black;
+    const auto& anti_fireflies = options.anti_fireflies;
+    const auto& cp = options.cp;
+    const auto& geo_out = options.geo_out;
+    const auto& debug_elliptic = options.debug_elliptic;
+    const auto& pixel_offset_x = options.pixel_offset_x;
+    const auto& pixel_offset_y = options.pixel_offset_y;
+    const auto& bg_b = options.bg_b;
+    const auto& light_out = options.light_out;
     last_render_backend = "cpu";
     if (camera_spp > 1) {
         static bool warned_geo_with_multisample = false;
@@ -336,17 +361,22 @@ static std::vector<RGB> render_image(
             return std::pow(x, 1.0 / gamma);
         };
 
+        auto subpixel = [&](const std::pair<double, double>& off, std::vector<LightSample>* light) {
+            auto pass = options;
+            pass.camera_spp = 1;
+            pass.geo_out = nullptr;
+            pass.light_out = light;
+            pass.pixel_offset_x += off.first;
+            pass.pixel_offset_y += off.second;
+            return render_image(W, H, fp, bg, pass);
+        };
         const auto offsets = build_offsets(camera_spp);
         const double gamma_eff = std::max(cp.gamma, 1e-6);
         if (cp.radiance) {
             // Average light, then display once.
             std::vector<LightSample> sum((size_t)W * (size_t)H), pass_light;
             for (const auto& off : offsets) {
-                render_image(W, H, fp, bg, use_bundles, solver_mode, chart, intg, ctl, 1,
-                             M_bh, Q_bh, Lam, intersection_mode, metal_kernel_mode, gpu_fp64,
-                             elliptic_fallback_black, anti_fireflies, cp, nullptr, debug_elliptic,
-                             pixel_offset_x + off.first, pixel_offset_y + off.second, bg_b,
-                             &pass_light);
+                subpixel(off, &pass_light);
                 if (pass_light.size() != sum.size()) break;   // a diagnostic view: no light
                 for (size_t i = 0; i < sum.size(); ++i) sum[i].add(pass_light[i], 1.0 / offsets.size());
             }
@@ -362,15 +392,7 @@ static std::vector<RGB> render_image(
         bool mixed_backends = false;
         for (size_t sidx = 0; sidx < offsets.size(); ++sidx) {
             const auto& off = offsets[sidx];
-            auto pass = render_image(
-                W, H, fp, bg, use_bundles, solver_mode, chart, intg,
-                ctl, 1, M_bh, Q_bh, Lam,
-                intersection_mode, metal_kernel_mode, gpu_fp64,
-                elliptic_fallback_black, anti_fireflies, cp,
-                nullptr, debug_elliptic,
-                pixel_offset_x + off.first,
-                pixel_offset_y + off.second,
-                bg_b);
+            auto pass = subpixel(off, nullptr);
             if (!first_backend) first_backend = last_render_backend;
             else mixed_backends = mixed_backends || std::strcmp(first_backend, last_render_backend) != 0;
             for (int i = 0; i < W * H; ++i) {
@@ -681,16 +703,18 @@ static std::vector<RGB> render_image(
 // the palettes return tone-mapped colours, and the sky is a photograph that is
 // never tone mapped, so a radiance average would need radiance from both).
 static std::vector<RGB> render_reference_grid(int n, int W, int H, const FrameParams& fp,
-                                              const BackgroundImage& bg, RaySolverMode solver_mode,
-                                              CoordinateChart chart, Integrator intg,
-                                              const IntegratorControls& ctl, double M_bh,
-                                              double Q_bh, double Lam, const ColorParams& cp) {
+                                              const BackgroundImage& bg, RenderOptions options) {
+    const auto& cp = options.cp;
+    auto sample = [&](int i, int j, std::vector<LightSample>* light) {
+        options.pixel_offset_x = (i + 0.5) / n - 0.5;
+        options.pixel_offset_y = (j + 0.5) / n - 0.5;
+        options.light_out = light;
+        return render_image(W, H, fp, bg, options);
+    };
     if (cp.radiance) {   // the reference of the radiance pipeline averages light
         std::vector<LightSample> sum(size_t(W) * size_t(H)), l;
         for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) {
-            render_image(W, H, fp, bg, false, solver_mode, chart, intg, ctl, 1, M_bh, Q_bh, Lam,
-                         IntersectionMode::HERMITE, 0, false, false, false, cp, nullptr, false,
-                         (i + 0.5) / n - 0.5, (j + 0.5) / n - 0.5, nullptr, &l);
+            sample(i, j, &l);
             for (size_t k = 0; k < sum.size() && k < l.size(); ++k) sum[k].add(l[k], 1.0 / (n * n));
         }
         std::vector<RGB> out(sum.size());
@@ -699,10 +723,7 @@ static std::vector<RGB> render_reference_grid(int n, int W, int H, const FramePa
     }
     LinearAccumulator acc(size_t(W) * size_t(H), cp.gamma);
     for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) {
-        const auto pass = render_image(W, H, fp, bg, false, solver_mode, chart, intg, ctl, 1,
-                                       M_bh, Q_bh, Lam, IntersectionMode::HERMITE, 0, false, false,
-                                       false, cp, nullptr, false,
-                                       (i + 0.5) / n - 0.5, (j + 0.5) / n - 0.5);
+        const auto pass = sample(i, j, nullptr);
         for (size_t k = 0; k < pass.size(); ++k) acc.add(k, pass[k]);
     }
     std::vector<RGB> out(size_t(W) * size_t(H));

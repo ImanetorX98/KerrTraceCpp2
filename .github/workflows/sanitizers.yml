@@ -1,0 +1,19 @@
+name: CPU sanitizers
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: CPU check
+        type: choice
+        options: [memory, threads]
+        required: true
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash tools/sanitize.sh "${{ inputs.mode }}"
+        env:
+          CXX: clang++

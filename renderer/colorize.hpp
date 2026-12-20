@@ -4,19 +4,28 @@
 // Part of the single-translation-unit renderer included by main.cpp;
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
+#include "parallel.hpp"
 #include "palettes.hpp"
 #include "background.hpp"
 
-static const std::vector<FootprintSample>& footprint_pattern(int rings, double sigma) {
-    static std::vector<FootprintSample> cache;
-    static int cached_rings = -1;
-    static double cached_sigma = -1.0;
-    if (rings == cached_rings && sigma == cached_sigma) return cache;
+// Each worker owns its output rows. Avoid launching a team for small tiles.
+template<class ShadePixel>
+static void colorize_pixels(int width, int height, ShadePixel shade) {
+    if (height < 4 || size_t(width) * height < 4096) {
+        for (int i = 0; i < width * height; ++i) shade(i);
+        return;
+    }
+    parallel_rows(height, [&](int row) {
+        const int end = (row + 1) * width;
+        for (int i = row * width; i < end; ++i) shade(i);
+    });
+}
 
-    cache.clear();
+static std::vector<FootprintSample> make_footprint_pattern(int rings, double sigma) {
+    std::vector<FootprintSample> pattern;
     const int n_rings = std::max(0, rings);
     const double sig = std::max(1e-3, sigma);
-    cache.push_back({0.0, 0.0, 1.0});
+    pattern.push_back({0.0, 0.0, 1.0});
     for (int ring = 1; ring <= n_rings; ++ring) {
         const double rad = double(ring) / double(n_rings);
         const int n_pts = 6 * ring;                  // denser rings further out
@@ -24,15 +33,13 @@ static const std::vector<FootprintSample>& footprint_pattern(int rings, double s
         for (int k = 0; k < n_pts; ++k) {
             const double ang = 2.0 * M_PI * (double(k) + 0.5*double(ring % 2))
                              / double(n_pts);
-            cache.push_back({rad * std::cos(ang), rad * std::sin(ang), w});
+            pattern.push_back({rad * std::cos(ang), rad * std::sin(ang), w});
         }
     }
     double tot = 0.0;
-    for (const FootprintSample& fs : cache) tot += fs.w;
-    if (tot > 0.0) for (FootprintSample& fs : cache) fs.w /= tot;
-    cached_rings = rings;
-    cached_sigma = sigma;
-    return cache;
+    for (const FootprintSample& fs : pattern) tot += fs.w;
+    if (tot > 0.0) for (FootprintSample& fs : pattern) fs.w /= tot;
+    return pattern;
 }
 
 // --ring-tint: a disk colour moved towards a hue per ring order (n = 1 icy
@@ -121,6 +128,9 @@ static std::vector<RGB> colorize_buffer(
     // For an escaping ray the footprint fields hold (dtheta, dphi) on the
     // celestial sphere, so the background can be averaged over the area the
     // pixel really sees instead of point-sampled at its centre.
+    const auto pattern = cp.bundle_filter
+        ? make_footprint_pattern(cp.bundle_filter_rings, cp.bundle_filter_sigma)
+        : std::vector<FootprintSample>{};
     auto sample_sky = [&](const BackgroundImage& img, const GeoPixel& p) -> RGB {
         const bool has_fp =
             cp.bundle_filter &&
@@ -133,19 +143,17 @@ static std::vector<RGB> colorize_buffer(
             if (!has_fp) img.sample_light(p.theta_esc, p.phi_esc, l);
             else img.sample_light_footprint(p.theta_esc, p.phi_esc, p.sky_dth_a, p.sky_dph_a,
                                             p.sky_dth_b, p.sky_dph_b,
-                                            footprint_pattern(cp.bundle_filter_rings,
-                                                              cp.bundle_filter_sigma), l);
+                                            pattern, l);
             return light_to_display(Light{l[0], l[1], l[2]}, cp);
         }
         if (!has_fp) return img.sample(p.theta_esc, p.phi_esc);
         return img.sample_footprint(p.theta_esc, p.phi_esc,
                                     p.sky_dth_a, p.sky_dph_a,
                                     p.sky_dth_b, p.sky_dph_b,
-                                    footprint_pattern(cp.bundle_filter_rings,
-                                                      cp.bundle_filter_sigma));
+                                    pattern);
     };
 
-    for (int i = 0; i < W*H; ++i) {
+    colorize_pixels(W, H, [&](int i) {
         const GeoPixel& p = geo[i];
         if (p.outcome == 1) {
             RGB disk_col{};
@@ -185,10 +193,8 @@ static std::vector<RGB> colorize_buffer(
                 // offsets from its centre reach half a pixel each way.
                 const double ha_r = 0.5*double(p.fp_dr_a),  ha_p = 0.5*double(p.fp_dphi_a);
                 const double hb_r = 0.5*double(p.fp_dr_b),  hb_p = 0.5*double(p.fp_dphi_b);
-                const std::vector<FootprintSample>& pat =
-                    footprint_pattern(cp.bundle_filter_rings, cp.bundle_filter_sigma);
                 double acc_r = 0.0, acc_g = 0.0, acc_b = 0.0;
-                for (const FootprintSample& fs : pat) {
+                for (const FootprintSample& fs : pattern) {
                     const double rr = p.r        + fs.s*ha_r + fs.t*hb_r;
                     const double pp = p.phi_disk + fs.s*ha_p + fs.t*hb_p;
                     const RGB c = shade_at(rr, pp, p.redshift);
@@ -242,7 +248,7 @@ static std::vector<RGB> colorize_buffer(
                 image[i] = sample_sky(bgB, p);
         } else if (p.outcome == 0 && !bg.px.empty())
             image[i] = sample_sky(bg, p);
-    }
+    });
     return image;
 }
 
@@ -292,6 +298,9 @@ static std::vector<LightSample> colorize_light(
     a_bh = disk_orbit_spin(a_bh, cp.disk_sense);
     const double flux_ref = disk_flux_reference(r_isco, r_disk_out, a_bh, cp);
     const double gam = std::max(cp.gamma, 1e-6);
+    const auto pattern = cp.bundle_filter
+        ? make_footprint_pattern(cp.bundle_filter_rings, cp.bundle_filter_sigma)
+        : std::vector<FootprintSample>{};
     auto sky_of = [&](const BackgroundImage& img, const GeoPixel& p, double w, LightSample& s) {
         if (img.px.empty() || w <= 0.0) return;
         const bool has_fp0 =
@@ -305,8 +314,7 @@ static std::vector<LightSample> colorize_light(
             if (!has_fp0) img.sample_light(p.theta_esc, p.phi_esc, l);
             else img.sample_light_footprint(p.theta_esc, p.phi_esc, p.sky_dth_a, p.sky_dph_a,
                                             p.sky_dth_b, p.sky_dph_b,
-                                            footprint_pattern(cp.bundle_filter_rings,
-                                                              cp.bundle_filter_sigma), l);
+                                            pattern, l);
             s.disk.r += w * l[0]; s.disk.g += w * l[1]; s.disk.b += w * l[2];
             return;
         }
@@ -319,13 +327,13 @@ static std::vector<LightSample> colorize_light(
         const RGB c = !has_fp ? img.sample(p.theta_esc, p.phi_esc)
             : img.sample_footprint(p.theta_esc, p.phi_esc, p.sky_dth_a, p.sky_dph_a,
                                    p.sky_dth_b, p.sky_dph_b,
-                                   footprint_pattern(cp.bundle_filter_rings, cp.bundle_filter_sigma));
+                                   pattern);
         s.sky[0] += w * sky_linear(c.r, gam);
         s.sky[1] += w * sky_linear(c.g, gam);
         s.sky[2] += w * sky_linear(c.b, gam);
     };
     const BackgroundImage& bgB = (bg_b && !bg_b->px.empty()) ? *bg_b : bg;
-    for (int i = 0; i < W * H; ++i) {
+    colorize_pixels(W, H, [&](int i) {
         const GeoPixel& p = geo[i];
         LightSample& s = out[i];
         if (p.outcome == 1) {
@@ -354,8 +362,7 @@ static std::vector<LightSample> colorize_light(
             } else {
                 const double ha_r = 0.5*double(p.fp_dr_a), ha_p = 0.5*double(p.fp_dphi_a);
                 const double hb_r = 0.5*double(p.fp_dr_b), hb_p = 0.5*double(p.fp_dphi_b);
-                for (const FootprintSample& fs : footprint_pattern(cp.bundle_filter_rings,
-                                                                   cp.bundle_filter_sigma)) {
+                for (const FootprintSample& fs : pattern) {
                     const Light l = light_at(p.r + fs.s*ha_r + fs.t*hb_r,
                                              p.phi_disk + fs.s*ha_p + fs.t*hb_p, p.redshift);
                     L1.r += fs.w * l.r; L1.g += fs.w * l.g; L1.b += fs.w * l.b;
@@ -386,6 +393,6 @@ static std::vector<LightSample> colorize_light(
         } else if (p.outcome == 0) {
             sky_of(bg, p, 1.0, s);
         }
-    }
+    });
     return out;
 }

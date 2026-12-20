@@ -41,9 +41,11 @@ int main() {
                     colors.radial_profile=DiskRadialProfile::PHYSICAL_NT;
                 }
                 const BackgroundImage& sky = variant>=4 ? grey : background;
-                auto gpu=render_image(width,height,fv,sky,false,RaySolverMode::STANDARD,
-                    chart,Integrator::RK4_DOUBLING,controls,1,1,0,0,
-                    IntersectionMode::HERMITE,0,false,false,false,colors);
+                RenderOptions renderOptions1;
+                renderOptions1.chart = chart;
+                renderOptions1.ctl = controls;
+                renderOptions1.cp = colors;
+                auto gpu=render_image(width, height, fv, sky, renderOptions1);
                 if (std::string(last_render_backend)!="gpu-metal") {
                     std::cerr << "The Metal test must run on the GPU, not a CPU fallback\n";
                     return 1;
@@ -111,9 +113,12 @@ int main() {
             {CoordinateChart::BL, RaySolverMode::SEMI_ANALYTIC}, {CoordinateChart::BL, RaySolverMode::ELLIPTIC_CLOSED}};
         for (const auto& [chart, solver] : paths) {
             ColorParams colors; colors.ring_order_view=true;
-            auto gpu=render_image(width,height,frame,background,false,solver,
-                chart,Integrator::RK4_DOUBLING,controls,1,1,0,0,
-                IntersectionMode::HERMITE,0,false,false,false,colors);
+            RenderOptions renderOptions2;
+            renderOptions2.solver_mode = solver;
+            renderOptions2.chart = chart;
+            renderOptions2.ctl = controls;
+            renderOptions2.cp = colors;
+            auto gpu=render_image(width, height, frame, background, renderOptions2);
             const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
             KGeoMeta meta;
             auto geo=trace_geodesics(width,height,frame,false,solver,
@@ -157,8 +162,12 @@ int main() {
             for (const auto& [chart, solver, img, name] : paths) {
                 const BackgroundImage& sky_img=*img;
                 ColorParams colors;
-                auto gpu=render_image(width,height,frame,sky_img,false,solver,chart,Integrator::RK4_DOUBLING,
-                    controls,1,1,0,0,IntersectionMode::HERMITE,0,false,false,false,colors);
+                RenderOptions renderOptions3;
+                renderOptions3.solver_mode = solver;
+                renderOptions3.chart = chart;
+                renderOptions3.ctl = controls;
+                renderOptions3.cp = colors;
+                auto gpu=render_image(width, height, frame, sky_img, renderOptions3);
                 const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
                 KGeoMeta meta;
                 auto geo=trace_geodesics(width,height,frame,false,solver,chart,Integrator::RK4_DOUBLING,
@@ -187,9 +196,11 @@ int main() {
         {
             ColorParams colors; colors.palette=DiskPalette::INTERSTELLAR;
             auto gpu_at=[&](int k){ colors.ring_refine=k;
-                return render_image(width,height,frame,background,false,RaySolverMode::STANDARD,
-                    CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,1,1,0,0,
-                    IntersectionMode::HERMITE,0,false,false,false,colors); };
+                RenderOptions renderOptions4;
+                renderOptions4.chart = CoordinateChart::BL;
+                renderOptions4.ctl = controls;
+                renderOptions4.cp = colors;
+                return render_image(width, height, frame, background, renderOptions4); };
             const auto g1=gpu_at(1);
             const auto g4=gpu_at(4);
             const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
@@ -225,14 +236,18 @@ int main() {
         {
             ColorParams colors; colors.palette=DiskPalette::INTERSTELLAR; colors.ring_refine=4;
             colors.radiance=true;
-            const auto gpu=render_image(width,height,frame,background,false,RaySolverMode::STANDARD,
-                CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,1,1,0,0,
-                IntersectionMode::HERMITE,0,false,false,false,colors);
+            RenderOptions renderOptions5;
+            renderOptions5.chart = CoordinateChart::BL;
+            renderOptions5.ctl = controls;
+            renderOptions5.cp = colors;
+            const auto gpu=render_image(width, height, frame, background, renderOptions5);
             const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
             colors.radiance=false;
-            const auto gpu_colour=render_image(width,height,frame,background,false,RaySolverMode::STANDARD,
-                CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,1,1,0,0,
-                IntersectionMode::HERMITE,0,false,false,false,colors);
+            RenderOptions renderOptions6;
+            renderOptions6.chart = CoordinateChart::BL;
+            renderOptions6.ctl = controls;
+            renderOptions6.cp = colors;
+            const auto gpu_colour=render_image(width, height, frame, background, renderOptions6);
             colors.radiance=true;
             KGeoMeta meta;
             const auto geo=trace_geodesics(width,height,frame,false,RaySolverMode::STANDARD,
@@ -277,9 +292,11 @@ int main() {
                 CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,&colors,&meta);
             for(int radiance=0; radiance<2; ++radiance) {
                 colors.radiance=radiance; colors.ring_refine=radiance?4:1;
-                const auto gpu=render_image(width,height,frame,hsky,false,RaySolverMode::STANDARD,
-                    CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,1,1,0,0,
-                    IntersectionMode::HERMITE,0,false,false,false,colors);
+                RenderOptions renderOptions7;
+                renderOptions7.chart = CoordinateChart::BL;
+                renderOptions7.ctl = controls;
+                renderOptions7.cp = colors;
+                const auto gpu=render_image(width, height, frame, hsky, renderOptions7);
                 const bool on_gpu=std::string(last_render_backend)=="gpu-metal";
                 const auto cpu=colorize_and_refine(geo,width,height,frame,false,RaySolverMode::STANDARD,
                     CoordinateChart::BL,Integrator::RK4_DOUBLING,controls,0,0,1,0,0,colors,hsky,

@@ -78,8 +78,9 @@ int main() {
         IntegratorControls controls; controls.max_steps = 60000;
         auto render = [&](MetalMath mode) {
             metal_set_math(mode);
-            auto img = render_image(W, H, frame, sky, false, RaySolverMode::STANDARD, CoordinateChart::KS,
-                                    Integrator::RK4_DOUBLING, controls, 1, 1, 0, 0);
+            RenderOptions renderOptions1;
+            renderOptions1.ctl = controls;
+            auto img = render_image(W, H, frame, sky, renderOptions1);
             return std::make_pair(img, std::string(last_render_backend));
         };
         const auto safe = render(MetalMath::SAFE);

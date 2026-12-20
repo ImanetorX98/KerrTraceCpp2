@@ -22,7 +22,7 @@ import { FormsModule } from '@angular/forms';
             [attr.aria-valuetext]="display + (unit ? ' ' + unit : '')"
             (click)="startEdit()"
             (keydown)="onDisplayKeydown($event)">
-        {{ display }}<span class="ni-unit" *ngIf="unit"> {{unit}}</span>
+        {{ display }}<span class="ni-unit" *ngIf="unit">{{unit}}</span>
       </span>
 
       <input class="ni-edit" *ngIf="editing"
@@ -63,7 +63,7 @@ import { FormsModule } from '@angular/forms';
     }
 
     .ni-btn {
-      width: 28px;
+      width: 24px;
       height: 100%;
       background: transparent;
       border: none;
@@ -104,7 +104,9 @@ import { FormsModule } from '@angular/forms';
       color: #f0f0f0;
       cursor: text;
       user-select: none;
-      padding: 0 4px;
+      padding: 0 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
       white-space: nowrap;
       outline: none;
 
@@ -122,7 +124,7 @@ import { FormsModule } from '@angular/forms';
       .ni-unit {
         font-size: 11px;
         color: #555;
-        margin-left: 2px;
+        margin-left: 4px;
       }
     }
 

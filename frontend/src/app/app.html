@@ -56,19 +56,11 @@
       <!-- Scene mode -->
       <div class="panel" style="margin-bottom:14px">
         <h2>Scene</h2>
-        <div style="display:flex;gap:6px;margin-bottom:14px">
-          <button class="backend-btn"
-                  [class.active]="params.scene_mode === 'black_hole'"
-                  (click)="setSceneMode('black_hole')">
-            <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px">blur_on</mat-icon>
-            Black Hole
-          </button>
-          <button class="backend-btn"
-                  [class.active]="params.scene_mode === 'wormhole'"
-                  (click)="setSceneMode('wormhole')">
-            <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px">lens_blur</mat-icon>
-            Wormhole
-          </button>
+        <div class="scene-picker" role="group" aria-label="Scene">
+          <button *ngFor="let scene of scenes" class="backend-btn"
+                  [class.active]="selectedScene === scene.id"
+                  [attr.aria-pressed]="selectedScene === scene.id"
+                  (click)="setSceneMode(scene.id)">{{ scene.label }}</button>
         </div>
 
         <!-- Black hole params -->
@@ -116,16 +108,9 @@
             <label>Disco di accrescimento</label>
             <button class="switch" type="button" tabindex="-1" [class.on]="params.disk_visible"></button>
           </div>
-          <div class="switch-row"
-               matTooltip="Buco bianco: lo stesso spaziotempo del buco nero, ma dall'orizzonte la luce esce invece di entrare. L'ombra diventa luminosa: bianco-azzurra al centro, rossa al bordo. Gira sulla CPU."
-               tabindex="0" role="switch" [attr.aria-checked]="params.white_hole"
-               (click)="setWhiteHole(!params.white_hole)"
-               (keydown.enter)="setWhiteHole(!params.white_hole)"
-               (keydown.space)="$event.preventDefault(); setWhiteHole(!params.white_hole)">
-            <label>Buco bianco{{ params.white_hole ? ' — usa la CPU' : '' }}</label>
-            <button class="switch" type="button" tabindex="-1" [class.on]="params.white_hole"></button>
-          </div>
+
           <ng-container *ngIf="params.white_hole">
+            <small>White Hole · CPU</small>
             <div class="param-row"
                  matTooltip="Temperatura della materia che esce dal buco bianco. Al centro si vede circa il doppio (più azzurra), al bordo un quarto (rossa).">
               <label>Temperatura</label>
@@ -164,9 +149,12 @@
           </div>
           <div style="margin-top:8px">
             <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:6px">Universe B background</div>
+            <div *ngIf="!params.bg_b && params.background === 'black.png'" style="color:#e5b459;font-size:12px">
+              Entrambi i cieli sono neri. Scegli uno sfondo per l’universo A o B.
+            </div>
             <mat-select [(ngModel)]="params.bg_b" placeholder="Same as A"
                         style="width:100%;font-size:13px">
-              <mat-option value="">Same as Universe A</mat-option>
+              <mat-option value="">Same as Universe A ({{ params.background === 'black.png' ? 'Black' : params.background }})</mat-option>
               <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg"><span [innerHTML]="bg"></span></mat-option>
             </mat-select>
           </div>
@@ -220,6 +208,7 @@
             <button *ngFor="let b of (info?.backends ?? ['cpu'])"
                     class="backend-btn"
                     [class.active]="params.backend === b"
+                    [disabled]="params.white_hole && b !== 'cpu'"
                     (click)="setBackend(b)">
               <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px"
                         [fontIcon]="b === 'metal' ? 'memory' : b === 'cuda' ? 'developer_board' : 'computer'">
@@ -424,7 +413,7 @@
 
         <hr class="divider">
 
-        <h2>Background HDRI</h2>
+        <h2>{{ params.wormhole ? 'Universe A background' : 'Background HDRI' }}</h2>
         <mat-select [(ngModel)]="params.background" placeholder="Black"
                     style="width:100%;font-size:13px">
           <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg">

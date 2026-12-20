@@ -295,141 +295,57 @@ endif()
 include(CPack)
 
 if(BUILD_TESTING)
-    add_executable(kerrtrace_contour_metrics_tests tests/contour_metrics_tests.cpp)
-    target_compile_options(kerrtrace_contour_metrics_tests PRIVATE -O2 -Wall -Wextra)
-    add_test(NAME kerrtrace.contour_metrics COMMAND kerrtrace_contour_metrics_tests)
+    function(kt_add_test name source)
+        cmake_parse_arguments(TEST "INCLUDE_RENDERER;SOURCE_DIR;OPTIMIZE_O3" "TIMEOUT" "ARGS" ${ARGN})
+        set(target kerrtrace_${source})
+        add_executable(${target} tests/${source}.cpp)
+        target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR})
+        if(TEST_OPTIMIZE_O3)
+            target_compile_options(${target} PRIVATE -O3)
+        else()
+            target_compile_options(${target} PRIVATE -O2)
+        endif()
+        target_compile_options(${target} PRIVATE -Wall -Wextra)
+        if(TEST_INCLUDE_RENDERER)
+            target_compile_options(${target} PRIVATE -Wno-unused-function)
+        endif()
+        if(TEST_SOURCE_DIR)
+            target_compile_definitions(${target} PRIVATE KERRTRACE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+        endif()
+        add_test(NAME kerrtrace.${name} COMMAND ${target} ${TEST_ARGS})
+        if(TEST_TIMEOUT)
+            set_tests_properties(kerrtrace.${name} PROPERTIES TIMEOUT ${TEST_TIMEOUT})
+        endif()
+    endfunction()
 
-    add_executable(kerrtrace_core_tests tests/core_tests.cpp)
-    target_include_directories(kerrtrace_core_tests PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_core_tests PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra>)
-    add_test(NAME kerrtrace.core COMMAND kerrtrace_core_tests)
+    kt_add_test(contour_metrics contour_metrics_tests)
 
-    add_executable(kerrtrace_bump_detector tests/bump_detector.cpp)
-    target_include_directories(kerrtrace_bump_detector PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_bump_detector PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra>)
-    add_test(NAME kerrtrace.bump_detector COMMAND kerrtrace_bump_detector --self-test)
+    kt_add_test(core core_tests)
 
-    add_executable(kerrtrace_spin_orientation_regression
-        tests/spin_orientation_regression.cpp)
-    target_include_directories(kerrtrace_spin_orientation_regression
-        PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_spin_orientation_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra>)
-    add_test(NAME kerrtrace.spin_orientation
-        COMMAND kerrtrace_spin_orientation_regression $<TARGET_FILE:kerr_tracer>)
+    kt_add_test(bump_detector bump_detector ARGS --self-test)
 
-    add_executable(kerrtrace_ray_bundle_regression
-        tests/ray_bundle_regression.cpp)
-    target_include_directories(kerrtrace_ray_bundle_regression
-        PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_ray_bundle_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra>)
-    add_test(NAME kerrtrace.ray_bundle
-        COMMAND kerrtrace_ray_bundle_regression $<TARGET_FILE:kerr_tracer>)
+    kt_add_test(spin_orientation spin_orientation_regression ARGS $<TARGET_FILE:kerr_tracer>)
+
+    kt_add_test(ray_bundle ray_bundle_regression ARGS $<TARGET_FILE:kerr_tracer>)
     # Three renders of a 320x180 frame: ~6 s when correct. The ceiling is here so
     # a non-terminating bundle fails the suite instead of hanging it.
     set_tests_properties(kerrtrace.ray_bundle PROPERTIES TIMEOUT 1200)
 
-    add_executable(kerrtrace_chart_consistency_regression
-        tests/chart_consistency_regression.cpp)
-    target_include_directories(kerrtrace_chart_consistency_regression
-        PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_chart_consistency_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra>)
-    add_test(NAME kerrtrace.chart_consistency
-        COMMAND kerrtrace_chart_consistency_regression $<TARGET_FILE:kerr_tracer>)
-    set_tests_properties(kerrtrace.chart_consistency PROPERTIES TIMEOUT 900)
-    add_executable(kerrtrace_audit_regression tests/audit_regression.cpp)
-    target_include_directories(kerrtrace_audit_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_audit_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O3 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.audit COMMAND kerrtrace_audit_regression)
-    set_tests_properties(kerrtrace.audit PROPERTIES TIMEOUT 120)
-    add_executable(kerrtrace_elliptic_regression tests/elliptic_regression.cpp)
-    target_include_directories(kerrtrace_elliptic_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_elliptic_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.elliptic COMMAND kerrtrace_elliptic_regression)
-    set_tests_properties(kerrtrace.elliptic PROPERTIES TIMEOUT 300)
-    add_executable(kerrtrace_separable_regression tests/separable_regression.cpp)
-    target_include_directories(kerrtrace_separable_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_separable_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.separable COMMAND kerrtrace_separable_regression)
-    set_tests_properties(kerrtrace.separable PROPERTIES TIMEOUT 300)
-    add_executable(kerrtrace_golden_regression tests/golden_regression.cpp)
-    target_include_directories(kerrtrace_golden_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_golden_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.golden COMMAND kerrtrace_golden_regression
-        ${CMAKE_SOURCE_DIR}/tests/golden/phase1_rays.txt)
-    set_tests_properties(kerrtrace.golden PROPERTIES TIMEOUT 300)
-    add_executable(kerrtrace_ring_order_regression tests/ring_order_regression.cpp)
-    target_include_directories(kerrtrace_ring_order_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_ring_order_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.ring_order COMMAND kerrtrace_ring_order_regression)
-    set_tests_properties(kerrtrace.ring_order PROPERTIES TIMEOUT 600)
-    add_executable(kerrtrace_sky_direction_regression tests/sky_direction_regression.cpp)
-    target_include_directories(kerrtrace_sky_direction_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_sky_direction_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    target_compile_definitions(kerrtrace_sky_direction_regression PRIVATE
-        KERRTRACE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-    add_test(NAME kerrtrace.sky_direction COMMAND kerrtrace_sky_direction_regression)
-    set_tests_properties(kerrtrace.sky_direction PROPERTIES TIMEOUT 600)
-    add_executable(kerrtrace_magnif_regression tests/magnif_regression.cpp)
-    target_include_directories(kerrtrace_magnif_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_magnif_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.magnif COMMAND kerrtrace_magnif_regression)
-    set_tests_properties(kerrtrace.magnif PROPERTIES TIMEOUT 600)
-    add_executable(kerrtrace_disk_sense_regression tests/disk_sense_regression.cpp)
-    target_include_directories(kerrtrace_disk_sense_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_disk_sense_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.disk_sense COMMAND kerrtrace_disk_sense_regression)
-    set_tests_properties(kerrtrace.disk_sense PROPERTIES TIMEOUT 600)
-    add_executable(kerrtrace_multi_hit_regression tests/multi_hit_regression.cpp)
-    target_include_directories(kerrtrace_multi_hit_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_multi_hit_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.multi_hit COMMAND kerrtrace_multi_hit_regression)
-    set_tests_properties(kerrtrace.multi_hit PROPERTIES TIMEOUT 600)
-    add_executable(kerrtrace_filter_regression tests/filter_regression.cpp)
-    target_include_directories(kerrtrace_filter_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_filter_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    target_compile_definitions(kerrtrace_filter_regression PRIVATE
-        KERRTRACE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-    add_test(NAME kerrtrace.filter COMMAND kerrtrace_filter_regression)
-    set_tests_properties(kerrtrace.filter PROPERTIES TIMEOUT 900)
-    add_executable(kerrtrace_radiance_regression tests/radiance_regression.cpp)
-    target_include_directories(kerrtrace_radiance_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_radiance_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    target_compile_definitions(kerrtrace_radiance_regression PRIVATE
-        KERRTRACE_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
-    add_test(NAME kerrtrace.radiance COMMAND kerrtrace_radiance_regression)
-    set_tests_properties(kerrtrace.radiance PROPERTIES TIMEOUT 900)
-    add_executable(kerrtrace_hdr_sky_regression tests/hdr_sky_regression.cpp)
-    target_include_directories(kerrtrace_hdr_sky_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_hdr_sky_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.hdr_sky COMMAND kerrtrace_hdr_sky_regression)
-    add_executable(kerrtrace_kerr_shadow_regression tests/kerr_shadow_regression.cpp)
-    target_include_directories(kerrtrace_kerr_shadow_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_kerr_shadow_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.kerr_shadow COMMAND kerrtrace_kerr_shadow_regression)
-    set_tests_properties(kerrtrace.kerr_shadow PROPERTIES TIMEOUT 900)
-    add_executable(kerrtrace_white_hole_regression tests/white_hole_regression.cpp)
-    target_include_directories(kerrtrace_white_hole_regression PRIVATE ${CMAKE_SOURCE_DIR})
-    target_compile_options(kerrtrace_white_hole_regression PRIVATE
-        $<$<COMPILE_LANGUAGE:CXX>:-O2 -Wall -Wextra -Wno-unused-function>)
-    add_test(NAME kerrtrace.white_hole COMMAND kerrtrace_white_hole_regression)
+    kt_add_test(chart_consistency chart_consistency_regression TIMEOUT 900 ARGS $<TARGET_FILE:kerr_tracer>)
+    kt_add_test(audit audit_regression OPTIMIZE_O3 INCLUDE_RENDERER TIMEOUT 120)
+    kt_add_test(elliptic elliptic_regression INCLUDE_RENDERER TIMEOUT 300)
+    kt_add_test(separable separable_regression INCLUDE_RENDERER TIMEOUT 300)
+    kt_add_test(golden golden_regression INCLUDE_RENDERER TIMEOUT 300 ARGS ${CMAKE_SOURCE_DIR}/tests/golden/phase1_rays.txt)
+    kt_add_test(ring_order ring_order_regression INCLUDE_RENDERER TIMEOUT 600)
+    kt_add_test(sky_direction sky_direction_regression INCLUDE_RENDERER SOURCE_DIR TIMEOUT 600)
+    kt_add_test(magnif magnif_regression INCLUDE_RENDERER TIMEOUT 600)
+    kt_add_test(disk_sense disk_sense_regression INCLUDE_RENDERER TIMEOUT 600)
+    kt_add_test(multi_hit multi_hit_regression INCLUDE_RENDERER TIMEOUT 600)
+    kt_add_test(filter filter_regression INCLUDE_RENDERER SOURCE_DIR TIMEOUT 900)
+    kt_add_test(radiance radiance_regression INCLUDE_RENDERER SOURCE_DIR TIMEOUT 900)
+    kt_add_test(hdr_sky hdr_sky_regression INCLUDE_RENDERER)
+    kt_add_test(kerr_shadow kerr_shadow_regression INCLUDE_RENDERER TIMEOUT 900)
+    kt_add_test(white_hole white_hole_regression INCLUDE_RENDERER)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
         add_test(NAME kerrtrace.cli COMMAND ${Python3_EXECUTABLE}

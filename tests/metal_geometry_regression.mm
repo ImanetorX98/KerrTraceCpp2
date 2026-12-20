@@ -41,9 +41,13 @@ int main() {
         IntegratorControls controls; controls.max_steps = 60000;
         auto render = [&](const ColorParams& cp, CoordinateChart chart, bool bundles,
                           std::vector<GeoPixel>* geo) {
-            return render_image(W, H, frame, sky, bundles, RaySolverMode::STANDARD, chart,
-                                Integrator::RK4_DOUBLING, controls, 1, 1, 0, 0,
-                                IntersectionMode::HERMITE, 0, false, false, false, cp, geo);
+            RenderOptions renderOptions1;
+            renderOptions1.use_bundles = bundles;
+            renderOptions1.chart = chart;
+            renderOptions1.ctl = controls;
+            renderOptions1.cp = cp;
+            renderOptions1.geo_out = geo;
+            return render_image(W, H, frame, sky, renderOptions1);
         };
 
         for (auto chart : {CoordinateChart::BL, CoordinateChart::KS}) {
