@@ -38,7 +38,13 @@ jobs:
           path: kokkos-src
           persist-credentials: false
       - name: Compile CUDA renderer and tests without a GPU
-        run: bash tools/check_kokkos.sh cuda
+        run: |
+          set -o pipefail
+          bash tools/check_kokkos.sh cuda 2>&1 | tee nvcc.log
+          if grep -E 'warning #200(11|13)-D' nvcc.log; then
+            echo "::error::NVCC detected a host/device call mismatch"
+            exit 1
+          fi
       - name: Verify embedded Ampere device code
         run: |
           cuobjdump --list-elf build-kokkos-cuda/app/kerr_tracer | tee cuda-images.txt

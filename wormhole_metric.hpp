@@ -56,15 +56,15 @@ struct DnegProfile {
     double r_prime;  ///< dr/dℓ
 };
 
-inline DnegProfile dneg_profile(double l, const DnegParams& p) {
+KT_RAY_INLINE DnegProfile dneg_profile(double l, const DnegParams& p) {
     const double abs_l = l >= 0.0 ? l : -l;
     if (abs_l <= p.a) {
         return {p.rho, 0.0};
     }
     const double pi_M   = M_PI * p.M_lens;
     const double x      = 2.0 * (abs_l - p.a) / pi_M;
-    const double atan_x = std::atan(x);
-    const double r      = p.rho + p.M_lens * (x * atan_x - 0.5 * std::log(1.0 + x * x));
+    const double atan_x = ::atan(x);
+    const double r      = p.rho + p.M_lens * (x * atan_x - 0.5 * ::log(1.0 + x * x));
     const double sgn    = l >= 0.0 ? 1.0 : -1.0;
     // dr/dℓ = (2/π)·arctan(2(|ℓ|−a)/(πM))·sgn(ℓ)   [James & Thorne 2015, note 19]
     // NOTE: the 1/M of dx/d|ℓ| cancels against the M prefactor of r(ℓ); do NOT divide by M here.
@@ -84,7 +84,7 @@ struct WormholeState {
 };
 
 // ── Hamiltonian RHS  ──────────────────────────────────────────
-inline void geodesic_rhs_wormhole(const WormholeState& s, const DnegParams& p,
+KT_RAY_INLINE void geodesic_rhs_wormhole(const WormholeState& s, const DnegParams& p,
                                    double& dl,      double& dtheta,  double& dphi,
                                    double& dp_l,    double& dp_theta)
 {
@@ -94,8 +94,8 @@ inline void geodesic_rhs_wormhole(const WormholeState& s, const DnegParams& p,
     const double r2 = r * r;
     const double r3 = r2 * r;
 
-    const double sin_t = std::sin(s.theta);
-    const double cos_t = std::cos(s.theta);
+    const double sin_t = ::sin(s.theta);
+    const double cos_t = ::cos(s.theta);
     const double sin2  = sin_t * sin_t;
     const double sin2g = sin2 > 1e-20 ? sin2 : 1e-20;  // guard at poles
     const double L2    = s.L * s.L;
@@ -104,7 +104,7 @@ inline void geodesic_rhs_wormhole(const WormholeState& s, const DnegParams& p,
     dtheta   = s.p_theta / r2;
     dphi     = s.L / (r2 * sin2g);
     dp_l     = (rp / r3) * (s.p_theta * s.p_theta + L2 / sin2g);
-    dp_theta = L2 * cos_t / (r2 * sin2g * (std::abs(sin_t) > 1e-10 ? sin_t : 1e-10));
+    dp_theta = L2 * cos_t / (r2 * sin2g * (::fabs(sin_t) > 1e-10 ? sin_t : 1e-10));
 }
 
 // ── Null constraint: H residual (diagnostic / monitoring) ────
@@ -119,7 +119,7 @@ inline double wormhole_hamiltonian(const WormholeState& s, const DnegParams& p) 
 }
 
 // ── Classic RK4 single step ───────────────────────────────────
-inline void rk4_step_wormhole(const DnegParams& p, WormholeState& s, double h) {
+KT_RAY_INLINE void rk4_step_wormhole(const DnegParams& p, WormholeState& s, double h) {
     double y[] = {s.l, s.theta, s.phi, s.p_l, s.p_theta};
     kt::rk4_advance<true>(y, h, [&](const double* x, double* k) {
         const WormholeState stage{x[0], x[1], x[2], x[3], x[4], s.E, s.L};
@@ -135,7 +135,7 @@ inline void rk4_step_wormhole(const DnegParams& p, WormholeState& s, double h) {
 // ── Adaptive RK4 via step-doubling (Richardson extrapolation) ─
 // Same algorithm as geodesic.hpp::rk4_adaptive — Richardson factor = 2⁴−1 = 15.
 // Returns true on accepted step; h updated in place.
-inline bool rk4_adaptive_wormhole(const DnegParams& p, WormholeState& s,
+KT_RAY_INLINE bool rk4_adaptive_wormhole(const DnegParams& p, WormholeState& s,
                                    double& h, double tol = 1e-7) {
     return kt::rk4_doubling<kt::StepPolicy::Wormhole>(s, h, tol,
         [&](WormholeState& x, double dt) {
@@ -143,7 +143,7 @@ inline bool rk4_adaptive_wormhole(const DnegParams& p, WormholeState& s,
             return true;
         },
         [&](const WormholeState& sA, const WormholeState& sB) {
-            return std::sqrt(
+            return ::sqrt(
                 (sA.l       - sB.l)       * (sA.l       - sB.l)       +
                 (sA.theta   - sB.theta)   * (sA.theta   - sB.theta)   +
                 (sA.p_l     - sB.p_l)     * (sA.p_l     - sB.p_l)     +

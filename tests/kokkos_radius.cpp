@@ -1,3 +1,5 @@
+#include "renderer/separable_steps.hpp"
+#include "wormhole_metric.hpp"
 #include "renderer/palette_math.hpp"
 #include "renderer/ks_events.hpp"
 #include "renderer/ray_frame.hpp"
@@ -65,6 +67,30 @@ static bool check_palettes() {
 
 int main() {
     Kokkos::ScopeGuard guard;
+    // Instantiate both adaptive callback chains in the selected execution space.
+    int bad_steps = 0;
+    Kokkos::parallel_reduce("RK4 chart callbacks", 16, KOKKOS_LAMBDA(int i, int& bad) {
+        const double l = (i - 8) * .5;
+        WormholeState wh{l,1.,0.,1.,0.,1.,0.};
+        double h = .01;
+        if (!rk4_adaptive_wormhole(DnegParams{},wh,h) ||
+            !(Kokkos::abs(wh.l - (l+.01)) < 1e-12 && wh.p_l == 1.)) ++bad;
+        // Schwarzschild circular photon orbit: E=1, Lz=sqrt(27), r=3M.
+        const double L = Kokkos::sqrt(27.);
+        const SeparableKerrConsts c{1.,0.,1.,L,0.};
+        SeparableState ray{3.,1.5707963267948966,0.,0.,0.};
+        h = .001*(i+1);
+        const double phi = h*L;
+        if (!rk4_adaptive_separable_kerr(c,ray,h) ||
+            !(Kokkos::abs(ray.r-3.) < 1e-12 && Kokkos::abs(ray.phi-phi) < 1e-12)) ++bad;
+        ray.phi = INFINITY;
+        h = .01;
+        if (rk4_adaptive_separable_kerr(c,ray,h) || h != .005) ++bad;
+    }, bad_steps);
+    if (bad_steps) {
+        std::cerr << "Invalid wormhole or separable RK4 steps: " << bad_steps << "\n";
+        return 1;
+    }
     if (!check_palettes()) return 1;
     for (size_t size : {0u, 1u, 257u, 4096u}) {
         std::vector<double> storage(size, 3.0);
