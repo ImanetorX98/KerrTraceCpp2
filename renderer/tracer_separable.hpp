@@ -1,4 +1,5 @@
 #pragma once
+#include "rk4_adaptive.hpp"
 #include "rk4.hpp"
 // Separable Kerr fast path (Q=0, Lambda=0).
 //
@@ -100,45 +101,22 @@ static bool rk4_step_separable_kerr(const SeparableKerrConsts& c, SeparableState
 // Step doubling; h is a Mino-time step.
 static bool rk4_adaptive_separable_kerr(const SeparableKerrConsts& c, SeparableState& s,
                                         double& h, double tol = 1e-8) {
-    const SeparableState s0 = s;
-
-    SeparableState sA = s0;
-    if (!rk4_step_separable_kerr(c, sA, h)) {
-        h *= 0.5;
-        return false;
-    }
-
-    SeparableState sB = s0;
-    if (!rk4_step_separable_kerr(c, sB, 0.5*h) ||
-        !rk4_step_separable_kerr(c, sB, 0.5*h)) {
-        h *= 0.5;
-        return false;
-    }
-
-    // Same phase-space norm as the BL integrator: p_r = ur/Delta, p_theta = uth.
-    const double delta = std::max(std::abs(kerr_sep_delta(c, sB.r)), 1e-14);
-    const double dpr = (sA.ur - sB.ur) / delta;
-    const double err = std::sqrt(
-        (sA.r     - sB.r)     * (sA.r     - sB.r) +
-        (sA.theta - sB.theta) * (sA.theta - sB.theta) +
-        (sA.phi   - sB.phi)   * (sA.phi   - sB.phi) +
-        dpr * dpr +
-        (sA.uth   - sB.uth)   * (sA.uth   - sB.uth)
-    ) / 15.0;
-
-    if (!std::isfinite(err)) {
-        h *= 0.5;
-        return false;
-    }
-
-    if (err < tol) {
-        s = sB;
-        h *= (err > 1e-14) ? std::min(4.0, 0.9 * std::pow(tol/err, 0.2)) : 4.0;
-        return true;
-    }
-
-    h *= std::max(0.1, 0.9 * std::pow(tol/err, 0.25));
-    return false;
+    return kt::rk4_doubling<kt::StepPolicy::Mino>(s, h, tol,
+        [&](SeparableState& x, double dt) {
+            return rk4_step_separable_kerr(c, x, dt);
+        },
+        [&](const SeparableState& sA, const SeparableState& sB) {
+            // Same phase-space norm as the BL integrator: p_r = ur/Delta, p_theta = uth.
+            const double delta = std::max(std::abs(kerr_sep_delta(c, sB.r)), 1e-14);
+            const double dpr = (sA.ur - sB.ur) / delta;
+            return std::sqrt(
+                (sA.r     - sB.r)     * (sA.r     - sB.r) +
+                (sA.theta - sB.theta) * (sA.theta - sB.theta) +
+                (sA.phi   - sB.phi)   * (sA.phi   - sB.phi) +
+                dpr * dpr +
+                (sA.uth   - sB.uth)   * (sA.uth   - sB.uth)
+            );
+        });
 }
 
 // The state at an event inside the accepted step s_prev -> s_prev + h: an RK4

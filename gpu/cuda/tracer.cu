@@ -8,6 +8,7 @@
 //  (recommended: let CMake handle CUDA architectures/toolchain)
 // ============================================================
 #include "../../renderer/rk4.hpp"
+#include "../../renderer/rk4_adaptive.hpp"
 #include "tracer.cuh"
 #include "../../renderer/metric_math.hpp"
 #ifndef KERRTRACE_CUDA_HOST_TEST
@@ -429,12 +430,10 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
             d_rk4_KS(xf,yf,zf,pxf,pyf,pzf,pt,M,a,Q,h*.5);
             const double err=sqrt((xh-xf)*(xh-xf)+(yh-yf)*(yh-yf)+(zh-zf)*(zh-zf)
                 +(pxh-pxf)*(pxh-pxf)+(pyh-pyf)*(pyh-pyf)+(pzh-pzf)*(pzh-pzf))/15.0;
-            if(!isfinite(err) || !(err<tol || h<1e-10)) {
-                h=fmax(1e-10,isfinite(err)?fmin(h*.5,h*.9*pow(tol/err,.25)):h*.5);
+            if (!kt::rk4_adjust<kt::StepPolicy::CudaAffine>(h, err, tol)) {
                 if(++rejects>64) break; --step;continue;
             }
             rejects=0;X=xf;Y=yf;Z=zf;pX=pxf;pY=pyf;pZ=pzf;
-            h=fmax(1e-10,fmin(100.0,h*(err>1e-14?.9*pow(tol/err,.2):4.0)));
             double rnow=d_r_KS(X,Y,Z,a),event=2.0;int outcome=-1;
             if(rnow<=rh) {event=fmax(0.0,fmin(1.0,(r0-rh)/(r0-rnow)));outcome=2;}
             if(rnow>=re) {double t=fmax(0.0,fmin(1.0,(re-r0)/(rnow-r0)));if(t<event){event=t;outcome=0;}}
@@ -470,12 +469,10 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
             d_rk4(rb,tb,fb,prb,ptb,pt,pp,M,a,Q,L,h*.5);
             d_rk4(rb,tb,fb,prb,ptb,pt,pp,M,a,Q,L,h*.5);
             double err=sqrt((ra-rb)*(ra-rb)+(ta-tb)*(ta-tb)+(pra-prb)*(pra-prb)+(pta-ptb)*(pta-ptb))/15.0;
-            if(!isfinite(err) || !(err<tol || h<1e-10)) {
-                h=fmax(1e-10,isfinite(err)?fmin(h*.5,h*.9*pow(tol/err,.25)):h*.5);
+            if (!kt::rk4_adjust<kt::StepPolicy::CudaAffine>(h, err, tol)) {
                 if(++rejects>64) break;--step;continue;
             }
             rejects=0;r=rb;th=tb;ph=fb;pr=prb;pth=ptb;
-            h=fmax(1e-10,fmin(100.0,h*(err>1e-14?.9*pow(tol/err,.2):4.0)));
             double event=2.0;int outcome=-1;
             if(r<=rh){event=fmax(0.0,fmin(1.0,(r0-rh)/(r0-r)));outcome=2;}
             if(r>=re){double t=fmax(0.0,fmin(1.0,(re-r0)/(r-r0)));if(t<event){event=t;outcome=0;}}

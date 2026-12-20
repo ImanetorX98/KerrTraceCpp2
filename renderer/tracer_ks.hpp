@@ -1,4 +1,5 @@
 #pragma once
+#include "rk4_adaptive.hpp"
 // Kerr-Schild Cartesian tracer, horizon-penetrating.
 //
 // Part of the single-translation-unit renderer included by main.cpp;
@@ -253,45 +254,20 @@ static void rk4_step_ks(const KNdSMetric& g, KSState& s, double dlam) {
 }
 
 static bool rk4_adaptive_ks(const KNdSMetric& g, KSState& s, double& dlam, double tol = 1e-7) {
-    const KSState s0 = s;
-    KSState sA = s0;
-    rk4_step_ks(g, sA, dlam);
-    KSState sB = s0;
-    rk4_step_ks(g, sB, 0.5 * dlam);
-    rk4_step_ks(g, sB, 0.5 * dlam);
-
-    const double err = std::sqrt(
-        (sA.X  - sB.X)  * (sA.X  - sB.X)  +
-        (sA.Y  - sB.Y)  * (sA.Y  - sB.Y)  +
-        (sA.Z  - sB.Z)  * (sA.Z  - sB.Z)  +
-        (sA.pX - sB.pX) * (sA.pX - sB.pX) +
-        (sA.pY - sB.pY) * (sA.pY - sB.pY) +
-        (sA.pZ - sB.pZ) * (sA.pZ - sB.pZ)) / 15.0;
-
-    if (!std::isfinite(err)) {
-        s = s0;
-        dlam = (std::isfinite(dlam) && dlam > 1e-10) ? dlam * 0.5 : 1e-6;
-        if (dlam < 1e-10) dlam = 1e-10;
-        return false;
-    }
-
-    const bool accepted = (err < tol || dlam < 1e-10);
-    if (accepted) {
-        s = sB;
-        const double scale = (err > 1e-14) ? 0.9 * std::pow(tol / err, 0.2) : 4.0;
-        double hnew = dlam * scale;
-        if (!std::isfinite(hnew)) hnew = dlam;
-        dlam = clamp(hnew, 1e-10, 100.0);
-    } else {
-        s = s0;
-        const double half = dlam * 0.5;
-        double hnew = dlam * 0.9 * std::pow(tol / err, 0.25);
-        if (!std::isfinite(hnew)) hnew = half;
-        dlam = hnew;
-        if (dlam > half) dlam = half;
-        if (dlam < 1e-10) dlam = 1e-10;
-    }
-    return accepted;
+    return kt::rk4_doubling<kt::StepPolicy::Affine>(s, dlam, tol,
+        [&](KSState& x, double dt) {
+            rk4_step_ks(g, x, dt);
+            return true;
+        },
+        [&](const KSState& sA, const KSState& sB) {
+            return std::sqrt(
+                (sA.X  - sB.X)  * (sA.X  - sB.X)  +
+                (sA.Y  - sB.Y)  * (sA.Y  - sB.Y)  +
+                (sA.Z  - sB.Z)  * (sA.Z  - sB.Z)  +
+                (sA.pX - sB.pX) * (sA.pX - sB.pX) +
+                (sA.pY - sB.pY) * (sA.pY - sB.pY) +
+                (sA.pZ - sB.pZ) * (sA.pZ - sB.pZ));
+        });
 }
 
 static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,

@@ -1,4 +1,5 @@
 #pragma once
+#include "renderer/rk4_adaptive.hpp"
 // ============================================================
 //  Geodesic integrator — Hamiltonian formulation
 //
@@ -231,57 +232,19 @@ inline void rk4_step(const KNdSMetric& g, GeodesicState& s, double dlam) {
 //  Returns true when step accepted.
 inline bool rk4_adaptive(const KNdSMetric& g, GeodesicState& s,
                          double& dlam, double tol = 1e-7) {
-    // Save state
-    const GeodesicState s0 = s;
-
-    // Path A: one full step
-    GeodesicState sA = s0;
-    rk4_step(g, sA, dlam);
-
-    // Path B: two half steps
-    GeodesicState sB = s0;
-    rk4_step(g, sB, 0.5*dlam);
-    rk4_step(g, sB, 0.5*dlam);
-
-    // Euclidean error in the 4D phase-space (r,θ,p_r,p_θ)
-    const double err = std::sqrt(
-        (sA.r      - sB.r)      * (sA.r      - sB.r)      +
-        (sA.theta  - sB.theta)  * (sA.theta  - sB.theta)  +
-        (sA.pr     - sB.pr)     * (sA.pr     - sB.pr)     +
-        (sA.ptheta - sB.ptheta) * (sA.ptheta - sB.ptheta)
-    ) / 15.0;   // Richardson factor 2^4 − 1
-
-    if (!std::isfinite(err)) {
-        // Degenerate step (typically near coordinate singularities): back off.
-        s = s0;
-        dlam = (std::isfinite(dlam) && dlam > 1e-10) ? dlam * 0.5 : 1e-6;
-        if (dlam < 1e-10) dlam = 1e-10;
-        return false;
-    }
-
-    const bool accepted = (err < tol || dlam < 1e-10);
-
-    if (accepted) {
-        s = sB;   // use higher-order result
-        const double scale = (err > 1e-14)
-                            ? 0.9 * std::pow(tol/err, 0.2)
-                            : 4.0;
-        double hnew = dlam * scale;
-        if (!std::isfinite(hnew)) hnew = dlam;
-        dlam = hnew;
-        if (dlam > 100.0) dlam = 100.0;
-        if (dlam < 1e-10) dlam = 1e-10;
-    } else {
-        // Reject: restore state and shrink step
-        s = s0;
-        const double half = dlam * 0.5;
-        double hnew = dlam * 0.9 * std::pow(tol/err, 0.25);
-        if (!std::isfinite(hnew)) hnew = half;
-        dlam = hnew;
-        if (dlam > half)  dlam = half;
-        if (dlam < 1e-10) dlam = 1e-10;
-    }
-    return accepted;
+    return kt::rk4_doubling<kt::StepPolicy::Affine>(s, dlam, tol,
+        [&](GeodesicState& x, double dt) {
+            rk4_step(g, x, dt);
+            return true;
+        },
+        [&](const GeodesicState& sA, const GeodesicState& sB) {
+            return std::sqrt(
+                (sA.r      - sB.r)      * (sA.r      - sB.r)      +
+                (sA.theta  - sB.theta)  * (sA.theta  - sB.theta)  +
+                (sA.pr     - sB.pr)     * (sA.pr     - sB.pr)     +
+                (sA.ptheta - sB.ptheta) * (sA.ptheta - sB.ptheta)
+            );
+        });
 }
 
 // ── Dormand-Prince RK45 (DOPRI5) ─────────────────────────────

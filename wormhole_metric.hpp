@@ -1,4 +1,5 @@
 #pragma once
+#include "renderer/rk4_adaptive.hpp"
 #include "renderer/rk4.hpp"
 // ============================================================
 //  DNEG Wormhole metric — James & Thorne (2015), arXiv:1502.03809
@@ -136,46 +137,19 @@ inline void rk4_step_wormhole(const DnegParams& p, WormholeState& s, double h) {
 // Returns true on accepted step; h updated in place.
 inline bool rk4_adaptive_wormhole(const DnegParams& p, WormholeState& s,
                                    double& h, double tol = 1e-7) {
-    const WormholeState s0 = s;
-
-    WormholeState sA = s0;
-    rk4_step_wormhole(p, sA, h);
-
-    WormholeState sB = s0;
-    rk4_step_wormhole(p, sB, 0.5 * h);
-    rk4_step_wormhole(p, sB, 0.5 * h);
-
-    const double err = std::sqrt(
-        (sA.l       - sB.l)       * (sA.l       - sB.l)       +
-        (sA.theta   - sB.theta)   * (sA.theta   - sB.theta)   +
-        (sA.p_l     - sB.p_l)     * (sA.p_l     - sB.p_l)     +
-        (sA.p_theta - sB.p_theta) * (sA.p_theta - sB.p_theta)
-    ) / 15.0;   // Richardson factor
-
-    if (!std::isfinite(err)) {
-        s = s0;
-        h = (std::isfinite(h) && h > 1e-10) ? h * 0.5 : 1e-6;
-        if (h < 1e-10) h = 1e-10;
-        return false;
-    }
-
-    const bool accepted = (err < tol || h < 1e-10);
-    if (accepted) {
-        s = sB;
-        double hnew = h * (err > 1e-14 ? 0.9 * std::pow(tol / err, 0.2) : 4.0);
-        if (!std::isfinite(hnew)) hnew = h;
-        if (hnew > 50.0) hnew = 50.0;
-        if (hnew < 1e-10) hnew = 1e-10;
-        h = hnew;
-    } else {
-        s = s0;
-        double hnew = h * 0.9 * std::pow(tol / err, 0.25);
-        if (!std::isfinite(hnew)) hnew = h * 0.5;
-        if (hnew > h * 0.5) hnew = h * 0.5;
-        if (hnew < 1e-10) hnew = 1e-10;
-        h = hnew;
-    }
-    return accepted;
+    return kt::rk4_doubling<kt::StepPolicy::Wormhole>(s, h, tol,
+        [&](WormholeState& x, double dt) {
+            rk4_step_wormhole(p, x, dt);
+            return true;
+        },
+        [&](const WormholeState& sA, const WormholeState& sB) {
+            return std::sqrt(
+                (sA.l       - sB.l)       * (sA.l       - sB.l)       +
+                (sA.theta   - sB.theta)   * (sA.theta   - sB.theta)   +
+                (sA.p_l     - sB.p_l)     * (sA.p_l     - sB.p_l)     +
+                (sA.p_theta - sB.p_theta) * (sA.p_theta - sB.p_theta)
+            );
+        });
 }
 
 // ── Wormhole camera ───────────────────────────────────────────

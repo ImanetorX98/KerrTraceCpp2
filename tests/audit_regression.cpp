@@ -20,6 +20,26 @@ bool near(double x, double y, double tol=1e-10) {
     return std::isfinite(x) && std::isfinite(y) && std::abs(x-y)<tol;
 }
 void physics_tests() {
+    using kt::StepPolicy;
+    double h = 20;
+    check(kt::rk4_adjust<StepPolicy::Wormhole>(h, 0, 1e-7) && h == 50,
+          "wormhole step cap");
+    check(kt::rk4_adjust<StepPolicy::Affine>(h, 0, 1e-7) && h == 100,
+          "affine step cap");
+    h = 1e-10;
+    check(!kt::rk4_adjust<StepPolicy::CudaAffine>(h, NAN, 1e-7) && h == 1e-10,
+          "CUDA retains step floor on invalid error");
+    check(!kt::rk4_adjust<StepPolicy::Affine>(h, NAN, 1e-7) && h == 1e-6,
+          "CPU recovers from invalid error at step floor");
+    h = 1;
+    double state = 0;
+    check(!kt::rk4_doubling<StepPolicy::Affine>(state, h, 1e-7,
+              [](double& x, double dt) { x += dt*dt; return true; },
+              [](double x, double y) { return std::abs(x-y); })
+          && state == 0 && h > 0 && h <= 0.5, "rejected step leaves state unchanged");
+    h = 1;
+    check(!kt::rk4_adjust<StepPolicy::Mino>(h, 1e8, 1e-8) && h == 0.1,
+          "Mino rejection shrink limit");
     WormholeState wh{0.1, 1.2, 0.0, -1.0, 0.1, 1.25, 0.3};
     for (int i = 0; i < 30; ++i) rk4_step_wormhole(DnegParams{}, wh, 0.01);
     check(wh.l < 0 && wh.E == 1.25 && wh.L == 0.3, "wormhole throat crossing preserves E and L");
