@@ -379,8 +379,13 @@ math test runs them in a parallel_for. No GPU parity claim is made for the
 sine-based cell hash.
 
 With --kokkos-rays, phase 2 also uses Kokkos::DefaultExecutionSpace for
-single-ray KS images. The host samples the photo or HDR sky for each tile
-(up to 64 rows). The kernel evaluates both disk hits, composites opacity,
+single-ray KS images. The kernel samples the sky directly for escaping rays and
+visible backgrounds behind transparent disks. RGB and HDR use the same
+bilinear taps as the CPU, including pole reflection and --bg-mirror.
+HDR exposure is applied in linear light. The kernel borrows accessible host
+storage or copies the active texture once per shading pass (3 bytes per
+RGB texel or 12 per HDR texel), not once per 64-row tile.
+It evaluates both disk hits, composites opacity,
 and converts to display RGB. With --radiance it blends linear light and
 can return the samples for host-side supersampling. Ring tint uses the
 RGB path. Debug and ring-order views keep the reference colourizer.

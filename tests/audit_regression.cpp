@@ -400,6 +400,46 @@ void cuda_trace_tests() {
 }
 }
 #ifdef KT_USE_KOKKOS
+static void kokkos_sky_tests() {
+    // Red channel: 10, 30 / 50, 70. At the seam the two columns mix equally.
+    BackgroundImage bg;
+    bg.w = bg.h = 2;
+    bg.px = {10,0,0,30,0,0,50,0,0,70,0,0};
+    bg.light.assign(bg.px.begin(),bg.px.end());
+    bg.sky_exposure = .25;
+    double v[3];
+    bg.sample_light(M_PI/2,0,v);
+    check(near(v[0],10.) && bg.sample(M_PI/2,0).r == 40, "Four taps and HDR exposure");
+    check(bg.sample(0,0).r == 20 && bg.sample(M_PI,0).r == 60 &&
+          bg.sample(-M_PI/4,M_PI/2).r == 30 &&
+          bg.sample(5*M_PI/4,M_PI/2).r == 70, "Sky poles reflect longitude");
+    bg.mirror = true;
+    check(bg.sample(0,0).r == 10 && bg.sample(0,M_PI).r == 30,
+          "Mirrored endpoints clamp instead of repeating");
+
+    const KGeoMeta meta{2,1,1,.7,0,0,3.4,3.4,12,80,0,40};
+    ColorParams cp;
+    cp.radiance = true;
+    std::vector<GeoPixel> rays(2);
+    rays[1].phi_esc = -4.5f;
+    std::vector<LightSample> light;
+    for (bool mirror : {false,true}) {
+        bg.mirror = mirror;
+        bg.hdr = false;
+        auto rgb = kt::colorize_ks(rays,2,1,cp,bg,meta,nullptr);
+        bg.hdr = true;
+        kt::colorize_ks(rays,2,1,cp,bg,meta,&light);
+        check(rgb[0].r == (mirror ? 10 : 20) &&
+              near(light.at(0).disk.r,mirror ? 2.5 : 5.), "Kernel seam and mirror");
+    }
+    bg.w = bg.h = 1;
+    bg.light = {2,4,8};
+    kt::colorize_ks(rays,2,1,cp,bg,meta,&light);
+    check(near(light.at(1).disk.b,2.), "Single texel HDR sky");
+    auto empty = kt::colorize_ks(rays,2,1,cp,BackgroundImage{},meta,nullptr);
+    check(empty[0].r == 0 && empty[1].b == 0, "Empty sky");
+}
+
 static void kokkos_shading_tests() {
     const KGeoMeta meta{3,65,1,.7,0,0,3.4,3.4,12,80,0,40};
     std::vector<GeoPixel> rays(3*65);
@@ -425,7 +465,7 @@ static void kokkos_shading_tests() {
     BackgroundImage bg;
     bg.w = bg.h = 2;
     bg.px = {20,50,90,120,40,65,70,100,150,30,55,80};
-    bg.light.assign(12,1.3f);
+    bg.light = {.1f,.2f,.3f,1.f,2.f,3.f,4.f,5.f,6.f,.5f,.8f,1.3f};
     bg.sky_exposure = .7;
     int errors = 0;
     for (auto palette : {DiskPalette::BLACKBODY, DiskPalette::STRATIFIED,
@@ -463,6 +503,7 @@ int main() {
     Kokkos::ScopeGuard guard;
 #endif
 #ifdef KT_USE_KOKKOS
+    kokkos_sky_tests();
     kokkos_shading_tests();
     for (auto method : {Integrator::RK4_DOUBLING, Integrator::DOPRI5})
     for (double spin : {0., .998}) {

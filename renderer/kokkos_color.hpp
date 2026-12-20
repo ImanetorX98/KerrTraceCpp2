@@ -2,10 +2,44 @@
 #include "colorize.hpp"
 
 namespace kt {
-// The sky is sampled on the host: upload only the directions visible in this tile.
+
 struct SkySample {
     RGB photo{};
     Light hdr{};
+};
+
+// Borrow host storage until the final fence, or own one device copy per pass.
+template<class Exec, class T>
+inline auto sky_storage(const std::vector<T>& data, size_t count) {
+    auto src = host_view(data.data(), count);
+    if constexpr (Kokkos::SpaceAccessibility<Exec,Kokkos::HostSpace>::accessible) {
+        return src;
+    } else {
+        Kokkos::View<T*,typename Exec::memory_space> dst(
+            Kokkos::view_alloc(Kokkos::WithoutInitializing,"KS sky"),count);
+        if (count) Kokkos::deep_copy(dst,src);
+        return dst;
+    }
+}
+
+struct SkyTexture {
+    SkyGrid grid;
+    const uint8_t* photo;
+    const float* hdr;
+    double exposure;
+
+    KOKKOS_INLINE_FUNCTION SkySample lookup(const GeoPixel& p, double opacity) const {
+        if ((!photo && !hdr) || !(p.outcome == 0 ||
+            (p.outcome == 1 && p._pad[1] == 0 && opacity < 1.-1e-9))) return {};
+        if (!Kokkos::isfinite(p.theta_esc) || !Kokkos::isfinite(p.phi_esc)) return {};
+        double c[3];
+        if (hdr) {
+            grid.sample(hdr,p.theta_esc,p.phi_esc,c);
+            return {{},{exposure*c[0],exposure*c[1],exposure*c[2]}};
+        }
+        grid.sample(photo,p.theta_esc,p.phi_esc,c);
+        return {{uint8_t(c[0]),uint8_t(c[1]),uint8_t(c[2])},{}};
+    }
 };
 
 struct KsShading {
@@ -94,8 +128,13 @@ inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int
     std::vector<RGB> image(geo.size());
     const size_t capacity = size_t(w)*std::min(h,64);
     Kokkos::View<GeoPixel*> rays("KS geometry",capacity);
-    Kokkos::View<SkySample*> sky("KS sky",capacity);
-    auto staging = Kokkos::create_mirror_view(sky);
+    const size_t count = bg.hdr ? bg.light.size() : bg.px.size();
+    if (count && (bg.w <= 0 || bg.h <= 0 || count != size_t(bg.w)*bg.h*3))
+        throw std::invalid_argument("Invalid KS background dimensions");
+    const auto photo = sky_storage<Exec>(bg.px,bg.hdr ? 0 : count);
+    const auto hdr = sky_storage<Exec>(bg.light,bg.hdr ? count : 0);
+    const SkyTexture texture{bg.grid(),photo.size() ? photo.data() : nullptr,
+                             hdr.size() ? hdr.data() : nullptr,bg.sky_exposure};
     Kokkos::View<RGB*> rgb("KS RGB",capacity);
     Kokkos::View<LightSample*> light("KS radiance",retain ? capacity : 0);
     Exec exec;
@@ -103,31 +142,14 @@ inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int
     for (size_t base=0; base<geo.size(); base+=capacity) {
         const size_t n = std::min(capacity,geo.size()-base);
         const auto range = std::make_pair(size_t(0),n);
-        parallel_rows(int(n/w), [&](int row) {
-            for (int x=0; x<w; ++x) {
-                const size_t i = size_t(row)*w+x;
-                const auto& p = geo[base+i];
-                SkySample s{};
-                if (!bg.px.empty() && (p.outcome == 0 ||
-                    (p.outcome == 1 && p._pad[1] == 0 && cp.disk_opacity < 1.-1e-9))) {
-                    if (bg.hdr) {
-                        double values[3];
-                        bg.sample_light(p.theta_esc,p.phi_esc,values);
-                        s.hdr = {values[0],values[1],values[2]};
-                    } else s.photo = bg.sample(p.theta_esc,p.phi_esc);
-                }
-                staging(i) = s;
-            }
-        });
         Kokkos::deep_copy(exec,Kokkos::subview(rays,range),host_view(geo.data()+base,n));
-        if (staging.data() != sky.data())
-            Kokkos::deep_copy(exec,Kokkos::subview(sky,range),Kokkos::subview(staging,range));
         Kokkos::parallel_for("KS shading",Kokkos::RangePolicy<Exec>(exec,0,n),KOKKOS_LAMBDA(int i) {
+            const SkySample sky = texture.lookup(rays(i),shader.cp.disk_opacity);
             if (linear) {
-                const LightSample s = shader.radiance(rays(i),sky(i));
+                const LightSample s = shader.radiance(rays(i),sky);
                 rgb(i) = display_light(s,shader.cp);
                 if (retain) light(i) = s;
-            } else rgb(i) = shader.display(rays(i),sky(i));
+            } else rgb(i) = shader.display(rays(i),sky);
         });
         Kokkos::deep_copy(exec,host_view(image.data()+base,n),Kokkos::subview(rgb,range));
         if (retain)
