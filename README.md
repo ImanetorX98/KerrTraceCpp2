@@ -315,3 +315,21 @@ GitHub Actions workflow: `.github/workflows/ci.yml`
 
 This project is licensed under the MIT License.
 See [LICENSE](LICENSE).
+
+### Optional Kokkos CPU build
+
+With a C++17 Kokkos 4.7.01 installation built with OpenMP, use a separate
+build tree outside the server's build discovery directories:
+
+```bash
+cmake -S . -B ../kt-host -DKERRTRACE_KOKKOS=ON -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=/path/to/kokkos/install
+cmake --build ../kt-host --target kerr_tracer kerrtrace_kokkos_radius -j4
+ctest --test-dir ../kt-host -R '^kerrtrace\.(kokkos_radius|cli)$' --output-on-failure
+OMP_NUM_THREADS=4 ../kt-host/kerr_tracer --cpu --ks --custom-res 256 144
+```
+
+On macOS add `-DOpenMP_ROOT=/opt/homebrew/opt/libomp` if needed.
+Kokkos schedules CPU rows in tracing and shading. The radius test runs a
+portable kernel in the default execution space. Full tracing still uses host
+memory and progress callbacks. Build native Metal and CUDA separately.

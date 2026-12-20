@@ -8,6 +8,7 @@
 //  (recommended: let CMake handle CUDA architectures/toolchain)
 // ============================================================
 #include "tracer.cuh"
+#include "../../renderer/metric_math.hpp"
 #ifndef KERRTRACE_CUDA_HOST_TEST
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
@@ -33,15 +34,17 @@ inline double rsqrt(double x) { return 1.0/std::sqrt(x); }
 
 // ── Device-side KNdS metric ───────────────────────────────────
 __device__ double d_Sigma(double r, double theta, double a) {
-    double ct = cos(theta); return r*r + a*a*ct*ct;
+    return kt::MetricMath{0, a, 0, 0}.Sigma(r, theta);
 }
 __device__ double d_Delta_r(double r, double M, double a, double Q, double L) {
-    return (r*r+a*a)*(1.0-L*r*r/3.0) - 2.0*M*r + Q*Q;
+    return kt::MetricMath{M, a, Q, L}.Delta_r(r);
 }
 __device__ double d_Delta_th(double theta, double a, double L) {
-    double ct = cos(theta); return 1.0 + L*a*a*ct*ct/3.0;
+    return kt::MetricMath{0, a, 0, L}.Delta_theta(theta);
 }
-__device__ double d_Xi(double a, double L) { return 1.0 + L*a*a/3.0; }
+__device__ double d_Xi(double a, double L) {
+    return kt::MetricMath{0, a, 0, L}.Xi();
+}
 
 // Omega_K of the disk's orbit, which turns towards +phi (+1) or -phi (-1);
 // sense 0 is the legacy corotating disk, the sign of a (KNdSMetric::orbit_sign).
@@ -79,19 +82,7 @@ __device__ double d_robust_disk_redshift(double r_hit,
 __device__ void d_gUU(double r, double theta,
                       double M, double a, double Q, double L,
                       double gu[4][4]) {
-    double sig  = d_Sigma(r, theta, a);
-    double dr   = d_Delta_r(r, M, a, Q, L);
-    double dth  = d_Delta_th(theta, a, L);
-    double xi2  = d_Xi(a,L)*d_Xi(a,L);
-    double st2  = sin(theta); st2 *= st2;
-    double r2a2 = r*r + a*a;
-    double pre  = sig*dr*dth;
-    for(int i=0;i<4;i++) for(int j=0;j<4;j++) gu[i][j]=0.0;
-    gu[0][0] = -xi2*(dth*r2a2*r2a2 - dr*a*a*st2) / pre;
-    gu[0][3] = gu[3][0] = a*xi2*(dr - dth*r2a2) / pre;
-    gu[1][1] = dr/sig;
-    gu[2][2] = dth/sig;
-    if(st2 > 1e-14) gu[3][3] = xi2*(dr - dth*a*a*st2)/(pre*st2);
+    kt::MetricMath{M, a, Q, L}.contravariant_BL(r, theta, gu);
 }
 
 __device__ double d_H(double r, double theta,
@@ -146,18 +137,7 @@ __device__ void d_rk4(double& r, double& theta, double& phi, double& pr, double&
 __device__ void d_gLL(double r, double theta,
                       double M, double a, double Q, double L,
                       double gl[4][4]) {
-    double sig  = d_Sigma(r, theta, a);
-    double dr   = d_Delta_r(r, M, a, Q, L);
-    double dth  = d_Delta_th(theta, a, L);
-    double xi2  = d_Xi(a,L)*d_Xi(a,L);
-    double st   = sin(theta), st2 = st*st;
-    double r2a2 = r*r + a*a;
-    double pre  = sig*xi2;
-    for(int i=0;i<4;i++) for(int j=0;j<4;j++) gl[i][j]=0.0;
-    gl[0][0] = (-dr + dth*a*a*st2)/pre;
-    gl[0][3] = gl[3][0] = a*st2*(dr - dth*r2a2)/pre;
-    gl[1][1] = sig/dr; gl[2][2] = sig/dth;
-    gl[3][3] = st2*(dth*r2a2*r2a2 - dr*a*a*st2)/pre;
+    kt::MetricMath{M, a, Q, L}.covariant_BL(r, theta, gl);
 }
 
 // ── Kerr-Schild (Lambda=0) helpers ───────────────────────────

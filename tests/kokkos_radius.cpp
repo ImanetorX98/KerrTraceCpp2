@@ -1,0 +1,48 @@
+#include "renderer/metric_math.hpp"
+#include "renderer/ks_radius.hpp"
+#include <cmath>
+#include <iostream>
+
+int main() {
+    Kokkos::ScopeGuard guard;
+    // Invert the oblate spheroidal coordinate transform at known radii.
+    constexpr int count = 4096;
+    Kokkos::View<double*> values("KS radii", count);
+    Kokkos::parallel_for("KS inverse", count, KOKKOS_LAMBDA(int i) {
+        const double r = 0.1 + (i % 256) * 0.25;
+        const double a = (i / 256 - 8) / 8.0;
+        const double theta = (i % 33) * 0.098174770424681;
+        values(i) = kt::ks_radius(r*Kokkos::sin(theta), a*Kokkos::sin(theta),
+                                  r*Kokkos::cos(theta), a);
+    });
+    Kokkos::fence();
+    const auto host = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{}, values);
+    for (int i = 0; i < count; ++i) {
+        const double expected = 0.1 + (i % 256) * 0.25;
+        if (!(std::abs(host(i) - expected) < 1e-11)) {
+            std::cerr << "Invalid KS radius at " << i << ": " << host(i) << '\n';
+            return 1;
+        }
+    }
+
+    int errors = 0;
+    Kokkos::parallel_reduce("BL inverse", count, KOKKOS_LAMBDA(int i, int& failures) {
+        const kt::MetricMath metric{1.0, (i / 256 - 8) / 8.0, 0.1, 1e-5};
+        const double r = 3.0 + (i % 256) * 0.25;
+        const double theta = 0.05 + (i % 31) * 0.1;
+        double g[4][4], inverse[4][4];
+        metric.covariant_BL(r, theta, g);
+        metric.contravariant_BL(r, theta, inverse);
+        for (int j = 0; j < 4; ++j) {
+            for (int k = 0; k < 4; ++k) {
+                double sum = 0;
+                for (int l = 0; l < 4; ++l) sum += g[j][l] * inverse[l][k];
+                if (!(Kokkos::abs(sum - (j == k)) < 1e-11)) ++failures;
+            }
+        }
+    }, errors);
+    if (errors) {
+        std::cerr << "Invalid BL inverse entries: " << errors << '\n';
+        return 1;
+    }
+}

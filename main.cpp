@@ -21,7 +21,13 @@
 
 #ifndef KERRTRACE_NO_MAIN
 int main(int argc, char** argv) {
-    try { return run_cli(argc, argv); }
+    try {
+#ifdef KT_USE_KOKKOS
+        Kokkos::ScopeGuard guard;
+        std::cerr << "Kokkos host: " << Kokkos::DefaultHostExecutionSpace::name() << "\n";
+#endif
+        return run_cli(argc, argv);
+    }
     catch (const std::exception& error) {
         std::cerr << "Error: " << error.what() << "\n";
         return 1;

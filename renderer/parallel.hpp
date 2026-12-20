@@ -10,7 +10,14 @@
 // handed out dynamically: rows near the black hole cost far more than sky rows.
 template<class RowFn>
 static void parallel_rows(int H, RowFn&& row) {
-#if defined(_OPENMP)
+#if defined(KT_USE_KOKKOS)
+    // Row callbacks use host buffers, mutexes and progress reporting.
+    using Host = Kokkos::DefaultHostExecutionSpace;
+    using Rows = Kokkos::RangePolicy<Host, Kokkos::Schedule<Kokkos::Dynamic>>;
+    Host host;
+    Kokkos::parallel_for("KerrTrace rows", Rows(host, 0, H, Kokkos::ChunkSize(4)), row);
+    host.fence();
+#elif defined(_OPENMP)
     #pragma omp parallel for schedule(dynamic, 4)
     for (int py = 0; py < H; ++py) row(py);
 #else
