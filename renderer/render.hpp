@@ -7,6 +7,9 @@
 
 #include "phase1.hpp"
 #include "colorize.hpp"
+#ifdef KT_USE_KOKKOS
+#include "kokkos_color.hpp"
+#endif
 #include "backend_select.hpp"
 
 // ── Ring refinement ──────────────────────────────────────────
@@ -132,6 +135,11 @@ static std::vector<RGB> colorize_and_refine(
     const KGeoMeta& meta, bool debug_elliptic, const BackgroundImage* bg_b,
     std::vector<LightSample>* light_out = nullptr)
 {
+#ifdef KT_USE_KOKKOS
+    if (ctl.kokkos_rays && !debug_elliptic && !cp.ring_order_view && !use_bundles &&
+        !cp.white_hole && cp.ring_refine <= 1)
+        return kt::colorize_ks(geo, W, H, cp, bg, meta, light_out);
+#endif
     if (cp.radiance && !debug_elliptic && !cp.ring_order_view && !cp.ring_tint) {
         std::vector<LightSample> light = colorize_light(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,
                                                         meta.r_disk_in, meta.r_disk_out, bg_b);

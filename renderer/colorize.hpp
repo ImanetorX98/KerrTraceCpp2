@@ -46,15 +46,15 @@ static std::vector<FootprintSample> make_footprint_pattern(int rings, double sig
 // blue, n >= 2 violet) at the same Rec. 709 luminance, so the brightness of
 // the image is untouched and only the photon-ring images stand out. n = 0
 // is returned as it is.
-static RGB ring_tint_colour(RGB c, int ring_order) {
+static KT_RAY_INLINE RGB ring_tint_colour(RGB c, int ring_order) {
     if (ring_order < 1) return c;
-    static const double tint1[3] = {0.55, 0.82, 1.00}, tint2[3] = {0.88, 0.55, 1.00};
+    const double tint1[3] = {0.55, 0.82, 1.00}, tint2[3] = {0.88, 0.55, 1.00};
     const double* t = (ring_order == 1) ? tint1 : tint2;
     const double lum = 0.2126*c.r + 0.7152*c.g + 0.0722*c.b;
     const double tl  = 0.2126*t[0] + 0.7152*t[1] + 0.0722*t[2];
     const double s = 0.85;   // how much of the hue is replaced
     auto mix = [&](uint8_t v, double tv) {
-        return (uint8_t)clamp((1.0 - s)*v + s*tv*lum/tl + 0.5, 0.0, 255.0);
+        return (uint8_t)kt::palette_clamp((1.0 - s)*v + s*tv*lum/tl + 0.5, 0.0, 255.0);
     };
     return {mix(c.r, t[0]), mix(c.g, t[1]), mix(c.b, t[2])};
 }
@@ -70,7 +70,7 @@ static Light white_hole_light(double g, const ColorParams& cp) {
     return {c.r / 255.0 * I, c.g / 255.0 * I, c.b / 255.0 * I};
 }
 
-static RGB failure_color(uint8_t code) {
+static KT_RAY_INLINE RGB failure_color(uint8_t code) {
     return code == GEO_STEP_LIMIT ? RGB{255,0,255} : RGB{255,0,0};
 }
 
@@ -279,20 +279,20 @@ struct LightSample {
     }
 };
 
-static inline double sky_linear(uint8_t v, double gamma) { return std::pow(v / 255.0, gamma); }
+static KT_RAY_INLINE double sky_linear(uint8_t v, double gamma) { return ::pow(v / 255.0, gamma); }
 
 // Display colour of a light sample. A pure disk sample is exactly what the
 // palette would have returned, a pure sky sample the sky's own colour.
-static RGB display_light(const LightSample& s, const ColorParams& cp) {
+static KT_RAY_INLINE RGB display_light(const LightSample& s, const ColorParams& cp) {
     const bool no_disk = s.disk.r == 0.0 && s.disk.g == 0.0 && s.disk.b == 0.0;
     const bool no_sky = s.sky[0] == 0.0 && s.sky[1] == 0.0 && s.sky[2] == 0.0;
     if (no_sky) return light_to_display(s.disk, cp);
-    const double g = std::max(cp.gamma, 1e-6);
+    const double g = kt::palette_max(cp.gamma, 1e-6);
     auto ch = [&](double d, double sky) {
-        if (no_disk) return (uint8_t)std::lround(255.0 * std::pow(clamp(sky, 0.0, 1.0), 1.0 / g));
+        if (no_disk) return (uint8_t)::lround(255.0 * ::pow(kt::palette_clamp(sky, 0.0, 1.0), 1.0 / g));
         double x = d * cp.exposure;
         x = x / (1.0 + x);
-        return (uint8_t)(255.0 * std::pow(clamp(x + sky, 0.0, 1.0), 1.0 / g));
+        return (uint8_t)(255.0 * ::pow(kt::palette_clamp(x + sky, 0.0, 1.0), 1.0 / g));
     };
     return {ch(s.disk.r, s.sky[0]), ch(s.disk.g, s.sky[1]), ch(s.disk.b, s.sky[2])};
 }

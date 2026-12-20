@@ -369,14 +369,22 @@ With the optional build above, run:
 This opt-in path traces one complete Kerr geodesic per work item in
 Kokkos, from camera initialization to disk, capture,
 escape or a diagnostic outcome. Geometry returns to the host in tiles of
-up to 64 rows. Shading remains on the CPU. Use --rk4 instead for adaptive
+up to 64 rows. Use --rk4 instead for adaptive
 step doubling. Tested on OpenMP, not validated on a GPU.
 
 At disk opacity 1 all four palettes use Kokkos::DefaultExecutionSpace.
 Visibility tests run inside the ray kernel. The allocation-free functions
 in renderer/palette_math.hpp also compute linear HDR emission; the Kokkos
-math test runs them in a parallel_for, while production shading is still
-host-side. No GPU parity claim is made for the sine-based cell hash.
+math test runs them in a parallel_for. No GPU parity claim is made for the
+sine-based cell hash.
+
+With --kokkos-rays, phase 2 also uses Kokkos::DefaultExecutionSpace for
+single-ray KS images. The host samples the photo or HDR sky for each tile
+(up to 64 rows). The kernel evaluates both disk hits, composites opacity,
+and converts to display RGB. With --radiance it blends linear light and
+can return the samples for host-side supersampling. Ring tint uses the
+RGB path. Debug and ring-order views keep the reference colourizer.
+The log line "Kokkos phase 2" identifies the actual execution space.
 
 At opacity below 1 the same KS loop runs in
 Kokkos::DefaultHostExecutionSpace (reported as "host palette"). Empty tiles

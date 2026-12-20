@@ -399,11 +399,71 @@ void cuda_trace_tests() {
     }
 }
 }
+#ifdef KT_USE_KOKKOS
+static void kokkos_shading_tests() {
+    const KGeoMeta meta{3,65,1,.7,0,0,3.4,3.4,12,80,0,40};
+    std::vector<GeoPixel> rays(3*65);
+    for (size_t i=0; i<rays.size(); ++i) {
+        auto& p = rays[i];
+        p.outcome = i%7 == 0 ? 0 : i%7 == 1 ? 2 : 1;
+        p.r = 4 + .1f*(i%70);
+        p.phi_disk = -.1f*i;
+        p.magnif = p.coverage = 1;
+        p.redshift = .85f;
+        p.ring_order = i%3;
+        p.second_hit = i%2;
+        p.second_r = 7;
+        p.second_redshift = 1.4f;
+        p.second_phi = .3f;
+        p.second_ring_order = 2;
+        p.theta_esc = 1.2f;
+        p.phi_esc = .7f;
+        p._pad[1] = i%3 ? 0 : 2;
+    }
+    rays[4].outcome = GEO_STEP_LIMIT;
+    rays[5]._pad[1] = GEO_NUMERIC_FAILURE;
+    BackgroundImage bg;
+    bg.w = bg.h = 2;
+    bg.px = {20,50,90,120,40,65,70,100,150,30,55,80};
+    bg.light.assign(12,1.3f);
+    bg.sky_exposure = .7;
+    int errors = 0;
+    for (auto palette : {DiskPalette::BLACKBODY, DiskPalette::STRATIFIED,
+                         DiskPalette::INTERSTELLAR, DiskPalette::INTERSTELLAR_NASA})
+    for (bool hdr : {false,true})
+    for (int mode : {0,1,2}) {
+        bg.hdr = hdr;
+        ColorParams cp;
+        cp.palette = palette;
+        cp.disk_opacity = .4;
+        cp.radiance = mode == 1;
+        cp.ring_tint = mode == 2;
+        std::vector<LightSample> light;
+        auto got = kt::colorize_ks(rays,3,65,cp,bg,meta,&light);
+        auto ref = colorize_buffer(rays,3,65,cp,bg,1,.7,3.4,3.4,12);
+        if (cp.radiance) {
+            auto expected = colorize_light(rays,3,65,cp,bg,1,.7,3.4,3.4,12);
+            for (size_t i=0; i<ref.size(); ++i) {
+                ref[i] = display_light(expected[i],cp);
+                const auto& a = light.at(i);
+                const auto& b = expected[i];
+                errors += !near(a.disk.r,b.disk.r) || !near(a.disk.g,b.disk.g) || !near(a.disk.b,b.disk.b);
+                for (int j=0;j<3;++j) errors += !near(a.sky[j],b.sky[j]);
+            }
+        }
+        for (size_t i=0; i<ref.size(); ++i)
+            errors += got.at(i).r != ref[i].r || got[i].g != ref[i].g || got[i].b != ref[i].b;
+    }
+    check(!errors,"Kokkos phase 2: RGB, tint, radiance, HDR sky, diagnostics and partial tile");
+}
+#endif
+
 int main() {
 #ifdef KT_USE_KOKKOS
     Kokkos::ScopeGuard guard;
 #endif
 #ifdef KT_USE_KOKKOS
+    kokkos_shading_tests();
     for (auto method : {Integrator::RK4_DOUBLING, Integrator::DOPRI5})
     for (double spin : {0., .998}) {
         FrameParams fp;
