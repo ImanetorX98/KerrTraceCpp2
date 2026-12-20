@@ -336,3 +336,13 @@ own supersampling and edge scratch buffers. CPU geometry export transfers
 the traced vector after shading instead of copying it. The radius test runs a
 portable kernel in the default execution space. Full tracing still uses host
 memory and progress callbacks. Build native Metal and CUDA separately.
+
+### Incomplete rays
+
+CPU single-ray tracing and native CUDA distinguish step exhaustion (GeoPixel
+code 4, magenta) from numerical failure (5, red). For a visible disk hit the
+primary code stays 1; the continuation code is stored in _pad[1]. The CPU
+colorizer marks these samples before filtering. The renderer logs nonzero
+counts per trace pass, including refinement batches, not unique frame pixels.
+These codes do not change the record size. Metal and Jacobi bundles have
+separate tracing paths and do not yet provide these diagnostics.

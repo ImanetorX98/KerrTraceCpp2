@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 // Phase 1: trace every pixel into a GeoPixel buffer.
 //
 // Part of the single-translation-unit renderer included by main.cpp;
@@ -33,10 +34,9 @@ static std::vector<GeoPixel> trace_geodesics(
 
     bool eff_use_bundles = use_bundles;
     if (chart == CoordinateChart::GKS && eff_use_bundles && std::abs(Lam) > 1e-15) {
-        static bool warned_gks_disable_bundles = false;
-        if (!warned_gks_disable_bundles) {
+        static std::atomic<bool> warned_gks_disable_bundles{false};
+        if (!warned_gks_disable_bundles.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: GKS + Lambda != 0 currently disables ray bundles; using single-ray core.\n";
-            warned_gks_disable_bundles = true;
         }
         eff_use_bundles = false;
     }
@@ -45,50 +45,44 @@ static std::vector<GeoPixel> trace_geodesics(
     CoordinateChart eff_chart = resolve_runtime_chart_cpu(chart, Lam, eff_use_bundles);
     if (chart == CoordinateChart::GKS) {
         if (eff_use_bundles) {
-            static bool warned_gks_bundle = false;
-            if (!warned_gks_bundle) {
+            static std::atomic<bool> warned_gks_bundle{false};
+            if (!warned_gks_bundle.exchange(true, std::memory_order_relaxed)) {
                 std::cerr << "Info: GKS + ray bundles currently use BL core on CPU.\n";
-                warned_gks_bundle = true;
             }
         } else if (std::abs(Lam) > 1e-15) {
-            static bool warned_gks_lambda = false;
-            if (!warned_gks_lambda) {
+            static std::atomic<bool> warned_gks_lambda{false};
+            if (!warned_gks_lambda.exchange(true, std::memory_order_relaxed)) {
                 std::cerr << "Info: GKS selected BL core for Lambda != 0.\n";
-                warned_gks_lambda = true;
             }
         }
     }
     if (chart == CoordinateChart::KS && eff_chart == CoordinateChart::BL && std::abs(Lam) > 1e-15) {
-        static bool warned_lam_ks = false;
-        if (!warned_lam_ks) {
+        static std::atomic<bool> warned_lam_ks{false};
+        if (!warned_lam_ks.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: KS chart currently supports Lambda=0 only; falling back to BL.\n";
-            warned_lam_ks = true;
         }
     }
     if (chart == CoordinateChart::KS && eff_use_bundles && eff_chart == CoordinateChart::BL) {
-        static bool warned_bundle_ks = false;
-        if (!warned_bundle_ks) {
+        static std::atomic<bool> warned_bundle_ks{false};
+        if (!warned_bundle_ks.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: Ray bundles currently run in BL chart; falling back to BL for --bundles.\n";
-            warned_bundle_ks = true;
         }
     }
 
     const SolverSelection solver_sel = select_solver_mode(
         solver_mode, eff_use_bundles, eff_chart, Q_bh, Lam);
     if (solver_sel.fallback) {
-        static bool warned_solver_fallback = false;
-        if (!warned_solver_fallback) {
+        static std::atomic<bool> warned_solver_fallback{false};
+        if (!warned_solver_fallback.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: requested solver '" << solver_mode_name(solver_mode)
                       << "' not available here (" << solver_sel.reason
                       << "); using standard integrator.\n";
-            warned_solver_fallback = true;
         }
     }
     if (solver_sel.effective == RaySolverMode::ELLIPTIC_CLOSED) {
-        static bool warned_elliptic_mode = false;
-        if (!warned_elliptic_mode) {
+        static std::atomic<bool> warned_elliptic_mode{false};
+        if (!warned_elliptic_mode.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: elliptic-closed enabled (per-ray fallback to chart-native standard path when constraints are not met).\n";
-            warned_elliptic_mode = true;
         }
     }
     const bool track_elliptic_fallbacks =

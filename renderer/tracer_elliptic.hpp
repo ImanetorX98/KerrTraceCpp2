@@ -636,7 +636,8 @@ static TraceResult trace_single_elliptic_closed(GeodesicState s_bl, const KNdSMe
         const TraceResult verify = (fallback_chart == CoordinateChart::KS)
             ? trace_single_ks(s_bl, g, r_disk_in, r_disk_out, r_escape, intg, ctl, cp_ptr)
             : trace_single(s_bl, g, r_disk_in, r_disk_out, r_escape, intg, ctl, cp_ptr);
-        if (verify.out == Outcome::HORIZON)
+        if (verify.out == Outcome::HORIZON || verify.out == Outcome::MAX_STEPS_REACHED ||
+            verify.out == Outcome::NUMERICAL_FAILURE)
             return verify;
 
         // Stratified/Interstellar and global opacity < 1 are phi-dependent; this

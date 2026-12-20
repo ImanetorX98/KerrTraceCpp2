@@ -13,8 +13,12 @@
 #include <vector>
 
 // ── Per-pixel geodesic result (Phase 1 output) ───────────────
+// Stable GeoPixel codes, also used by the native CUDA kernel.
+inline constexpr uint8_t GEO_STEP_LIMIT = 4;
+inline constexpr uint8_t GEO_NUMERIC_FAILURE = 5;
+
 struct GeoPixel {
-    uint8_t outcome;    // 0 = escaped, 1 = disk_hit, 2 = horizon
+    uint8_t outcome;    // 0 = escaped, 1 = disk_hit, 2 = horizon, 3 = sky B, 4 = step limit, 5 = numerical failure
     uint8_t _pad[2];    // _pad[0]: debug solver tag (EllipticFallbackReason) when --debug-elliptic;
                         // _pad[1]: what lies behind a disk hit (0 sky A, 2 horizon, 3 sky B)
     uint8_t ring_order; // equatorial crossings before the disk hit: 0 = direct image,
@@ -50,6 +54,10 @@ struct GeoPixel {
     uint8_t second_ring_order;  // equator crossings before it, as ring_order
     uint8_t _pad2[2];
 };
+
+inline uint8_t trace_status(const GeoPixel& p) {
+    return p.outcome == 1 ? p._pad[1] : p.outcome;
+}
 static_assert(sizeof(GeoPixel) == 80, "GeoPixel size mismatch");
 // Versions 4 to 6 wrote the first 64 bytes of today's record.
 static const size_t KGEO_V6_RECORD = 64;

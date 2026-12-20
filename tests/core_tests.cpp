@@ -98,6 +98,9 @@ bool test_ks_radius_recovery() {
 } // namespace
 
 int main() {
+#ifdef KT_USE_KOKKOS
+    Kokkos::ScopeGuard guard;
+#endif
     using TestFn = std::function<bool()>;
     const std::vector<std::pair<std::string, TestFn>> tests = {
         {"metric inverse in BL", test_metric_inverse_bl},

@@ -70,6 +70,10 @@ static Light white_hole_light(double g, const ColorParams& cp) {
     return {c.r / 255.0 * I, c.g / 255.0 * I, c.b / 255.0 * I};
 }
 
+static RGB failure_color(uint8_t code) {
+    return code == GEO_STEP_LIMIT ? RGB{255,0,255} : RGB{255,0,0};
+}
+
 static std::vector<RGB> colorize_buffer(
     const std::vector<GeoPixel>& geo, int W, int H,
     const ColorParams& cp,
@@ -100,6 +104,8 @@ static std::vector<RGB> colorize_buffer(
             { 60,  60, 220},  // 5 DIRECT_OUTSIDE_DISK                → blue
         };
         for (int i = 0; i < W*H; ++i) {
+            const auto code = trace_status(pixels[i]);
+            if (code >= GEO_STEP_LIMIT) { rgb[i] = failure_color(code); continue; }
             const uint8_t tag = pixels[i]._pad[0];
             rgb[i] = (tag < 6) ? debug_colors[tag] : RGB{128, 0, 128};
         }
@@ -114,6 +120,7 @@ static std::vector<RGB> colorize_buffer(
         long counts[4] = {0, 0, 0, 0};
         for (int i = 0; i < W*H; ++i) {
             const GeoPixel& p = pixels[i];
+            if (trace_status(p) >= GEO_STEP_LIMIT) { rgb[i] = failure_color(trace_status(p)); continue; }
             if (p.outcome == 1) {
                 const int n = std::min<int>(p.ring_order, 3);
                 rgb[i] = order_colors[n];
@@ -157,6 +164,7 @@ static std::vector<RGB> colorize_buffer(
 
     colorize_pixels(W, H, [&](int i) {
         const GeoPixel& p = pixels[i];
+        if (trace_status(p) >= GEO_STEP_LIMIT) { rgb[i] = failure_color(trace_status(p)); return; }
         if (p.outcome == 1) {
             RGB disk_col{};
             const double magnif_n = double(p.magnif);
@@ -340,6 +348,11 @@ static std::vector<LightSample> colorize_light(
     colorize_pixels(W, H, [&](int i) {
         const GeoPixel& p = pixels[i];
         LightSample& s = light[i];
+        if (trace_status(p) >= GEO_STEP_LIMIT) {
+            s.sky[0] = 1.0;
+            s.sky[2] = trace_status(p) == GEO_STEP_LIMIT ? 1.0 : 0.0;
+            return;
+        }
         if (p.outcome == 1) {
             auto light_at = [&](double rr, double pp, double red) -> Light {
                 const double mag = double(p.magnif);

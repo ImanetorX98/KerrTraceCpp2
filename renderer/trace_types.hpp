@@ -5,9 +5,13 @@
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
 #include "color_params.hpp"
+#include "../render_data.hpp"
 
 // ── Geodesic trace helpers ────────────────────────────────────
-enum class Outcome { ESCAPED, DISK_HIT, HORIZON, ESCAPED_B };
+enum class Outcome {
+    ESCAPED = 0, DISK_HIT = 1, HORIZON = 2, ESCAPED_B = 3,
+    MAX_STEPS_REACHED = GEO_STEP_LIMIT, NUMERICAL_FAILURE = GEO_NUMERIC_FAILURE
+};
 enum class CoordinateChart { KS, BL, GKS };
 enum class RaySolverMode { STANDARD, SEMI_ANALYTIC, ELLIPTIC_CLOSED };
 enum class IntersectionMode { LINEAR, HERMITE };

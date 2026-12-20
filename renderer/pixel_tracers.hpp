@@ -46,9 +46,7 @@ static inline uint8_t ring_order_byte(int n) {
 }
 
 static inline void store_single_ray(const TraceResult& res, GeoPixel& pix) {
-    pix.outcome   = (res.out==Outcome::DISK_HIT)  ? 1
-                  : (res.out==Outcome::HORIZON)    ? 2
-                  : (res.out==Outcome::ESCAPED_B)  ? 3 : 0;
+    pix.outcome = static_cast<uint8_t>(res.out);
     pix.r         = (float)res.r;
     pix.redshift  = (float)res.redshift;
     pix.magnif    = 1.0f;
@@ -60,8 +58,7 @@ static inline void store_single_ray(const TraceResult& res, GeoPixel& pix) {
     pix.phi_esc   = (float)res.phi_esc;
     pix.ring_order = (res.out == Outcome::DISK_HIT) ? ring_order_byte(res.ring_order) : 0;
     if (res.out == Outcome::DISK_HIT) {
-        pix._pad[1] = (res.behind_out == Outcome::ESCAPED_B) ? 3
-                    : (res.behind_out == Outcome::HORIZON)   ? 2 : 0;
+        pix._pad[1] = static_cast<uint8_t>(res.behind_out);
     } else {
         pix._pad[1] = 0;
     }
@@ -216,9 +213,9 @@ struct WormholePixelTracer {
         WormholeState s = cam.pixel_ray(px, py, dp, pixel_offset_x, pixel_offset_y);
         TraceResult res = trace_single_wormhole(s, dp, escape_radius, ctl);
 
-        pix.outcome   = (res.out == Outcome::ESCAPED_B) ? 3 : 0;
+        pix.outcome = static_cast<uint8_t>(res.out);
         pix.r         = (float)res.r;
-        pix.redshift  = 1.0f;
+        pix.redshift  = (float)res.redshift;
         pix.magnif    = 1.0f;
         pix.coverage  = 1.0f;
         pix.sky_dth_a = pix.sky_dph_a = pix.sky_dth_b = pix.sky_dph_b = 0.0f;
@@ -281,9 +278,24 @@ static std::vector<GeoPixel> trace_rows(int W, int H, const Tracer& tracer) {
     return geo;
 }
 
+// Count after the worker fence, including failed continuations through the disk.
+static void report_trace_failures(const std::vector<GeoPixel>& pixels) {
+    size_t exhausted = 0, failed = 0;
+    for (const auto& p : pixels) {
+        const auto code = trace_status(p);
+        exhausted += code == GEO_STEP_LIMIT;
+        failed += code == GEO_NUMERIC_FAILURE;
+    }
+    if (exhausted || failed)
+        std::cerr << "Trace diagnostics: rays=" << pixels.size()
+                  << " max_steps=" << exhausted << " numerical_failure=" << failed << "\n";
+}
+
 // The one runtime dispatch of phase 1: picks the instantiation for this frame.
 static std::vector<GeoPixel> trace_frame(int W, int H, const PixelTracer& tracer) {
-    return std::visit([&](const auto& t) { return trace_rows(W, H, t); }, tracer);
+    auto pixels = std::visit([&](const auto& t) { return trace_rows(W, H, t); }, tracer);
+    report_trace_failures(pixels);
+    return pixels;
 }
 
 // Only the listed pixels (flat indices into a W-wide frame), in list order.
@@ -298,5 +310,6 @@ static std::vector<GeoPixel> trace_pixel_list(int W, const PixelTracer& tracer,
             t(int(flat % uint32_t(W)), int(flat / uint32_t(W)), result[size_t(i)]);
         });
     }, tracer);
+    report_trace_failures(out);
     return out;
 }

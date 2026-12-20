@@ -19,10 +19,14 @@ static TraceResult trace_single_wormhole(
     const int max_steps = ctl.max_steps > 0 ? ctl.max_steps : 500000;
     for (int it = 0; it < max_steps; ++it) {
         const WormholeState s_prev = s;
-        rk4_adaptive_wormhole(dp, s, h, ctl.tol);
+        int rejects = 0;
+        while (!rk4_adaptive_wormhole(dp, s, h, ctl.tol)) {
+            if (!std::isfinite(h) || ++rejects > 64)
+                return {Outcome::NUMERICAL_FAILURE, std::abs(s_prev.l), 0.0};
+        }
 
-        if (!std::isfinite(s.l) || !std::isfinite(s.theta))
-            return {Outcome::ESCAPED, escape_radius, 1.0, 0.0, M_PI/2.0, 0.0};
+        if (!std::isfinite(s.l) || !std::isfinite(s.theta) || !std::isfinite(s.phi))
+            return {Outcome::NUMERICAL_FAILURE, std::abs(s_prev.l), 0.0};
 
         const double abs_prev = s_prev.l >= 0 ? s_prev.l : -s_prev.l;
         const double abs_now  = s.l      >= 0 ? s.l      : -s.l;
@@ -39,9 +43,5 @@ static TraceResult trace_single_wormhole(
             return {out, abs_now, 1.0, 0.0, th_esc, ph_esc};
         }
     }
-    // Timeout — treat as escaped in current universe
-    double ph_esc = std::fmod(s.phi, 2.0*M_PI);
-    if (ph_esc < 0.0) ph_esc += 2.0*M_PI;
-    Outcome out = (s.l >= 0.0) ? Outcome::ESCAPED : Outcome::ESCAPED_B;
-    return {out, std::abs(s.l), 1.0, 0.0, s.theta, ph_esc};
+    return {Outcome::MAX_STEPS_REACHED, std::abs(s.l), 0.0};
 }

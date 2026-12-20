@@ -21,6 +21,41 @@ bool near(double x, double y, double tol=1e-10) {
 }
 void physics_tests() {
     {
+        KNdSMetric g(1,.998);
+        Camera cam(40,80,15,45,48,27);
+        auto ray = cam.pixel_ray(20,12,g,0,0);
+        IntegratorControls ctl;
+        ctl.max_steps = 1;
+        for (auto method : {Integrator::RK4_DOUBLING, Integrator::DOPRI5}) {
+            auto bl = trace_single(ray,g,g.r_isco(),12,42,method,ctl,nullptr);
+            auto ks = trace_single_ks(ray,g,g.r_isco(),12,42,method,ctl,nullptr);
+            check(bl.out == Outcome::MAX_STEPS_REACHED && ks.out == bl.out,
+                  "step budget is not an escape in BL or KS");
+        }
+        KNdSParams_CUDA kp{1,.998,0,0,g.r_horizon(),g.r_isco(),12,0};
+        for (int chart : {0,1}) {
+            CameraParams_CUDA cp{40,cam.theta_obs,cam.phi_obs,cam.fov_h,48,27,chart,1,1,1,1e-9,0,0};
+            check(d_trace_one(20,12,kp,cp).outcome == GEO_STEP_LIMIT,
+                  "CUDA host step budget is not an escape");
+        }
+        ray.pr = NAN;
+        auto invalid = trace_single(ray,g,g.r_isco(),12,42,Integrator::RK4_DOUBLING,ctl,nullptr);
+        GeoPixel pixel{};
+        store_single_ray(invalid, pixel);
+        check(pixel.outcome == GEO_NUMERIC_FAILURE, "invalid ray is not a sky pixel");
+        std::vector<GeoPixel> edge(3);
+        edge[0].outcome = 1;
+        edge[2].outcome = GEO_NUMERIC_FAILURE;
+        check(ring_boundary_pixels(edge,3,1).empty(), "direct hits and diagnostics are not photon rings");
+        edge[0].ring_order = 1;
+        check(ring_boundary_pixels(edge,3,1).size() == 2, "first ring still triggers refinement");
+        TraceResult disk{Outcome::DISK_HIT, 6, 1};
+        disk.behind_out = Outcome::MAX_STEPS_REACHED;
+        store_single_ray(disk, pixel);
+        check(pixel.outcome == 1 && trace_status(pixel) == GEO_STEP_LIMIT,
+              "disk hit retains failed continuation");
+    }
+    {
         const KNdSMetric flat(0, 0);
         double dr, dt, dpr, dpt;
         geodesic_rhs(flat, 4, M_PI/4, 0.5, 2, -1, 1, dr, dt, dpr, dpt);
@@ -365,6 +400,9 @@ void cuda_trace_tests() {
 }
 }
 int main() {
+#ifdef KT_USE_KOKKOS
+    Kokkos::ScopeGuard guard;
+#endif
     physics_tests();colour_law_tests();ring_tint_tests();bundle_horizon_tests();io_tests();backend_tests();ks_dopri_tests();cuda_trace_tests();
     return failures?1:0;
 }

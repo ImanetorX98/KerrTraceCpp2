@@ -377,6 +377,7 @@ __device__ void d_sky_direction_KS(double X,double Y,double Z,double pT,double p
 
 __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CUDA cp) {
     GeoPixel result{};
+    result.outcome = GEO_STEP_LIMIT;
     result.redshift=1.0f; result.magnif=1.0f; result.coverage=1.0f;result._pad[1]=2;
     const double M=kp.M,a=kp.a,Q=kp.Q,L=kp.Lambda;
     const double span=cp.width>1?cp.width-1:1;
@@ -399,7 +400,11 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
         double X,Y,Z,pX,pY,pZ;
         const double phi_ks=ph+d_twist(r,a,M,Q);
         d_BL_to_KS_spatial(r,th,phi_ks,a,X,Y,Z);
-        if(!d_BL_covector_to_KS(r,th,phi_ks,a,pr,pth,pp,pt,M,Q,pX,pY,pZ)) return result;
+        if(!d_BL_covector_to_KS(r,th,phi_ks,a,pr,pth,pp,pt,M,Q,pX,pY,pZ)) {
+            result.outcome = GEO_NUMERIC_FAILURE;
+            result.redshift = 0;
+            return result;
+        }
         int rejects=0;
         for(int step=0;step<cp.max_steps;++step) {
             const double x0=X,y0=Y,z0=Z,px0=pX,py0=pY,pz0=pZ,r0=d_r_KS(X,Y,Z,a),used=h;
@@ -411,7 +416,8 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
             const double err=sqrt((xh-xf)*(xh-xf)+(yh-yf)*(yh-yf)+(zh-zf)*(zh-zf)
                 +(pxh-pxf)*(pxh-pxf)+(pyh-pyf)*(pyh-pyf)+(pzh-pzf)*(pzh-pzf))/15.0;
             if (!kt::rk4_adjust<kt::StepPolicy::CudaAffine>(h, err, tol)) {
-                if(++rejects>64) break; --step;continue;
+                if (++rejects > 64) { result.outcome = GEO_NUMERIC_FAILURE; break; }
+                --step; continue;
             }
             rejects=0;X=xf;Y=yf;Z=zf;pX=pxf;pY=pyf;pZ=pzf;
             double rnow=d_r_KS(X,Y,Z,a),event=2.0;int outcome=-1;
@@ -450,7 +456,8 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
             d_rk4(rb,tb,fb,prb,ptb,pt,pp,M,a,Q,L,h*.5);
             double err=sqrt((ra-rb)*(ra-rb)+(ta-tb)*(ta-tb)+(pra-prb)*(pra-prb)+(pta-ptb)*(pta-ptb))/15.0;
             if (!kt::rk4_adjust<kt::StepPolicy::CudaAffine>(h, err, tol)) {
-                if(++rejects>64) break;--step;continue;
+                if (++rejects > 64) { result.outcome = GEO_NUMERIC_FAILURE; break; }
+                --step; continue;
             }
             rejects=0;r=rb;th=tb;ph=fb;pr=prb;pth=ptb;
             double event=2.0;int outcome=-1;
@@ -476,7 +483,7 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
     }
     if(have_sky){th=sky_th;ph=sky_ph;}
     result.r=float(r);result.theta_esc=float(th);result.phi_esc=float(ph);
-    if(result.outcome==2)result.redshift=0.0f;
+    if(result.outcome==2 || result.outcome>=GEO_STEP_LIMIT)result.redshift=0.0f;
     return result;
 }
 

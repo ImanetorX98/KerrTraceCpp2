@@ -324,9 +324,7 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
                 : rk4_adaptive_ks(g, s, dlam, ctl.tol);
             if (accepted) break;
             if (!std::isfinite(dlam) || ++rejects > 64) {
-                double th_tmp, ph_tmp;
-                ks_sky_direction(g, s, th_tmp, ph_tmp);
-                return {Outcome::ESCAPED, KNdSMetric::r_KS(s.X, s.Y, s.Z, g.a), 1.0, 0.0, th_tmp, ph_tmp};
+                return {Outcome::NUMERICAL_FAILURE, prev_r_ks, 0.0};
             }
         }
 
@@ -485,7 +483,5 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
         crossings.advance(s.Z);
     }
 
-    double th_end, ph_end;
-    ks_sky_direction(g, s, th_end, ph_end);
-    return {Outcome::ESCAPED, KNdSMetric::r_KS(s.X, s.Y, s.Z, g.a), 1.0, 0.0, th_end, ph_end};
+    return {Outcome::MAX_STEPS_REACHED, prev_r_ks, 0.0};
 }

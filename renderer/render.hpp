@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 // Full render: phase 1 + phase 2 on the chosen backend.
 //
 // Part of the single-translation-unit renderer included by main.cpp;
@@ -14,7 +15,7 @@
 // thinner by ~e^pi per order, so from n = 2 on they are narrower than a pixel
 // and one ray per pixel draws them as dotted lines; the rim of the direct image
 // (n = 0 against the sky) is left to the bundle edge resampling.
-// key: outcome (0 sky, 2 horizon, 3 sky B) or 4 + ring order for a disk hit.
+// key: outcome (0 sky, 2 horizon, 3 sky B) negative failure code, or 4 + ring order for a disk hit.
 static std::vector<uint32_t> ring_boundary_from_keys(const std::vector<int>& key, int W, int H) {
     auto order = [](int k) { return k >= 4 ? k - 4 : 0; };
     std::vector<uint32_t> out;
@@ -35,7 +36,8 @@ static std::vector<uint32_t> ring_boundary_from_keys(const std::vector<int>& key
 static std::vector<uint32_t> ring_boundary_pixels(const std::vector<GeoPixel>& geo, int W, int H) {
     std::vector<int> key(geo.size());
     for (size_t i = 0; i < geo.size(); ++i)
-        key[i] = geo[i].outcome == 1 ? 4 + int(geo[i].ring_order) : int(geo[i].outcome);
+        key[i] = geo[i].outcome == 1 ? 4 + int(geo[i].ring_order)
+               : geo[i].outcome >= GEO_STEP_LIMIT ? -int(geo[i].outcome) : int(geo[i].outcome);
     return ring_boundary_from_keys(key, W, H);
 }
 
@@ -302,10 +304,9 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     const auto& light_out = options.light_out;
     last_render_backend = "cpu";
     if (camera_spp > 1) {
-        static bool warned_geo_with_multisample = false;
-        if (geo_out && !warned_geo_with_multisample) {
+        static std::atomic<bool> warned_geo_with_multisample{false};
+        if (geo_out && !warned_geo_with_multisample.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: camera-spp>1 uses jittered multi-pass sampling and disables .kgeo export for this frame.\n";
-            warned_geo_with_multisample = true;
         }
 
         const auto build_offsets = [](int spp) {
@@ -436,21 +437,19 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     const bool can_use_gpu = plan.can_use_gpu;
     const bool gpu_geometry = plan.gpu_geometry;
     if (gpu_geometry) {
-        static bool warned_gpu_geometry = false;
-        if (!warned_gpu_geometry)
+        static std::atomic<bool> warned_gpu_geometry{false};
+        if (!warned_gpu_geometry.exchange(true, std::memory_order_relaxed))
             std::cerr << "Info: --gpu-geometry: Metal traces the rays in FP32, the CPU colours"
                          " and exports them.\n";
-        warned_gpu_geometry = true;
     } else if (cpu_reason) {
         std::cerr << "Info: Metal using CPU: " << cpu_reason << ".\n";
     }
 
     if (alpha_composite_cpu_only) {
-        static bool warned_alpha_composite_cpu = false;
-        if (!warned_alpha_composite_cpu) {
+        static std::atomic<bool> warned_alpha_composite_cpu{false};
+        if (!warned_alpha_composite_cpu.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: disk-opacity < 1 enables true alpha compositing behind the disk; "
                          "using CPU path for parity.\n";
-            warned_alpha_composite_cpu = true;
         }
     }
 
@@ -584,14 +583,13 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
         }
     }
 
-    static bool warned_metal_fallback = false;
-    static bool warned_metal_fp64_fallback = false;
-    if (!warned_metal_fallback) {
+    static std::atomic<bool> warned_metal_fallback{false};
+    static std::atomic<bool> warned_metal_fp64_fallback{false};
+    if (!warned_metal_fallback.exchange(true, std::memory_order_relaxed)) {
         if (gpu_fp64 && base_can_use_gpu && !metal_fp64_supported) {
-            if (!warned_metal_fp64_fallback) {
+            if (!warned_metal_fp64_fallback.exchange(true, std::memory_order_relaxed)) {
                 std::cerr << "Info: --gpu-fp64 requested, but Metal GPU integration currently runs in FP32;"
                           << " using CPU fallback (double precision).\n";
-                warned_metal_fp64_fallback = true;
             }
         } else if (use_bundles && !gpu_chart_ok && chart_gpu == CoordinateChart::KS)
             std::cerr << "Info: Metal ray bundles on KS currently support Lambda=0 only; using CPU fallback for --bundles.\n";
@@ -609,7 +607,6 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
             std::cerr << "Info: KS chart on GPU currently supports Lambda=0 only; using CPU fallback.\n";
         else
             std::cerr << "Info: Metal backend using CPU fallback.\n";
-        warned_metal_fallback = true;
     }
     KGeoMeta meta;
     auto geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
@@ -622,18 +619,16 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     return image;
 
 #elif defined(USE_CUDA)
-    static bool warned_cuda_fp64_default = false;
-    static bool warned_cuda_fp64_strict = false;
+    static std::atomic<bool> warned_cuda_fp64_default{false};
+    static std::atomic<bool> warned_cuda_fp64_strict{false};
     if (gpu_fp64) {
-        if (!warned_cuda_fp64_strict) {
+        if (!warned_cuda_fp64_strict.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: CUDA FP64 strict mode enabled (--gpu-fp64): "
                          "native double kernel + capability check.\n";
-            warned_cuda_fp64_strict = true;
         }
-    } else if (!warned_cuda_fp64_default) {
+    } else if (!warned_cuda_fp64_default.exchange(true, std::memory_order_relaxed)) {
         std::cerr << "Info: CUDA backend uses native double precision by default. "
                      "Use --gpu-fp64 for strict capability checking/reporting.\n";
-        warned_cuda_fp64_default = true;
     }
     const CudaPlan plan = plan_cuda(backend_rq, cp);
     const CoordinateChart chart_gpu = plan.chart;
@@ -651,6 +646,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
             pixel_offset_x,pixel_offset_y};
         try {
             auto geo = cuda_trace(metric, camera, gpu_fp64);
+            report_trace_failures(geo);
             auto image = colorize_buffer(geo,W,H,cp,bg,M_bh,fp.a,r_isco,r_isco,fp.disk_out,
                                          debug_elliptic,bg_b);
             if (geo_out) *geo_out = std::move(geo);
@@ -661,8 +657,8 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
         }
     }
 
-    static bool warned_cuda_fallback = false;
-    if (!warned_cuda_fallback) {
+    static std::atomic<bool> warned_cuda_fallback{false};
+    if (!warned_cuda_fallback.exchange(true, std::memory_order_relaxed)) {
         if (use_bundles)
             std::cerr << "Info: CUDA backend does not support ray bundles yet; using CPU fallback for --bundles.\n";
         else if (solver_mode != RaySolverMode::STANDARD)
@@ -674,7 +670,6 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
             std::cerr << "Info: KS chart on GPU currently supports Lambda=0 only; using CPU fallback.\n";
         else
             std::cerr << "Info: CUDA backend using CPU fallback.\n";
-        warned_cuda_fallback = true;
     }
     KGeoMeta meta;
     auto geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
