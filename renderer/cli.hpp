@@ -534,10 +534,12 @@ static int run_cli(int argc, char** argv) {
 #else
         if (color_only || arg_spacetime != Spacetime::KNDS || chart != CoordinateChart::KS ||
             solver_mode != RaySolverMode::STANDARD || use_bundles || Q_bh != 0 || Lam != 0 ||
-            cp.white_hole || cp.palette != DiskPalette::BLACKBODY || cp.disk_opacity != 1 ||
+            cp.white_hole ||
             cp.ring_refine > 1 || intersection_mode != IntersectionMode::HERMITE)
-            throw std::runtime_error("--kokkos-rays requires standard Kerr KS, Hermite, single rays, opaque Blackbody, no ring refinement");
-        std::cerr << "Experimental Kokkos rays: " << Kokkos::DefaultExecutionSpace::name() << "\n";
+            throw std::runtime_error("--kokkos-rays requires standard Kerr KS, Hermite, single rays, no white hole or ring refinement");
+        std::cerr << "Experimental Kokkos rays: " << (kt::needs_host_palette(cp)
+            ? Kokkos::DefaultHostExecutionSpace::name() : Kokkos::DefaultExecutionSpace::name())
+            << (kt::needs_host_palette(cp) ? " (host palette)" : "") << "\n";
 #endif
     }
     if (color_only) {

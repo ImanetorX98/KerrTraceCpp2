@@ -432,6 +432,33 @@ int main() {
                   std::abs(a.theta_esc-b.theta_esc)<.001 && std::abs(a.phi_esc-b.phi_esc)<.001);
         }
         check(!differences && hits && sky, "Kokkos KS parity including partial tile");
+        if (spin == .998) {
+            for (auto palette : {DiskPalette::INTERSTELLAR, DiskPalette::STRATIFIED}) {
+                cp.palette = palette;
+                cp.disk_sigma = .15;
+                cp.interstellar_edge_transparency = .35;
+                cp.disk_layers = 2;
+                cp.disk_opacity = .4;
+                auto expected = run(false);
+                auto actual = run(true);
+                int gaps = 0, behind = 0, secondary = 0, errors = 0;
+                for (size_t i=0; i<expected.size(); ++i) {
+                    const auto& a = expected[i];
+                    const auto& b = actual.at(i);
+                    gaps += ref[i].outcome == 1 && b.outcome != 1;
+                    behind += b.outcome == 1 && b._pad[1] == 0;
+                    secondary += b.second_hit;
+                    errors += a.outcome != b.outcome || a.r != b.r ||
+                        a.phi_disk != b.phi_disk || a.redshift != b.redshift ||
+                        a.ring_order != b.ring_order || a._pad[1] != b._pad[1] ||
+                        a.theta_esc != b.theta_esc || a.phi_esc != b.phi_esc ||
+                        a.second_hit != b.second_hit || a.second_r != b.second_r ||
+                        a.second_phi != b.second_phi || a.second_redshift != b.second_redshift ||
+                        a.second_ring_order != b.second_ring_order;
+                }
+                check(!errors && gaps && behind && secondary, "Kokkos disk gaps, sky and second layer");
+            }
+        }
         ctl.max_steps = 1;
         got = run(true);
         check(std::all_of(got.begin(),got.end(),[](const GeoPixel& p){

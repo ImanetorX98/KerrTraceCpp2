@@ -137,12 +137,13 @@ static std::vector<GeoPixel> trace_geodesics(
     if (ctl.kokkos_rays) {
         if (only_pixels || eff_use_bundles || eff_chart != CoordinateChart::KS ||
             solver_mode != RaySolverMode::STANDARD || Q_bh != 0 || Lam != 0 ||
-            (cp_ptr && (cp_ptr->palette != DiskPalette::BLACKBODY || cp_ptr->white_hole ||
-                        cp_ptr->disk_opacity != 1)))
+            (cp_ptr && (cp_ptr->white_hole || cp_ptr->ring_refine > 1)))
             throw std::invalid_argument("Unsupported experimental KS ray configuration");
-        const auto frame = KsPixelTracer{setup, intg}.frame;
-        auto pixels = kt::launch_rays({frame, g.r_horizon()*1.03,
-                                       g.static_observer_ut(cam.r_obs,cam.theta_obs),g.orbit_sign()});
+        const KsPixelTracer tracer{setup, intg};
+        const kt::KerrRayKernel kernel{tracer.frame, g.r_horizon()*1.03,
+            g.static_observer_ut(cam.r_obs,cam.theta_obs),g.orbit_sign()};
+        auto pixels = cp_ptr && kt::needs_host_palette(*cp_ptr)
+            ? kt::launch_palette_rays(kernel, tracer) : kt::launch_rays(kernel);
         report_trace_failures(pixels);
         return pixels;
     }

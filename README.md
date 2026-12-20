@@ -367,11 +367,20 @@ With the optional build above, run:
 ```
 
 This opt-in path traces one complete Kerr geodesic per work item in
-Kokkos::DefaultExecutionSpace, from camera initialization to disk, capture,
+Kokkos, from camera initialization to disk, capture,
 escape or a diagnostic outcome. Geometry returns to the host in tiles of
 up to 64 rows. Shading remains on the CPU. Use --rk4 instead for adaptive
 step doubling. Tested on OpenMP, not validated on a GPU.
 
-Use standard Kerr (Q = Lambda = 0), Hermite intersections, single rays and
-opaque Blackbody without ring refinement. Unsupported CLI combinations
+Opaque Blackbody uses Kokkos::DefaultExecutionSpace. Interstellar (including
+NASA), Stratified and any disk opacity below 1 use the same KS loop in
+Kokkos::DefaultHostExecutionSpace (reported as "host palette"). Empty tiles
+and faded edges let rays continue. Partial opacity uses the CPU continuation
+to record the background and optionally a second disk hit for compositing.
+For example, replace --disk-blackbody above with
+--disk-interstellar --disk-opacity 0.4 --disk-layers 2 or
+--disk-stratified --disk-sigma 0.15 --disk-opacity 0.4.
+
+Use standard Kerr (Q = Lambda = 0), Hermite intersections and single rays
+without ring refinement or white hole. Unsupported CLI combinations
 are rejected. Omit --kokkos-rays for the usual tracer.

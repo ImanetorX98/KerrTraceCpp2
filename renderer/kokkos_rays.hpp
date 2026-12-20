@@ -3,12 +3,17 @@
 #include "../render_data.hpp"
 
 namespace kt {
-// Pure geometry: no host references, stream output or palette callbacks.
+inline bool needs_host_palette(const ColorParams& cp) {
+    return cp.palette != DiskPalette::BLACKBODY || cp.disk_opacity < 1;
+}
+
 struct KerrRayKernel {
     KsFrame frame;
     double horizon_cut, observer_ut, orbit_sign;
 
-    KOKKOS_INLINE_FUNCTION GeoPixel trace(int px, int py) const {
+    // Host-only palette callbacks are never captured by the device launch.
+    KOKKOS_INLINE_FUNCTION GeoPixel trace(int px, int py,
+                                         const KsPixelTracer* palette = nullptr) const {
         const auto ray = frame.initial_ray(px, py);
         const auto& g = frame.metric;
         GeoPixel out{};
@@ -40,11 +45,23 @@ struct KerrRayKernel {
             const double next = ks_radius(s.X,s.Y,s.Z,g.a);
             if (!Kokkos::isfinite(next)) return out;
             DiskCrossing hit{};
-            const bool disk = disk_crossing(before,s,g,used,frame.r_disk_in,frame.r_disk_out,hit);
+            bool disk = disk_crossing(before,s,g,used,frame.r_disk_in,frame.r_disk_out,hit);
+            KOKKOS_IF_ON_HOST((
+                if (disk && palette && ks_disk_gap(hit, frame.r_disk_in, frame.r_disk_out,
+                                                   palette->palette)) disk = false;
+            ))
             double alpha;
             const auto event = first_ks_event(r,next,horizon_cut,frame.r_escape,
                                               disk ? hit.alpha : 2.0,alpha);
             if (event == StepEvent::DISK) {
+                KOKKOS_IF_ON_HOST((
+                    if (palette) {
+                        store_single_ray(ks_disk_result(hit, crossings.count, before, s, used,
+                            alpha, palette->metric, frequency, frame.r_disk_in, frame.r_disk_out,
+                            frame.r_escape, frame.integrator, ctl, palette->palette), out);
+                        return out;
+                    }
+                ))
                 const double sq = ::sqrt(g.M);
                 const double den = hit.r*::sqrt(hit.r) + orbit_sign*g.a*sq;
                 const double omega = ::fabs(den) < 1e-14 ? 0.0 : orbit_sign*sq/den;
@@ -81,6 +98,25 @@ struct KerrRayKernel {
         return out;
     }
 };
+
+// Same KS loop, with host visibility and BL continuation at disk crossings.
+inline std::vector<GeoPixel> launch_palette_rays(KerrRayKernel kernel, const KsPixelTracer& tracer) {
+    using Host = Kokkos::DefaultHostExecutionSpace;
+    const int width = kernel.frame.camera.width, height = kernel.frame.camera.height;
+    std::vector<GeoPixel> output(size_t(width)*height);
+    auto pixels = host_view(output.data(), output.size());
+    Host host;
+    const double start = get_time();
+    for (int y = 0; y < height; y += 64) {
+        const int end = std::min(y + 64, height);
+        Kokkos::parallel_for("Kerr KS palette rays", Kokkos::RangePolicy<Host>(host,y*width,end*width),
+            [=](int i) { pixels(i) = kernel.trace(i%width, i/width, &tracer); });
+        host.fence();
+        print_progress(end,height,get_time()-start);
+    }
+    std::cerr << "\n";
+    return output;
+}
 
 inline std::vector<GeoPixel> launch_rays(KerrRayKernel kernel) {
     using Exec = Kokkos::DefaultExecutionSpace;
