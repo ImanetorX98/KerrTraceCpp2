@@ -538,6 +538,34 @@ export class App implements OnInit, OnDestroy {
 
   // Saving the .kgeo needs the CPU geometry pipeline, so on a GPU backend it
   // would silently send the whole frame to the CPU: off by default there.
+  private ksSettings = { dopri5: true, integrator_tol: 1e-9 };
+
+  get standardCpuKs(): boolean {
+    const p = this.params;
+    return p.backend === 'cpu' && p.scene_mode === 'black_hole' && !p.wormhole &&
+      p.integration_chart === 'ks' && p.solver_mode === 'standard' && !p.bundles &&
+      Math.abs(p.q) <= 1e-15 && Math.abs(p.lambda) <= 1e-15;
+  }
+
+  get integrationSettings(): Pick<RenderParams, 'dopri5' | 'integrator_tol'> {
+    return this.standardCpuKs ? this.ksSettings : this.params;
+  }
+
+  toggleIntegrator() {
+    const settings = this.integrationSettings;
+    settings.dopri5 = !settings.dopri5;
+    if (this.standardCpuKs && settings.integrator_tol === (settings.dopri5 ? 1e-7 : 1e-9)) {
+      settings.integrator_tol = settings.dopri5 ? 1e-9 : 1e-7;
+    }
+  }
+
+  private renderSnapshot(): RenderParams {
+    const snapshot = this.cloneParams(this.params);
+    snapshot.dopri5 = this.integrationSettings.dopri5;
+    snapshot.integrator_tol = this.integrationSettings.integrator_tol;
+    return snapshot;
+  }
+
   setBackend(b: string) {
     if (this.params.white_hole && b !== 'cpu') return;
     this.params.backend = b;
@@ -626,7 +654,7 @@ export class App implements OnInit, OnDestroy {
     if (!this.params.bundles) {
       this.params.anti_fireflies = false;
     }
-    this.svc.startRender(this.params).subscribe({
+    this.svc.startRender(this.renderSnapshot()).subscribe({
       next: rsp => {
         if (rsp.status === 'started') {
           this.status.set('running');
@@ -914,7 +942,7 @@ export class App implements OnInit, OnDestroy {
     if (type === 'all') return 'Tipo: tutti';
     if (type === 'single_ray') return 'Tipo: single-ray';
     if (type === 'ray_bundle') return 'Tipo: ray-bundle';
-    if (type === 'standard_rk4') return 'Tipo: standard RK4';
+    if (type === 'standard_rk4') return 'Tipo: standard (RK4 o DOPRI5)';
     if (type === 'semi_analytic') return 'Tipo: semi-analytic';
     if (type === 'elliptic_closed') return 'Tipo: elliptic-closed';
     return `Tipo: ${type}`;
@@ -967,7 +995,7 @@ export class App implements OnInit, OnDestroy {
   saveCurrentPreset() {
     const name = this.presetDraftName.trim();
     if (!name) return;
-    const snapshot = this.cloneParams(this.params);
+    const snapshot = this.renderSnapshot();
     const existingIdx = this.presets.findIndex(p => p.name.toLowerCase() === name.toLowerCase());
     const next: SavedPreset = {
       name,
@@ -1019,6 +1047,11 @@ export class App implements OnInit, OnDestroy {
     this.params = next;
     this.setWhiteHole(next.scene_mode !== 'wormhole' && next.white_hole);
     this.enforceSolverConstraints();
+    if (this.standardCpuKs) {
+      this.ksSettings = { dopri5: next.dopri5 ?? true, integrator_tol: next.integrator_tol ?? 1e-9 };
+      this.params.dopri5 = false;
+      this.params.integrator_tol = 2e-5;
+    }
     if (!this.params.bundles) this.params.anti_fireflies = false;
   }
 

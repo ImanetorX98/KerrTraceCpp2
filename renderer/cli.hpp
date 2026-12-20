@@ -36,6 +36,7 @@ static int run_cli(int argc, char** argv) {
     bool debug_elliptic=false;
     int  custom_w=0, custom_h=0;
     Integrator intg=Integrator::RK4_DOUBLING;
+    bool explicit_integrator = false, explicit_tol = false;
     IntegratorControls int_ctl{};
     int camera_spp = 1;
     bool gpu_fp64 = false;
@@ -129,10 +130,16 @@ static int run_cli(int argc, char** argv) {
 
         // Resolution
         if (arg=="--bundles")  use_bundles=true;
-        if (arg=="--dopri5")   intg=Integrator::DOPRI5;
+        if (arg=="--dopri5" || arg=="--rk4") {
+            explicit_integrator = true;
+            intg = arg=="--dopri5" ? Integrator::DOPRI5 : Integrator::RK4_DOUBLING;
+        }
         if (arg=="--max-steps" && i+1<argc) int_ctl.max_steps = std::max(1, std::stoi(argv[++i]));
         if ((arg=="--step-init" || arg=="--step-size") && i+1<argc) int_ctl.step_init = std::stod(argv[++i]);
-        if ((arg=="--integrator-tol" || arg=="--tol") && i+1<argc) int_ctl.tol = std::stod(argv[++i]);
+        if ((arg=="--integrator-tol" || arg=="--tol") && i+1<argc) {
+            explicit_tol = true;
+            int_ctl.tol = std::stod(argv[++i]);
+        }
         if ((arg=="--camera-spp" || arg=="--spp") && i+1<argc) camera_spp = std::max(1, std::stoi(argv[++i]));
         if (arg=="--semi-analytic" || arg=="--elliptic") solver_mode=RaySolverMode::SEMI_ANALYTIC;
         if (arg=="--elliptic-closed") solver_mode=RaySolverMode::ELLIPTIC_CLOSED;
@@ -594,8 +601,17 @@ static int run_cli(int argc, char** argv) {
             eff = CoordinateChart::BL;
         return eff;
     };
-    const BackendRequest backend_request{arg_spacetime, chart, solver_mode, intg, use_bundles,
+    BackendRequest backend_request{arg_spacetime, chart, solver_mode, intg, use_bundles,
                                          Q_bh, Lam, gpu_fp64, geo_only || !geo_file.empty() || !npy_prefix.empty()};
+    // Plan first: a CPU default must never disqualify an eligible GPU.
+    if (arg_spacetime == Spacetime::KNDS && chart == CoordinateChart::KS &&
+        solver_mode == RaySolverMode::STANDARD && !use_bundles &&
+        std::abs(Q_bh) <= 1e-15 && std::abs(Lam) <= 1e-15 &&
+        std::string(planned_backend(backend_request, cp, geo_only)) == "cpu") {
+        if (!explicit_integrator) intg = Integrator::DOPRI5;
+        if (!explicit_tol && intg == Integrator::DOPRI5) int_ctl.tol = 1e-9;
+        backend_request.intg = intg;
+    }
     auto integration_mode_tag = [&]()->std::string {
         const CoordinateChart eff_chart = effective_chart_for_naming(chart);
         const char* out_chart_tag = (chart == CoordinateChart::GKS)

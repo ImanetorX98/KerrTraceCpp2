@@ -156,6 +156,7 @@ export class NumericInputComponent implements AfterViewChecked {
   @Input() max      = 100;
   @Input() step     = 1;
   @Input() decimals = 2;
+  @Input() scientific = false;
   @Input() unit     = '';
 
   @Output() valueChange = new EventEmitter<number>();
@@ -167,11 +168,11 @@ export class NumericInputComponent implements AfterViewChecked {
   private needsFocus = false;
 
   get display(): string {
-    return this.value.toFixed(this.decimals);
+    return this.scientific ? this.value.toExponential() : this.value.toFixed(this.decimals);
   }
 
   startEdit() {
-    this.editValue  = this.value.toFixed(this.decimals);
+    this.editValue  = this.display;
     this.editing    = true;
     this.needsFocus = true;
   }

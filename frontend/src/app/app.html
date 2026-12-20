@@ -308,13 +308,13 @@
         <div class="switch-row"
              tabindex="0"
              role="switch"
-             [attr.aria-checked]="params.dopri5"
+             [attr.aria-checked]="integrationSettings.dopri5"
              [attr.aria-disabled]="false"
-             (click)="params.dopri5 = !params.dopri5"
-             (keydown.enter)="params.dopri5 = !params.dopri5"
-             (keydown.space)="$event.preventDefault(); params.dopri5 = !params.dopri5">
+             (click)="toggleIntegrator()"
+             (keydown.enter)="toggleIntegrator()"
+             (keydown.space)="$event.preventDefault(); toggleIntegrator()">
           <label>DOPRI5 integrator</label>
-          <button class="switch" type="button" tabindex="-1" [class.on]="params.dopri5"></button>
+          <button class="switch" type="button" tabindex="-1" [class.on]="integrationSettings.dopri5"></button>
         </div>
         <div class="switch-row"
              tabindex="0"
@@ -339,10 +339,20 @@
                      [min]="0.0001" [max]="10" [step]="0.05" [decimals]="4">
           </num-input>
         </div>
+        <div class="param-row" *ngIf="standardCpuKs && integrationSettings.dopri5">
+          <label>Precisione DOPRI5</label>
+          <mat-select aria-label="Precisione DOPRI5" style="width: 120px"
+                      [(ngModel)]="integrationSettings.integrator_tol" placeholder="Personalizzata">
+            <mat-option [value]="1e-7">Preview</mat-option>
+            <mat-option [value]="1e-8">Fast</mat-option>
+            <mat-option [value]="1e-9">Standard</mat-option>
+            <mat-option [value]="1e-10">High Precision</mat-option>
+          </mat-select>
+        </div>
         <div class="param-row">
           <label>Integrator tol</label>
-          <num-input [(value)]="params.integrator_tol"
-                     [min]="0.00000001" [max]="0.01" [step]="0.0000001" [decimals]="8">
+          <num-input [(value)]="integrationSettings.integrator_tol" [scientific]="true"
+                     [min]="1e-10" [max]="0.01" [step]="1e-10" [decimals]="10">
           </num-input>
         </div>
         <div style="margin:4px 0 8px">

@@ -1243,7 +1243,8 @@ app.post('/api/render', (req, res) => {
   // of the bundle footprint, so it only matters when it is explicitly asked for.
   if (p.bundle_magnification === true) args.push('--bundle-magnification');
   if (p.anti_fireflies) args.push('--anti-fireflies');
-  if (p.dopri5)   args.push('--dopri5');
+  if (p.dopri5 === true) args.push('--dopri5');
+  else if (p.dopri5 === false) args.push('--rk4');
   if (p.gpu_fp64) args.push('--gpu-fp64');
   if (p.max_steps !== undefined) {
     const v = Number(p.max_steps);
