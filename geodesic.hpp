@@ -23,6 +23,7 @@
 //                  7 RHS evals on the first step, then 6 with FSAL.
 //                  More efficient for smooth geodesics far from BH.
 // ============================================================
+#include "renderer/rk4.hpp"
 #include "knds_metric.hpp"
 #include <cmath>
 #include <algorithm>
@@ -208,30 +209,16 @@ inline void sky_direction(const KNdSMetric& g, const GeodesicState& s,
 
 // ── Classic RK4 single step ───────────────────────────────────
 inline void rk4_step(const KNdSMetric& g, GeodesicState& s, double dlam) {
-    double dr1,dth1,dpr1,dpth1;
-    double dr2,dth2,dpr2,dpth2;
-    double dr3,dth3,dpr3,dpth3;
-    double dr4,dth4,dpr4,dpth4;
-
-    const double r=s.r, th=s.theta, pr=s.pr, pth=s.ptheta;
-    const double pt=s.pt, pp=s.pphi;
-
-    geodesic_rhs(g, r,              th,              pr,              pth,              pt,pp, dr1,dth1,dpr1,dpth1);
-    geodesic_rhs(g, r+.5*dlam*dr1, th+.5*dlam*dth1, pr+.5*dlam*dpr1,pth+.5*dlam*dpth1,pt,pp, dr2,dth2,dpr2,dpth2);
-    geodesic_rhs(g, r+.5*dlam*dr2, th+.5*dlam*dth2, pr+.5*dlam*dpr2,pth+.5*dlam*dpth2,pt,pp, dr3,dth3,dpr3,dpth3);
-    geodesic_rhs(g, r+   dlam*dr3, th+   dlam*dth3, pr+   dlam*dpr3, pth+  dlam*dpth3, pt,pp, dr4,dth4,dpr4,dpth4);
-
-    // φ velocity at each stage (dφ/dλ = g^{φt} p_t + g^{φφ} p_φ)
-    const double dp1 = dphi_vel(g, r,              th,              pt, pp);
-    const double dp2 = dphi_vel(g, r+.5*dlam*dr1, th+.5*dlam*dth1, pt, pp);
-    const double dp3 = dphi_vel(g, r+.5*dlam*dr2, th+.5*dlam*dth2, pt, pp);
-    const double dp4 = dphi_vel(g, r+   dlam*dr3, th+   dlam*dth3, pt, pp);
-
-    s.r      += dlam/6.0*(dr1   + 2*dr2   + 2*dr3   + dr4);
-    s.theta  += dlam/6.0*(dth1  + 2*dth2  + 2*dth3  + dth4);
-    s.phi    += dlam/6.0*(dp1   + 2*dp2   + 2*dp3   + dp4);
-    s.pr     += dlam/6.0*(dpr1  + 2*dpr2  + 2*dpr3  + dpr4);
-    s.ptheta += dlam/6.0*(dpth1 + 2*dpth2 + 2*dpth3 + dpth4);
+    double y[] = {s.r, s.theta, s.phi, s.pr, s.ptheta};
+    kt::rk4_advance(y, dlam, [&](const double* x, double* k) {
+        geodesic_rhs(g, x[0], x[1], x[3], x[4], s.pt, s.pphi, k[0], k[1], k[3], k[4]);
+        k[2] = dphi_vel(g, x[0], x[1], s.pt, s.pphi);
+    });
+    s.r = y[0];
+    s.theta = y[1];
+    s.phi = y[2];
+    s.pr = y[3];
+    s.ptheta = y[4];
 }
 
 // ── Adaptive RK4 — step doubling (Richardson extrapolation) ──

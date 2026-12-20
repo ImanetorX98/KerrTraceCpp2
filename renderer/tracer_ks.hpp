@@ -4,6 +4,7 @@
 // Part of the single-translation-unit renderer included by main.cpp;
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
+#include "rk4.hpp"
 #include <atomic>
 
 #include "tracer_bl.hpp"
@@ -238,35 +239,17 @@ static void ks_sky_direction(const KNdSMetric& g, const KSState& s,
 }
 
 static void rk4_step_ks(const KNdSMetric& g, KSState& s, double dlam) {
-    double dX1, dY1, dZ1, dpX1, dpY1, dpZ1;
-    double dX2, dY2, dZ2, dpX2, dpY2, dpZ2;
-    double dX3, dY3, dZ3, dpX3, dpY3, dpZ3;
-    double dX4, dY4, dZ4, dpX4, dpY4, dpZ4;
-
-    const KSState s0 = s;
-
-    geodesic_rhs_ks(g, s0, dX1, dY1, dZ1, dpX1, dpY1, dpZ1);
-    KSState s2{s0.X + 0.5 * dlam * dX1, s0.Y + 0.5 * dlam * dY1, s0.Z + 0.5 * dlam * dZ1,
-               s0.pX + 0.5 * dlam * dpX1, s0.pY + 0.5 * dlam * dpY1, s0.pZ + 0.5 * dlam * dpZ1,
-               s0.pT};
-    geodesic_rhs_ks(g, s2, dX2, dY2, dZ2, dpX2, dpY2, dpZ2);
-
-    KSState s3{s0.X + 0.5 * dlam * dX2, s0.Y + 0.5 * dlam * dY2, s0.Z + 0.5 * dlam * dZ2,
-               s0.pX + 0.5 * dlam * dpX2, s0.pY + 0.5 * dlam * dpY2, s0.pZ + 0.5 * dlam * dpZ2,
-               s0.pT};
-    geodesic_rhs_ks(g, s3, dX3, dY3, dZ3, dpX3, dpY3, dpZ3);
-
-    KSState s4{s0.X + dlam * dX3, s0.Y + dlam * dY3, s0.Z + dlam * dZ3,
-               s0.pX + dlam * dpX3, s0.pY + dlam * dpY3, s0.pZ + dlam * dpZ3,
-               s0.pT};
-    geodesic_rhs_ks(g, s4, dX4, dY4, dZ4, dpX4, dpY4, dpZ4);
-
-    s.X  += dlam / 6.0 * (dX1 + 2.0 * dX2 + 2.0 * dX3 + dX4);
-    s.Y  += dlam / 6.0 * (dY1 + 2.0 * dY2 + 2.0 * dY3 + dY4);
-    s.Z  += dlam / 6.0 * (dZ1 + 2.0 * dZ2 + 2.0 * dZ3 + dZ4);
-    s.pX += dlam / 6.0 * (dpX1 + 2.0 * dpX2 + 2.0 * dpX3 + dpX4);
-    s.pY += dlam / 6.0 * (dpY1 + 2.0 * dpY2 + 2.0 * dpY3 + dpY4);
-    s.pZ += dlam / 6.0 * (dpZ1 + 2.0 * dpZ2 + 2.0 * dpZ3 + dpZ4);
+    double y[] = {s.X, s.Y, s.Z, s.pX, s.pY, s.pZ};
+    kt::rk4_advance(y, dlam, [&](const double* x, double* k) {
+        const KSState stage{x[0], x[1], x[2], x[3], x[4], x[5], s.pT};
+        geodesic_rhs_ks(g, stage, k[0], k[1], k[2], k[3], k[4], k[5]);
+    });
+    s.X = y[0];
+    s.Y = y[1];
+    s.Z = y[2];
+    s.pX = y[3];
+    s.pY = y[4];
+    s.pZ = y[5];
 }
 
 static bool rk4_adaptive_ks(const KNdSMetric& g, KSState& s, double& dlam, double tol = 1e-7) {

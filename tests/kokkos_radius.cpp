@@ -1,7 +1,16 @@
+#include "renderer/rk4.hpp"
 #include "renderer/metric_math.hpp"
 #include "renderer/ks_radius.hpp"
 #include <cmath>
 #include <iostream>
+
+struct Oscillator {
+    KOKKOS_INLINE_FUNCTION
+    void operator()(const double* x, double* k) const {
+        k[0] = x[1];
+        k[1] = -x[0];
+    }
+};
 
 int main() {
     Kokkos::ScopeGuard guard;
@@ -26,6 +35,18 @@ int main() {
     }
 
     int errors = 0;
+    // Independent analytic reference for coupled states and both step signs.
+    Kokkos::parallel_reduce("RK4 oscillator", count, KOKKOS_LAMBDA(int i, int& failures) {
+        const double t = (i - 2048) / 2048.0;
+        double y[] = {1.0, 0.0};
+        for (int j = 0; j < 64; ++j) kt::rk4_advance(y, t / 64, Oscillator{});
+        if (!(Kokkos::abs(y[0] - Kokkos::cos(t)) < 6e-10 &&
+              Kokkos::abs(y[1] + Kokkos::sin(t)) < 6e-10)) ++failures;
+    }, errors);
+    if (errors) {
+        std::cerr << "Invalid RK4 trajectories: " << errors << '\n';
+        return 1;
+    }
     Kokkos::parallel_reduce("BL inverse", count, KOKKOS_LAMBDA(int i, int& failures) {
         const kt::MetricMath metric{1.0, (i / 256 - 8) / 8.0, 0.1, 1e-5};
         const double r = 3.0 + (i % 256) * 0.25;

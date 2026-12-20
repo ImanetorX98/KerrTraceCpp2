@@ -7,6 +7,7 @@
 //  Compile (manual): nvcc -O3 -std=c++17 tracer.cu -o tracer_cuda.o
 //  (recommended: let CMake handle CUDA architectures/toolchain)
 // ============================================================
+#include "../../renderer/rk4.hpp"
 #include "tracer.cuh"
 #include "../../renderer/metric_math.hpp"
 #ifndef KERRTRACE_CUDA_HOST_TEST
@@ -117,21 +118,16 @@ __device__ double d_phi_velocity(double r, double th, double pt, double pp,
 __device__ void d_rk4(double& r, double& theta, double& phi, double& pr, double& pth,
                       double pt, double pphi, double M, double a, double Q, double L,
                       double dlam) {
-    double dr1,dth1,dpr1,dpth1, dr2,dth2,dpr2,dpth2;
-    double dr3,dth3,dpr3,dpth3, dr4,dth4,dpr4,dpth4;
-    d_rhs(r,           theta,           pr,           pth,           pt,pphi,M,a,Q,L,dr1,dth1,dpr1,dpth1);
-    d_rhs(r+.5*dlam*dr1,theta+.5*dlam*dth1,pr+.5*dlam*dpr1,pth+.5*dlam*dpth1,pt,pphi,M,a,Q,L,dr2,dth2,dpr2,dpth2);
-    d_rhs(r+.5*dlam*dr2,theta+.5*dlam*dth2,pr+.5*dlam*dpr2,pth+.5*dlam*dpth2,pt,pphi,M,a,Q,L,dr3,dth3,dpr3,dpth3);
-    d_rhs(r+   dlam*dr3,theta+   dlam*dth3,pr+   dlam*dpr3,pth+   dlam*dpth3,pt,pphi,M,a,Q,L,dr4,dth4,dpr4,dpth4);
-    phi += dlam/6.0 * (
-        d_phi_velocity(r,theta,pt,pphi,M,a,Q,L)
-        + 2.0*d_phi_velocity(r+.5*dlam*dr1,theta+.5*dlam*dth1,pt,pphi,M,a,Q,L)
-        + 2.0*d_phi_velocity(r+.5*dlam*dr2,theta+.5*dlam*dth2,pt,pphi,M,a,Q,L)
-        + d_phi_velocity(r+dlam*dr3,theta+dlam*dth3,pt,pphi,M,a,Q,L));
-    r    +=dlam/6.0*(dr1  +2*dr2  +2*dr3  +dr4);
-    theta+=dlam/6.0*(dth1 +2*dth2 +2*dth3 +dth4);
-    pr   +=dlam/6.0*(dpr1 +2*dpr2 +2*dpr3 +dpr4);
-    pth  +=dlam/6.0*(dpth1+2*dpth2+2*dpth3+dpth4);
+    double y[] = {r, theta, phi, pr, pth};
+    kt::rk4_advance(y, dlam, [=](const double* x, double* k) {
+        d_rhs(x[0], x[1], x[3], x[4], pt, pphi, M, a, Q, L, k[0], k[1], k[3], k[4]);
+        k[2] = d_phi_velocity(x[0], x[1], pt, pphi, M, a, Q, L);
+    });
+    r = y[0];
+    theta = y[1];
+    phi = y[2];
+    pr = y[3];
+    pth = y[4];
 }
 
 __device__ void d_gLL(double r, double theta,
@@ -331,27 +327,17 @@ __device__ void d_rhs_KS(double X, double Y, double Z,
 __device__ void d_rk4_KS(double& X, double& Y, double& Z,
                          double& pX, double& pY, double& pZ,
                          double pT, double M, double a, double Q, double dlam) {
-    double dX1,dY1,dZ1,dpX1,dpY1,dpZ1;
-    double dX2,dY2,dZ2,dpX2,dpY2,dpZ2;
-    double dX3,dY3,dZ3,dpX3,dpY3,dpZ3;
-    double dX4,dY4,dZ4,dpX4,dpY4,dpZ4;
-    d_rhs_KS(X, Y, Z, pT, pX, pY, pZ, M, a, Q, dX1,dY1,dZ1,dpX1,dpY1,dpZ1);
-    d_rhs_KS(X+0.5*dlam*dX1, Y+0.5*dlam*dY1, Z+0.5*dlam*dZ1,
-             pT, pX+0.5*dlam*dpX1, pY+0.5*dlam*dpY1, pZ+0.5*dlam*dpZ1,
-             M, a, Q, dX2,dY2,dZ2,dpX2,dpY2,dpZ2);
-    d_rhs_KS(X+0.5*dlam*dX2, Y+0.5*dlam*dY2, Z+0.5*dlam*dZ2,
-             pT, pX+0.5*dlam*dpX2, pY+0.5*dlam*dpY2, pZ+0.5*dlam*dpZ2,
-             M, a, Q, dX3,dY3,dZ3,dpX3,dpY3,dpZ3);
-    d_rhs_KS(X+dlam*dX3, Y+dlam*dY3, Z+dlam*dZ3,
-             pT, pX+dlam*dpX3, pY+dlam*dpY3, pZ+dlam*dpZ3,
-             M, a, Q, dX4,dY4,dZ4,dpX4,dpY4,dpZ4);
-
-    X  += dlam/6.0*(dX1  +2.0*dX2  +2.0*dX3  +dX4);
-    Y  += dlam/6.0*(dY1  +2.0*dY2  +2.0*dY3  +dY4);
-    Z  += dlam/6.0*(dZ1  +2.0*dZ2  +2.0*dZ3  +dZ4);
-    pX += dlam/6.0*(dpX1 +2.0*dpX2 +2.0*dpX3 +dpX4);
-    pY += dlam/6.0*(dpY1 +2.0*dpY2 +2.0*dpY3 +dpY4);
-    pZ += dlam/6.0*(dpZ1 +2.0*dpZ2 +2.0*dpZ3 +dpZ4);
+    double y[] = {X, Y, Z, pX, pY, pZ};
+    kt::rk4_advance(y, dlam, [=](const double* x, double* k) {
+        d_rhs_KS(x[0], x[1], x[2], pT, x[3], x[4], x[5], M, a, Q,
+                 k[0], k[1], k[2], k[3], k[4], k[5]);
+    });
+    X = y[0];
+    Y = y[1];
+    Z = y[2];
+    pX = y[3];
+    pY = y[4];
+    pZ = y[5];
 }
 
 // The same function is exercised by CPU CI and called by the CUDA kernel.
