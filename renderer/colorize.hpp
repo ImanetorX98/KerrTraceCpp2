@@ -79,7 +79,9 @@ static std::vector<RGB> colorize_buffer(
     bool debug_elliptic = false,
     const BackgroundImage* bg_b = nullptr)  // Universe B background (wormhole)
 {
-    std::vector<RGB> image(W*H, {0,0,0});
+    std::vector<RGB> image(size_t(W)*size_t(H), {0,0,0});
+    const auto pixels = kt::host_view(geo.data(), geo.size());
+    const auto rgb = kt::host_view(image.data(), image.size());
     // From here on the palettes need the spin only for the flux profile, and
     // there as the orbit sees it.
     a_bh = disk_orbit_spin(a_bh, cp.disk_sense);
@@ -98,8 +100,8 @@ static std::vector<RGB> colorize_buffer(
             { 60,  60, 220},  // 5 DIRECT_OUTSIDE_DISK                → blue
         };
         for (int i = 0; i < W*H; ++i) {
-            const uint8_t tag = geo[i]._pad[0];
-            image[i] = (tag < 6) ? debug_colors[tag] : RGB{128, 0, 128};
+            const uint8_t tag = pixels[i]._pad[0];
+            rgb[i] = (tag < 6) ? debug_colors[tag] : RGB{128, 0, 128};
         }
         return image;
     }
@@ -111,13 +113,13 @@ static std::vector<RGB> colorize_buffer(
             {235, 140,  40}, { 40, 200, 235}, {230,  60, 200}, {255, 255, 255}};
         long counts[4] = {0, 0, 0, 0};
         for (int i = 0; i < W*H; ++i) {
-            const GeoPixel& p = geo[i];
+            const GeoPixel& p = pixels[i];
             if (p.outcome == 1) {
                 const int n = std::min<int>(p.ring_order, 3);
-                image[i] = order_colors[n];
+                rgb[i] = order_colors[n];
                 ++counts[n];
             } else {
-                image[i] = (p.outcome == 2) ? RGB{0, 0, 0} : RGB{28, 28, 34};
+                rgb[i] = (p.outcome == 2) ? RGB{0, 0, 0} : RGB{28, 28, 34};
             }
         }
         std::cerr << "Ring orders (disk pixels): n=0 " << counts[0] << ", n=1 " << counts[1]
@@ -154,7 +156,7 @@ static std::vector<RGB> colorize_buffer(
     };
 
     colorize_pixels(W, H, [&](int i) {
-        const GeoPixel& p = geo[i];
+        const GeoPixel& p = pixels[i];
         if (p.outcome == 1) {
             RGB disk_col{};
             const double magnif_n = double(p.magnif);
@@ -211,7 +213,7 @@ static std::vector<RGB> colorize_buffer(
                              ? clamp(double(p.coverage), 0.0, 1.0) : 1.0;
             const double alpha = clamp(cp.disk_opacity, 0.0, 1.0) * cov;
             if (alpha >= 1.0 - 1e-9) {
-                image[i] = disk_col;
+                rgb[i] = disk_col;
             } else {
                 RGB behind{0,0,0};
                 const uint8_t behind_code = p._pad[1];
@@ -233,21 +235,21 @@ static std::vector<RGB> colorize_buffer(
                     bgc = a2 * c2.g + (1.0 - a2) * bgc;
                     bb  = a2 * c2.b + (1.0 - a2) * bb;
                 }
-                image[i] = {
+                rgb[i] = {
                     (uint8_t)clamp(alpha * disk_col.r + ia * br, 0.0, 255.0),
                     (uint8_t)clamp(alpha * disk_col.g + ia * bgc, 0.0, 255.0),
                     (uint8_t)clamp(alpha * disk_col.b + ia * bb, 0.0, 255.0),
                 };
             }
         } else if (p.outcome == 2 && cp.white_hole) {
-            image[i] = light_to_display(white_hole_light(p.redshift, cp), cp);
+            rgb[i] = light_to_display(white_hole_light(p.redshift, cp), cp);
         } else if (p.outcome == 3) {
             // Universe B — use secondary background if provided, else bg
             const BackgroundImage& bgB = (bg_b && !bg_b->px.empty()) ? *bg_b : bg;
             if (!bgB.px.empty())
-                image[i] = sample_sky(bgB, p);
+                rgb[i] = sample_sky(bgB, p);
         } else if (p.outcome == 0 && !bg.px.empty())
-            image[i] = sample_sky(bg, p);
+            rgb[i] = sample_sky(bg, p);
     });
     return image;
 }
@@ -295,6 +297,8 @@ static std::vector<LightSample> colorize_light(
     double r_disk_in, double r_disk_out, const BackgroundImage* bg_b = nullptr)
 {
     std::vector<LightSample> out(size_t(W) * size_t(H));
+    const auto pixels = kt::host_view(geo.data(), geo.size());
+    const auto light = kt::host_view(out.data(), out.size());
     a_bh = disk_orbit_spin(a_bh, cp.disk_sense);
     const double flux_ref = disk_flux_reference(r_isco, r_disk_out, a_bh, cp);
     const double gam = std::max(cp.gamma, 1e-6);
@@ -334,8 +338,8 @@ static std::vector<LightSample> colorize_light(
     };
     const BackgroundImage& bgB = (bg_b && !bg_b->px.empty()) ? *bg_b : bg;
     colorize_pixels(W, H, [&](int i) {
-        const GeoPixel& p = geo[i];
-        LightSample& s = out[i];
+        const GeoPixel& p = pixels[i];
+        LightSample& s = light[i];
         if (p.outcome == 1) {
             auto light_at = [&](double rr, double pp, double red) -> Light {
                 const double mag = double(p.magnif);

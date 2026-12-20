@@ -5,6 +5,7 @@
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
 #include "common.hpp"
+#include "host_buffer.hpp"
 
 // Calls row(py) once for every py in [0, H). Rows are independent, so they are
 // handed out dynamically: rows near the black hole cost far more than sky rows.

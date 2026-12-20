@@ -330,6 +330,9 @@ OMP_NUM_THREADS=4 ../kt-host/kerr_tracer --cpu --ks --custom-res 256 144
 ```
 
 On macOS add `-DOpenMP_ROOT=/opt/homebrew/opt/libomp` if needed.
-Kokkos schedules CPU rows in tracing and shading. The radius test runs a
+Kokkos schedules CPU rows in tracing and shading. Unmanaged HostSpace views
+borrow geometry, RGB and radiance vectors until the row fence. Managed views
+own supersampling and edge scratch buffers. CPU geometry export transfers
+the traced vector after shading instead of copying it. The radius test runs a
 portable kernel in the default execution space. Full tracing still uses host
 memory and progress callbacks. Build native Metal and CUDA separately.

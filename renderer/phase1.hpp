@@ -192,7 +192,7 @@ static std::vector<GeoPixel> trace_geodesics(
                   << (100.0 * double(edge.size()) / double(W*H)) << "% of frame), "
                   << n << "x" << n << " beams each\n";
 
-        std::vector<GeoPixel> resolved(edge.size());
+        auto resolved = kt::host_scratch<GeoPixel>("Resolved edges", edge.size());
         auto resample_one = [&](size_t idx) {
             const uint32_t flat = edge[idx];
             const int py = int(flat / uint32_t(W));

@@ -263,13 +263,14 @@ using PixelTracer = std::variant<BundlePixelTracer, EllipticPixelTracer, KsPixel
 // The hot loop, instantiated once per tracer type.
 template<class Tracer>
 static std::vector<GeoPixel> trace_rows(int W, int H, const Tracer& tracer) {
-    std::vector<GeoPixel> geo(W*H);
+    std::vector<GeoPixel> geo(size_t(W)*size_t(H));
+    const auto pixels = kt::host_view(geo.data(), geo.size());
     std::atomic<int> rows_done{0};
     const double t0 = get_time();
     std::mutex progress_mu;
 
     parallel_rows(H, [&](int py) {
-        for (int px = 0; px < W; ++px) tracer(px, py, geo[py*W+px]);
+        for (int px = 0; px < W; ++px) tracer(px, py, pixels[py*W+px]);
         int done = ++rows_done;
         if (done%4==0 || done==H) {
             std::lock_guard<std::mutex> lk(progress_mu);
@@ -289,10 +290,12 @@ static std::vector<GeoPixel> trace_frame(int W, int H, const PixelTracer& tracer
 static std::vector<GeoPixel> trace_pixel_list(int W, const PixelTracer& tracer,
                                               const std::vector<uint32_t>& pixels) {
     std::vector<GeoPixel> out(pixels.size());
+    const auto indices = kt::host_view(pixels.data(), pixels.size());
+    const auto result = kt::host_view(out.data(), out.size());
     std::visit([&](const auto& t) {
         parallel_rows(int(pixels.size()), [&](int i) {
-            const uint32_t flat = pixels[size_t(i)];
-            t(int(flat % uint32_t(W)), int(flat / uint32_t(W)), out[size_t(i)]);
+            const uint32_t flat = indices[size_t(i)];
+            t(int(flat % uint32_t(W)), int(flat / uint32_t(W)), result[size_t(i)]);
         });
     }, tracer);
     return out;

@@ -1,4 +1,5 @@
 #include "renderer/rk4.hpp"
+#include "renderer/host_buffer.hpp"
 #include "renderer/metric_math.hpp"
 #include "renderer/ks_radius.hpp"
 #include <cmath>
@@ -14,6 +15,22 @@ struct Oscillator {
 
 int main() {
     Kokkos::ScopeGuard guard;
+    for (size_t size : {0u, 1u, 257u, 4096u}) {
+        std::vector<double> storage(size, 3.0);
+        const auto output = kt::host_view(storage.data(), size);
+        const auto input = kt::host_view(static_cast<const double*>(storage.data()), size);
+        auto scratch = kt::host_scratch<double>("Test accumulator", size);
+        if (input.data() != storage.data() || output.extent(0) != size) return 1;
+        using Host = Kokkos::DefaultHostExecutionSpace;
+        Kokkos::parallel_for("Buffer aliasing", Kokkos::RangePolicy<Host>(0, size),
+            [=](int i) {
+                scratch[i] += input[i];
+                output[i] = scratch[i] + i;
+            });
+        Kokkos::fence();
+        for (size_t i = 0; i < size; ++i)
+            if (storage[i] != 3.0 + i) return 1;
+    }
     // Invert the oblate spheroidal coordinate transform at known radii.
     constexpr int count = 4096;
     Kokkos::View<double*> values("KS radii", count);

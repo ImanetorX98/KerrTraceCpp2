@@ -387,7 +387,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
                 return out;
             }
         }
-        std::vector<double> accum((size_t)W * (size_t)H * 3ull, 0.0);
+        auto accum = kt::host_scratch<double>("Supersample RGB", size_t(W) * size_t(H) * 3);
         const char* first_backend = nullptr;
         bool mixed_backends = false;
         for (size_t sidx = 0; sidx < offsets.size(); ++sidx) {
@@ -615,10 +615,11 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     auto geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y,
                                M_bh, Q_bh, Lam, &cp, &meta, debug_elliptic);
-    if (geo_out) *geo_out = geo;
-    return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+    auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
                                meta, debug_elliptic, bg_b, light_out);
+    if (geo_out) *geo_out = std::move(geo);
+    return image;
 
 #elif defined(USE_CUDA)
     static bool warned_cuda_fp64_default = false;
@@ -679,10 +680,11 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     auto geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y,
                                M_bh, Q_bh, Lam, &cp, &meta, debug_elliptic);
-    if (geo_out) *geo_out = geo;
-    return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+    auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
                                meta, debug_elliptic, bg_b, light_out);
+    if (geo_out) *geo_out = std::move(geo);
+    return image;
 
 #else
     // CPU: two-phase
@@ -690,10 +692,11 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     auto geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y,
                                M_bh, Q_bh, Lam, &cp, &meta, debug_elliptic);
-    if (geo_out) *geo_out = geo;
-    return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+    auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
                                meta, debug_elliptic, bg_b, light_out);
+    if (geo_out) *geo_out = std::move(geo);
+    return image;
 #endif
 }
 
