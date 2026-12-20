@@ -19,6 +19,14 @@
 
 #include "renderer/cli.hpp"
 
+#ifdef KT_REQUIRE_NVCC
+#if !defined(__NVCC__) || !defined(KOKKOS_ENABLE_CUDA)
+#error "Use nvcc_wrapper with a CUDA-enabled Kokkos installation"
+#endif
+static_assert(std::is_same_v<Kokkos::DefaultExecutionSpace, Kokkos::Cuda>,
+              "Kokkos KS kernels must target CUDA");
+#endif
+
 #ifndef KERRTRACE_NO_MAIN
 int main(int argc, char** argv) {
     try {
