@@ -213,22 +213,13 @@ static void geodesic_rhs_ks(const KNdSMetric& g, const KSState& s,
     double gUU[4][4];
     g.contravariant_KS(0.0, s.X, s.Y, s.Z, KS_INGOING, gUU);
 
-    dX = gUU[1][0] * s.pT + gUU[1][1] * s.pX + gUU[1][2] * s.pY + gUU[1][3] * s.pZ;
-    dY = gUU[2][0] * s.pT + gUU[2][1] * s.pX + gUU[2][2] * s.pY + gUU[2][3] * s.pZ;
-    dZ = gUU[3][0] * s.pT + gUU[3][1] * s.pX + gUU[3][2] * s.pY + gUU[3][3] * s.pZ;
-
     auto Hxyz = [&](double X, double Y, double Z) {
         double p[4] = {s.pT, s.pX, s.pY, s.pZ};
         return g.hamiltonian_KS(0.0, X, Y, Z, p, KS_INGOING);
     };
 
-    const double eX = 1e-5 * (std::abs(s.X) + 0.1);
-    const double eY = 1e-5 * (std::abs(s.Y) + 0.1);
-    const double eZ = 1e-5 * (std::abs(s.Z) + 0.1);
-
-    dpX = -(Hxyz(s.X + eX, s.Y, s.Z) - Hxyz(s.X - eX, s.Y, s.Z)) / (2.0 * eX);
-    dpY = -(Hxyz(s.X, s.Y + eY, s.Z) - Hxyz(s.X, s.Y - eY, s.Z)) / (2.0 * eY);
-    dpZ = -(Hxyz(s.X, s.Y, s.Z + eZ) - Hxyz(s.X, s.Y, s.Z - eZ)) / (2.0 * eZ);
+    kt::rhs_KS(gUU, s.X, s.Y, s.Z, s.pT, s.pX, s.pY, s.pZ, Hxyz,
+               dX, dY, dZ, dpX, dpY, dpZ);
 }
 
 static void ks_sky_direction(const KNdSMetric& g, const KSState& s,

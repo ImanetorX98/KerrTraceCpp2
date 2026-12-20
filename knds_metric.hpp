@@ -80,13 +80,7 @@ public:
     double hamiltonian(double r, double theta,
                        double pr, double ptheta,
                        double pt, double pphi) const {
-        double gUU[4][4];
-        contravariant_BL(r, theta, gUU);
-        return 0.5*(  gUU[0][0]*pt*pt
-                    + 2.0*gUU[0][3]*pt*pphi
-                    + gUU[1][1]*pr*pr
-                    + gUU[2][2]*ptheta*ptheta
-                    + gUU[3][3]*pphi*pphi);
+        return kt::MetricMath{M, a, Q, Lambda}.hamiltonian(r, theta, pr, ptheta, pt, pphi);
     }
 
     // ──────────────────────────────────────────────────────────

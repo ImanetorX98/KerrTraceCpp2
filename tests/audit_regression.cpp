@@ -20,6 +20,18 @@ bool near(double x, double y, double tol=1e-10) {
     return std::isfinite(x) && std::isfinite(y) && std::abs(x-y)<tol;
 }
 void physics_tests() {
+    {
+        const KNdSMetric flat(0, 0);
+        double dr, dt, dpr, dpt;
+        geodesic_rhs(flat, 4, M_PI/4, 0.5, 2, -1, 1, dr, dt, dpr, dpt);
+        check(near(dr, .5) && near(dt, .125) && near(dpr, 6.0/64) && near(dpt, .125),
+              "flat spherical Hamilton equations including angular forces");
+        double dx, dy, dz, dpx, dpy, dpz;
+        geodesic_rhs_ks(flat, {4, 2, 1, .6, 0, .8, -1}, dx, dy, dz, dpx, dpy, dpz);
+        check(near(dx, .6) && near(dy, 0) && near(dz, .8)
+              && near(dpx, 0) && near(dpy, 0) && near(dpz, 0),
+              "flat Cartesian ray moves at constant momentum");
+    }
     using kt::StepPolicy;
     double h = 20;
     check(kt::rk4_adjust<StepPolicy::Wormhole>(h, 0, 1e-7) && h == 50,

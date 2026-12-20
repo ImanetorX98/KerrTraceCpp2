@@ -40,9 +40,7 @@ struct GeodesicState {
 // ── φ velocity: dφ/dλ = g^{φt} p_t + g^{φφ} p_φ ─────────────
 inline double dphi_vel(const KNdSMetric& g, double r, double th,
                        double pt, double pphi) {
-    double gUU[4][4];
-    g.contravariant_BL(r, th, gUU);
-    return gUU[3][0]*pt + gUU[3][3]*pphi;
+    return kt::MetricMath{g.M, g.a, g.Q, g.Lambda}.phi_velocity(r, th, pt, pphi);
 }
 
 // ── Event interpolation helpers (Hermite + bisection) ────────
@@ -166,23 +164,8 @@ inline void geodesic_rhs(const KNdSMetric& g,
                          double pt, double pphi,
                          double& dr, double& dth,
                          double& dpr, double& dpth) {
-    double gUU[4][4];
-    g.contravariant_BL(r, theta, gUU);
-
-    // dr/dλ = g^rr p_r ,   dθ/dλ = g^θθ p_θ
-    dr  = gUU[1][1] * pr;
-    dth = gUU[2][2] * ptheta;
-
-    // Finite differences for −∂H/∂r and −∂H/∂θ
-    // Step sizes scale with local radius to keep relative accuracy
-    const double eps_r  = 1e-5 * std::max(std::abs(r),  0.01);
-    const double eps_th = 1e-6;
-
-    dpr  = -(g.hamiltonian(r+eps_r, theta, pr, ptheta, pt, pphi)
-           - g.hamiltonian(r-eps_r, theta, pr, ptheta, pt, pphi)) / (2.0*eps_r);
-
-    dpth = -(g.hamiltonian(r, theta+eps_th, pr, ptheta, pt, pphi)
-           - g.hamiltonian(r, theta-eps_th, pr, ptheta, pt, pphi)) / (2.0*eps_th);
+    kt::MetricMath{g.M, g.a, g.Q, g.Lambda}.rhs_BL(
+        r, theta, pr, ptheta, pt, pphi, dr, dth, dpr, dpth);
 }
 
 // ── Direction on the sky of an escaping ray ─────────────────

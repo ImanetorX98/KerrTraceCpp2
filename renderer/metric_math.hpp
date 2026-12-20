@@ -87,6 +87,60 @@ struct MetricMath {
         if (st2 > 1e-14)
             gUU[3][3] = xi2*(dr - dth*a*a*st2) / (pre*st2);
     }
+
+    KT_METRIC_INLINE double hamiltonian(double r, double theta,
+                       double pr, double ptheta,
+                       double pt, double pphi) const {
+        double gUU[4][4];
+        contravariant_BL(r, theta, gUU);
+        return 0.5*(  gUU[0][0]*pt*pt
+                    + 2.0*gUU[0][3]*pt*pphi
+                    + gUU[1][1]*pr*pr
+                    + gUU[2][2]*ptheta*ptheta
+                    + gUU[3][3]*pphi*pphi);
+    }
+
+    KT_METRIC_INLINE double phi_velocity(double r, double theta, double pt, double pp) const {
+        double g[4][4];
+        contravariant_BL(r, theta, g);
+        return g[3][0]*pt + g[3][3]*pp;
+    }
+
+    KT_METRIC_INLINE void rhs_BL(double r, double theta, double pr, double pth,
+                                 double pt, double pp, double& dr, double& dth,
+                                 double& dpr, double& dpth) const {
+        double g[4][4];
+        contravariant_BL(r, theta, g);
+        dr = g[1][1]*pr;
+        dth = g[2][2]*pth;
+        const double er = 1e-5 * ::fmax(::fabs(r), 0.01);
+        const double et = 1e-6;
+        dpr = -(hamiltonian(r+er, theta, pr, pth, pt, pp)
+              - hamiltonian(r-er, theta, pr, pth, pt, pp))/(2.0*er);
+        dpth = -(hamiltonian(r, theta+et, pr, pth, pt, pp)
+               - hamiltonian(r, theta-et, pr, pth, pt, pp))/(2.0*et);
+    }
 };
+
+// Retain each backend's contraction order when evaluating H at fixed momentum.
+template<class Hamiltonian>
+#if defined(__CUDACC__) && !defined(KT_USE_KOKKOS)
+__device__ inline
+#else
+KT_METRIC_INLINE
+#endif
+void rhs_KS(const double g[4][4], double X, double Y, double Z,
+            double pT, double pX, double pY, double pZ, const Hamiltonian& H,
+            double& dX, double& dY, double& dZ, double& dpX, double& dpY, double& dpZ) {
+    dX = g[1][0]*pT + g[1][1]*pX + g[1][2]*pY + g[1][3]*pZ;
+    dY = g[2][0]*pT + g[2][1]*pX + g[2][2]*pY + g[2][3]*pZ;
+    dZ = g[3][0]*pT + g[3][1]*pX + g[3][2]*pY + g[3][3]*pZ;
+    const double ex = 1e-5*(::fabs(X)+0.1);
+    const double ey = 1e-5*(::fabs(Y)+0.1);
+    const double ez = 1e-5*(::fabs(Z)+0.1);
+    dpX = -(H(X+ex,Y,Z) - H(X-ex,Y,Z))/(2.0*ex);
+    dpY = -(H(X,Y+ey,Z) - H(X,Y-ey,Z))/(2.0*ey);
+    dpZ = -(H(X,Y,Z+ez) - H(X,Y,Z-ez))/(2.0*ez);
+}
 } // namespace kt
 #undef KT_METRIC_INLINE

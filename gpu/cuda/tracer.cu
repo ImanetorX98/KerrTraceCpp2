@@ -91,29 +91,18 @@ __device__ double d_H(double r, double theta,
                       double pr, double pth,
                       double pt, double pphi,
                       double M, double a, double Q, double L) {
-    double gu[4][4]; d_gUU(r, theta, M, a, Q, L, gu);
-    return 0.5*(gu[0][0]*pt*pt + 2.0*gu[0][3]*pt*pphi
-              + gu[1][1]*pr*pr + gu[2][2]*pth*pth + gu[3][3]*pphi*pphi);
+    return kt::MetricMath{M, a, Q, L}.hamiltonian(r, theta, pr, pth, pt, pphi);
 }
 
 __device__ void d_rhs(double r, double theta, double pr, double pth,
                       double pt, double pphi, double M, double a, double Q, double L,
                       double& dr, double& dth, double& dpr, double& dpth) {
-    double gu[4][4]; d_gUU(r, theta, M, a, Q, L, gu);
-    dr  = gu[1][1]*pr;
-    dth = gu[2][2]*pth;
-    double er  = 1e-5*fmax(fabs(r),0.01);
-    double eth = 1e-6;
-    dpr  = -(d_H(r+er,theta,pr,pth,pt,pphi,M,a,Q,L)
-           - d_H(r-er,theta,pr,pth,pt,pphi,M,a,Q,L))/(2.0*er);
-    dpth = -(d_H(r,theta+eth,pr,pth,pt,pphi,M,a,Q,L)
-           - d_H(r,theta-eth,pr,pth,pt,pphi,M,a,Q,L))/(2.0*eth);
+    kt::MetricMath{M, a, Q, L}.rhs_BL(r, theta, pr, pth, pt, pphi, dr, dth, dpr, dpth);
 }
 
 __device__ double d_phi_velocity(double r, double th, double pt, double pp,
                                         double M, double a, double Q, double L) {
-    double gu[4][4]; d_gUU(r,th,M,a,Q,L,gu);
-    return gu[3][0]*pt + gu[3][3]*pp;
+    return kt::MetricMath{M, a, Q, L}.phi_velocity(r, th, pt, pp);
 }
 
 __device__ void d_rk4(double& r, double& theta, double& phi, double& pr, double& pth,
@@ -310,19 +299,10 @@ __device__ void d_rhs_KS(double X, double Y, double Z,
                          double& dpX, double& dpY, double& dpZ) {
     double guu[4][4];
     d_gUU_KS(X, Y, Z, M, a, Q, guu);
-    dX = guu[1][0]*pT + guu[1][1]*pX + guu[1][2]*pY + guu[1][3]*pZ;
-    dY = guu[2][0]*pT + guu[2][1]*pX + guu[2][2]*pY + guu[2][3]*pZ;
-    dZ = guu[3][0]*pT + guu[3][1]*pX + guu[3][2]*pY + guu[3][3]*pZ;
-
-    const double eX = 1e-5*(fabs(X)+0.1);
-    const double eY = 1e-5*(fabs(Y)+0.1);
-    const double eZ = 1e-5*(fabs(Z)+0.1);
-    dpX = -(d_H_KS(X+eX, Y, Z, pT, pX, pY, pZ, M, a, Q)
-          - d_H_KS(X-eX, Y, Z, pT, pX, pY, pZ, M, a, Q)) / (2.0*eX);
-    dpY = -(d_H_KS(X, Y+eY, Z, pT, pX, pY, pZ, M, a, Q)
-          - d_H_KS(X, Y-eY, Z, pT, pX, pY, pZ, M, a, Q)) / (2.0*eY);
-    dpZ = -(d_H_KS(X, Y, Z+eZ, pT, pX, pY, pZ, M, a, Q)
-          - d_H_KS(X, Y, Z-eZ, pT, pX, pY, pZ, M, a, Q)) / (2.0*eZ);
+    const auto H = [=](double x, double y, double z) {
+        return d_H_KS(x, y, z, pT, pX, pY, pZ, M, a, Q);
+    };
+    kt::rhs_KS(guu, X, Y, Z, pT, pX, pY, pZ, H, dX, dY, dZ, dpX, dpY, dpZ);
 }
 
 __device__ void d_rk4_KS(double& X, double& Y, double& Z,
