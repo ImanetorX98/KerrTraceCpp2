@@ -323,9 +323,9 @@ tests with nvcc_wrapper, CUDA 12.6.3, Kokkos 4.7.01 and an explicit Ampere
 SM 80 target. It checks the binary with cuobjdump; it does not run CUDA.
 The independent OpenMP job runs core, kernel, audit, golden and CLI tests.
 The audit includes a host simulation of native CUDA, not a GPU execution.
-NVCC 12.6.85 emitted #20013-D warnings for host-only callbacks in shared
-RK4 templates. Compilation is not validation of the device paths: test
-both --rk4 and --dopri5 on real hardware before relying on them.
+The CUDA build rejects NVCC #20011-D and #20013-D host/device warnings.
+The kernel test exercises the adaptive RK4 callbacks for both wormhole and
+separable Kerr. It does not imply full GPU tracing for either chart.
 
 From the repository root on Ubuntu 22.04 with Git, CMake, Make, g++,
 Python 3 and the CUDA development toolkit on PATH:
@@ -346,6 +346,18 @@ ray and phase 2 log lines, not merely a successful exit:
 ctest --test-dir build-kokkos-cuda/app --output-on-failure -R '^kerrtrace\.(core|kokkos_radius)$'
 build-kokkos-cuda/app/kerr_tracer --kokkos-rays --ks --dopri5 --disk-interstellar --disk-opacity 0.55 --disk-layers 2 --custom-res 256 144
 ```
+
+For a same-binary comparison on NVIDIA hardware (Python 3 and Pillow):
+
+    OMP_NUM_THREADS=4 OMP_PROC_BIND=false python3 tools/benchmark_kokkos.py build-kokkos-cuda/app/kerr_tracer
+
+The baseline uses CPU tracing with Kokkos host scheduling. The other run
+requires CUDA in both phases. Each RK4/DOPRI5 and opaque/two-layer scene
+uses one warm-up pair and three measured pairs, alternating order. Results
+include PNGs, logs and results.csv in a new kt-benchmark-* directory. Times
+are renderer seconds excluding PNG export. RGB differences are reported,
+not automatically accepted. For a host-only smoke test use the OpenMP
+binary with --backend OpenMP --size 64 36 --runs 1.
 
 ### Optional Kokkos CPU build
 

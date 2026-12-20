@@ -1,0 +1,79 @@
+"""Compare the CPU tracer and Kokkos KS kernels. Requires Pillow."""
+import argparse
+import csv
+from pathlib import Path
+import re
+import statistics
+import subprocess
+import tempfile
+
+from PIL import Image, ImageChops, ImageStat
+
+
+def render(binary, args, folder, backend):
+    folder.mkdir()
+    cmd = [binary, *args, '--out-dir', str(folder)]
+    if backend:
+        cmd.append('--kokkos-rays')
+    result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, timeout=1800)
+    log = result.stdout
+    (folder / 'render.log').write_text(log)
+    result.check_returncode()
+    if backend:
+        for label in ('Experimental Kokkos rays', 'Kokkos phase 2'):
+            if not re.search(rf'^{label}: {backend}\b', log, re.M | re.I):
+                raise RuntimeError(f'{label}: expected {backend}; inspect {folder}/render.log')
+    elif 'Backend used: cpu' not in log or 'Experimental Kokkos rays' in log:
+        raise RuntimeError(f'Unexpected CPU baseline: {folder}')
+    seconds = float(re.search(r'^Time: ([\d.eE+-]+)s', log, re.M)[1])
+    image, = folder.glob('*.png')
+    return seconds, image
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('binary', type=Path)
+    parser.add_argument('--backend', choices=['Cuda', 'OpenMP'], default='Cuda')
+    parser.add_argument('--runs', type=int, default=3)
+    parser.add_argument('--size', type=int, nargs=2, default=[854, 480])
+    opts = parser.parse_args()
+    if min(opts.runs, *opts.size) < 1:
+        parser.error('runs and dimensions must be positive')
+    binary = str(opts.binary.resolve(strict=True))
+    bg = Path(__file__).resolve().parents[1] / 'assets/backgrounds/sfondo5.jpg'
+    root = Path(tempfile.mkdtemp(prefix='kt-benchmark-', dir='.')).resolve()
+    print(root, flush=True)
+    with (root / 'results.csv').open('w', newline='') as stream:
+        writer = csv.writer(stream)
+        writer.writerow(['method','opacity','run','cpu_s','kernel_s','max_rgb_delta','mean_rgb_delta'])
+        for method in ('rk4', 'dopri5'):
+            for opacity in ('1', '0.55'):
+                args = ['--ks', '--'+method, '--custom-res', *map(str, opts.size),
+                        '--disk-interstellar', '--disk-opacity', opacity, '--disk-layers', '2',
+                        '--disk-brightness', '1', '--a', '0.5', '--r-obs', '40', '--theta', '80',
+                        '--fov', '45', '--radiance', '--bg', str(bg)]
+                times = []
+                for i in range(opts.runs+1):
+                    pair = {}
+                    for backend in ([None, opts.backend] if i%2 else [opts.backend, None]):
+                        folder = root / f'{method}-{opacity}-{i}-{backend or "cpu"}'
+                        pair[backend] = render(binary, args, folder, backend)
+                    cpu, a = pair[None]
+                    kernel, b = pair[opts.backend]
+                    with Image.open(a) as ref, Image.open(b) as got:
+                        if ref.size != tuple(opts.size) or got.size != ref.size:
+                            raise RuntimeError('Unexpected frame dimensions')
+                        diff = ImageChops.difference(ref.convert('RGB'), got.convert('RGB'))
+                    peak = max(hi for lo, hi in diff.getextrema())
+                    mae = statistics.mean(ImageStat.Stat(diff).mean)
+                    if i:  # pair zero warms both backends
+                        times.append((cpu,kernel))
+                        writer.writerow([method,opacity,i,cpu,kernel,peak,mae])
+                        stream.flush()
+                print(method, opacity, 'median seconds CPU /', opts.backend,
+                      *map(statistics.median, zip(*times)), flush=True)
+
+
+if __name__ == '__main__':
+    main()
