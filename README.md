@@ -193,7 +193,7 @@ Useful flags:
 
 - `--ks` / `--bl` (or `--chart ks|bl`)
 - `--bundles`
-- `--dopri5`
+- `--dopri5` selects adaptive Dormand-Prince 5(4) for standard CPU BL and KS tracing. RK4 step doubling remains the default.
 - `--gpu-fp64` / `--cuda-fp64` (strict FP64 mode on GPU: on CUDA this enforces
   device FP64 capability checks; on Metal currently falls back to CPU)
 - `--no-gpu-fp64` / `--no-cuda-fp64`

@@ -6,8 +6,6 @@
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
 #include "rk4.hpp"
-#include <atomic>
-
 #include "tracer_bl.hpp"
 
 // ── KS single-ray tracing (CPU) ───────────────────────────────
@@ -244,6 +242,41 @@ static void rk4_step_ks(const KNdSMetric& g, KSState& s, double dlam) {
     s.pZ = y[5];
 }
 
+struct KSRate {
+    double v[6] = {};
+    bool valid = false;
+};
+
+static void eval_rhs(const KNdSMetric& g, const KSState& s, KSRate& k) {
+    geodesic_rhs_ks(g, s, k.v[0], k.v[1], k.v[2], k.v[3], k.v[4], k.v[5]);
+    k.valid = true;
+    for (double value : k.v) k.valid = k.valid && std::isfinite(value);
+}
+
+static KSState advance(KSState s, double h, const KSRate* k, const double* w, int n) {
+    for (int i = 0; i < n; ++i) {
+        const double scale = h*w[i];
+        s.X  += scale*k[i].v[0];
+        s.Y  += scale*k[i].v[1];
+        s.Z  += scale*k[i].v[2];
+        s.pX += scale*k[i].v[3];
+        s.pY += scale*k[i].v[4];
+        s.pZ += scale*k[i].v[5];
+    }
+    return s; // pT is conserved.
+}
+
+static double dopri_error(const KSState& s, const KSState& a, const KSState& b, double tol) {
+    const double ref[] = {s.X, s.Y, s.Z, s.pX, s.pY, s.pZ};
+    const double diff[] = {a.X-b.X, a.Y-b.Y, a.Z-b.Z, a.pX-b.pX, a.pY-b.pY, a.pZ-b.pZ};
+    double sum = 0;
+    for (int i = 0; i < 6; ++i) {
+        const double ratio = diff[i] / (tol * (1.0 + std::abs(ref[i])));
+        sum += ratio*ratio;
+    }
+    return std::sqrt(sum / 6.0);
+}
+
 static bool rk4_adaptive_ks(const KNdSMetric& g, KSState& s, double& dlam, double tol = 1e-7) {
     return kt::rk4_doubling<kt::StepPolicy::Affine>(s, dlam, tol,
         [&](KSState& x, double dt) {
@@ -272,13 +305,7 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
     if (!init_ks_state(s_bl, g, s))
         return trace_single(s_bl, g, r_disk_in, r_disk_out, r_escape, intg, ctl, cp_ptr);
 
-    if (intg == Integrator::DOPRI5) {
-        static std::atomic<bool> warned_dopri5_ks{false};
-        if (!warned_dopri5_ks.exchange(true, std::memory_order_relaxed)) {
-            std::cerr << "Info: KS chart currently uses RK4-doubling; ignoring --dopri5.\n";
-        }
-    }
-
+    KSRate fsal{}; // Private to this ray, including retries.
     const double rh = g.r_horizon();
     const double rh_cut = rh * 1.03;
     double dlam = std::max(ctl.step_init, 1e-10);
@@ -292,7 +319,10 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
         int rejects = 0;
         while (true) {
             step_used = dlam;
-            if (rk4_adaptive_ks(g, s, dlam, ctl.tol)) break;
+            const bool accepted = intg == Integrator::DOPRI5
+                ? dopri5_step(g, s, dlam, fsal, ctl.tol)
+                : rk4_adaptive_ks(g, s, dlam, ctl.tol);
+            if (accepted) break;
             if (!std::isfinite(dlam) || ++rejects > 64) {
                 double th_tmp, ph_tmp;
                 ks_sky_direction(g, s, th_tmp, ph_tmp);
@@ -425,7 +455,7 @@ static TraceResult trace_single_ks(GeodesicState s_bl, const KNdSMetric& g,
                 tail_ctl.step_init = std::max(1e-10, step_used * std::max(1e-3, 1.0 - alpha));
                 if (layers >= 2) tail_ctl.step_init = std::max(1e-10, step_used);
                 disk_continuation(out, s_before, s_hit, g, r_disk_in, r_disk_out, r_escape,
-                                  Integrator::RK4_DOUBLING, tail_ctl, cp_ptr, observer_frequency,
+                                  intg, tail_ctl, cp_ptr, observer_frequency,
                                   layers);
             }
             return out;

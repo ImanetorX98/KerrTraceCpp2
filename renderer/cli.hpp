@@ -615,14 +615,7 @@ static int run_cli(int argc, char** argv) {
             return tag;
         }
 
-        // Standard solver: CPU KS is RK4-only; GPU KS can expose DOPRI5.
-        bool ks_uses_rk4 = (eff_chart == CoordinateChart::KS);
-#if defined(USE_METAL)
-        if (plan_metal(backend_request, cp).can_use_gpu) ks_uses_rk4 = false;
-#endif
-        const char* intg_tag = (ks_uses_rk4 || intg == Integrator::RK4_DOUBLING)
-            ? "rk4"
-            : "dopri5";
+        const char* intg_tag = intg == Integrator::RK4_DOUBLING ? "rk4" : "dopri5";
         return std::string(out_chart_tag) + "-standard-" + intg_tag;
     };
     const std::string mode_tag = integration_mode_tag();

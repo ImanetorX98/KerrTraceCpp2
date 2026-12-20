@@ -288,6 +288,47 @@ void backend_tests() {
     check(!cuda_cpu_reason(c,false,RaySolverMode::STANDARD,Integrator::RK4_DOUBLING),"CUDA accepts geometry with shared CPU shading");
     check(cuda_cpu_reason(c,false,RaySolverMode::STANDARD,Integrator::DOPRI5)!=nullptr,"CUDA does not silently ignore DOPRI5");
 }
+void ks_dopri_tests() {
+    const KNdSMetric g(1, .8);
+    Camera camera(40, 80, 15, 45, 24, 14);
+    IntegratorControls ctl;
+    ctl.tol = 1e-10;
+    KSState s{};
+    check(init_ks_state(camera.pixel_ray(10, 5, g, 0, 0), g, s), "KS DOPRI initial ray");
+    const KSState initial = s;
+    KSRate cache{};
+    double h = 30;
+    check(!dopri5_step(g, s, h, cache, 1e-13) && h < 30 && cache.valid &&
+          s.X == initial.X && s.Y == initial.Y && s.Z == initial.Z &&
+          s.pX == initial.pX && s.pY == initial.pY && s.pZ == initial.pZ,
+          "KS DOPRI rejects without moving the ray");
+    h = .1;
+    check(dopri5_step(g, s, h, cache, ctl.tol) && cache.valid && s.pT == initial.pT,
+          "KS DOPRI retry preserves pT");
+    KSRate fresh{};
+    eval_rhs(g, s, fresh);
+    check(std::equal(cache.v, cache.v+6, fresh.v), "KS FSAL matches endpoint derivative");
+    int hits = 0, differences = 0;
+    double max_dr = 0, max_dg = 0;
+    for (int y=0; y<14; ++y) for (int x=0; x<24; ++x) {
+        const auto ray = camera.pixel_ray(x,y,g,.25,-.25);
+        auto trace = [&](Integrator method) {
+            return trace_single_ks(ray,g,g.r_isco(),12,42,method,ctl,nullptr);
+        };
+        const auto a = trace(Integrator::RK4_DOUBLING), b = trace(Integrator::DOPRI5);
+        differences += a.out != b.out;
+        if (a.out == Outcome::DISK_HIT && b.out == a.out) {
+            ++hits;
+            max_dr = std::max(max_dr,std::abs(a.r-b.r));
+            max_dg = std::max(max_dg,std::abs(a.redshift-b.redshift));
+        }
+    }
+    std::cout << "KS DOPRI differences=" << differences << " hits=" << hits
+              << " max dr=" << max_dr << " max dg=" << max_dg << '\n';
+    check(!differences && hits > 30 && max_dr < .002 && max_dg < .001,
+          "KS DOPRI agrees with tight RK4 reference");
+}
+
 void cuda_trace_tests() {
     constexpr int width=48,height=27;
     IntegratorControls controls;controls.max_steps=60000;controls.tol=1e-9;
@@ -324,6 +365,6 @@ void cuda_trace_tests() {
 }
 }
 int main() {
-    physics_tests();colour_law_tests();ring_tint_tests();bundle_horizon_tests();io_tests();backend_tests();cuda_trace_tests();
+    physics_tests();colour_law_tests();ring_tint_tests();bundle_horizon_tests();io_tests();backend_tests();ks_dopri_tests();cuda_trace_tests();
     return failures?1:0;
 }

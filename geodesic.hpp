@@ -285,11 +285,29 @@ inline GeodesicState advance(const GeodesicState& s0, double h,
     return s;
 }
 
-inline bool dopri5_adaptive(const KNdSMetric& g, GeodesicState& s,
-                             double& h, Vec4d& k1_fsal,
-                             double tol = 1e-7) {
+// BL omits the cyclic azimuth from its error norm.
+inline double dopri_error(const GeodesicState& s, const GeodesicState& y5,
+                          const GeodesicState& y4, double tol) {
+    auto sc = [&](double y, double /*d*/) {
+        return tol * (1.0 + std::abs(y));   // scale ~ atol + |y|*rtol
+    };
+    double err2 = 0.0;
+    double dy[4] = { y5.r-y4.r, y5.theta-y4.theta,
+                     y5.pr-y4.pr, y5.ptheta-y4.ptheta };
+    double ref[4] = { s.r, s.theta, s.pr, s.ptheta };
+    for (int i = 0; i < 4; ++i) {
+        double ratio = dy[i] / sc(ref[i], dy[i]);
+        err2 += ratio*ratio;
+    }
+    return std::sqrt(err2 / 4.0);
+}
+
+// Shared Dormand-Prince tableau. Each chart supplies its own rate and norm.
+template<class State, class Rate>
+inline bool dopri5_step(const KNdSMetric& g, State& s, double& h,
+                        Rate& k1_fsal, double tol) {
     // k1: reuse FSAL from previous step if valid
-    Vec4d k1;
+    Rate k1;
     if (k1_fsal.valid) {
         k1 = k1_fsal;
     } else {
@@ -303,64 +321,53 @@ inline bool dopri5_adaptive(const KNdSMetric& g, GeodesicState& s,
     // "taking address of temporary array", which is why the Linux CI job has
     // never built. Matches the style of the stages below.
     const double a2[] = {1.0/5.0};
-    const GeodesicState s2 = advance(s, h, &k1, a2, 1);
-    Vec4d k2; eval_rhs(g, s2, k2);
+    const State s2 = advance(s, h, &k1, a2, 1);
+    Rate k2; eval_rhs(g, s2, k2);
 
     // k3
     const double a3[] = {3.0/40.0, 9.0/40.0};
-    const Vec4d ks3[] = {k1, k2};
-    const GeodesicState s3 = advance(s, h, ks3, a3, 2);
-    Vec4d k3; eval_rhs(g, s3, k3);
+    const Rate ks3[] = {k1, k2};
+    const State s3 = advance(s, h, ks3, a3, 2);
+    Rate k3; eval_rhs(g, s3, k3);
 
     // k4
     const double a4[] = {44.0/45.0, -56.0/15.0, 32.0/9.0};
-    const Vec4d ks4[] = {k1, k2, k3};
-    const GeodesicState s4 = advance(s, h, ks4, a4, 3);
-    Vec4d k4; eval_rhs(g, s4, k4);
+    const Rate ks4[] = {k1, k2, k3};
+    const State s4 = advance(s, h, ks4, a4, 3);
+    Rate k4; eval_rhs(g, s4, k4);
 
     // k5
     const double a5[] = {19372.0/6561.0, -25360.0/2187.0,
                           64448.0/6561.0,   -212.0/729.0};
-    const Vec4d ks5[] = {k1, k2, k3, k4};
-    const GeodesicState s5 = advance(s, h, ks5, a5, 4);
-    Vec4d k5; eval_rhs(g, s5, k5);
+    const Rate ks5[] = {k1, k2, k3, k4};
+    const State s5 = advance(s, h, ks5, a5, 4);
+    Rate k5; eval_rhs(g, s5, k5);
 
     // k6
     const double a6[] = {9017.0/3168.0, -355.0/33.0,
                           46732.0/5247.0,    49.0/176.0, -5103.0/18656.0};
-    const Vec4d ks6[] = {k1, k2, k3, k4, k5};
-    const GeodesicState s6 = advance(s, h, ks6, a6, 5);
-    Vec4d k6; eval_rhs(g, s6, k6);
+    const Rate ks6[] = {k1, k2, k3, k4, k5};
+    const State s6 = advance(s, h, ks6, a6, 5);
+    Rate k6; eval_rhs(g, s6, k6);
 
     // ── 5th-order solution  y5  (= FSAL k7 base) ──────────
     const double b5[] = {35.0/384.0,   0.0,  500.0/1113.0,
                           125.0/192.0, -2187.0/6784.0, 11.0/84.0};
-    const Vec4d  ks_b5[] = {k1, k2, k3, k4, k5, k6};
-    const GeodesicState y5 = advance(s, h, ks_b5, b5, 6);
+    const Rate  ks_b5[] = {k1, k2, k3, k4, k5, k6};
+    const State y5 = advance(s, h, ks_b5, b5, 6);
 
     // FSAL: k7 = f(y5)
-    Vec4d k7; eval_rhs(g, y5, k7);
+    Rate k7; eval_rhs(g, y5, k7);
 
     // ── 4th-order solution  y4 ────────────────────────────
     const double b4[] = {5179.0/57600.0,   0.0,   7571.0/16695.0,
                           393.0/640.0, -92097.0/339200.0,
                           187.0/2100.0,   1.0/40.0};
-    const Vec4d ks_b4[] = {k1, k2, k3, k4, k5, k6, k7};
-    const GeodesicState y4 = advance(s, h, ks_b4, b4, 7);
+    const Rate ks_b4[] = {k1, k2, k3, k4, k5, k6, k7};
+    const State y4 = advance(s, h, ks_b4, b4, 7);
 
     // ── Error: ||y5 − y4||  (mixed absolute/relative) ─────
-    auto sc = [&](double y, double /*d*/) {
-        return tol * (1.0 + std::abs(y));   // scale ~ atol + |y|*rtol
-    };
-    double err2 = 0.0;
-    double dy[4] = { y5.r-y4.r, y5.theta-y4.theta,
-                     y5.pr-y4.pr, y5.ptheta-y4.ptheta };
-    double ref[4] = { s.r, s.theta, s.pr, s.ptheta };
-    for (int i = 0; i < 4; ++i) {
-        double ratio = dy[i] / sc(ref[i], dy[i]);
-        err2 += ratio*ratio;
-    }
-    const double err = std::sqrt(err2 / 4.0);
+    const double err = dopri_error(s, y5, y4, tol);
 
     if (!std::isfinite(err)) {
         h = (std::isfinite(h) && h > 1e-10) ? h * 0.5 : 1e-6;
@@ -391,6 +398,12 @@ inline bool dopri5_adaptive(const KNdSMetric& g, GeodesicState& s,
         k1_fsal = k1; // rejected step leaves the starting state unchanged
     }
     return accepted;
+}
+
+inline bool dopri5_adaptive(const KNdSMetric& g, GeodesicState& s,
+                             double& h, Vec4d& k1_fsal,
+                             double tol = 1e-7) {
+    return dopri5_step(g, s, h, k1_fsal, tol);
 }
 
 // ── Integrator selector ───────────────────────────────────────
