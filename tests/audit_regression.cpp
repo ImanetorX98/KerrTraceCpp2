@@ -534,11 +534,12 @@ int main() {
         }
         check(!differences && hits && sky, "Kokkos KS parity including partial tile");
         if (spin == .998) {
+            for (int layers : {1,2})
             for (auto palette : {DiskPalette::INTERSTELLAR, DiskPalette::STRATIFIED}) {
                 cp.palette = palette;
                 cp.disk_sigma = .15;
                 cp.interstellar_edge_transparency = .35;
-                cp.disk_layers = 2;
+                cp.disk_layers = layers;
                 cp.disk_opacity = .4;
                 auto expected = run(false);
                 auto actual = run(true);
@@ -557,7 +558,8 @@ int main() {
                         a.second_phi != b.second_phi || a.second_redshift != b.second_redshift ||
                         a.second_ring_order != b.second_ring_order;
                 }
-                check(!errors && gaps && behind && secondary, "Kokkos disk gaps, sky and second layer");
+                check(!errors && gaps && behind && (layers == 2 ? secondary > 0 : secondary == 0),
+                      "Kokkos disk gaps, sky and requested layer count");
             }
         }
         ctl.max_steps = 1;

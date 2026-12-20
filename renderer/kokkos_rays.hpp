@@ -1,20 +1,99 @@
 #pragma once
 #include "ks_steps.hpp"
+#include "ks_restart.hpp"
 #include "../render_data.hpp"
 
 namespace kt {
-inline bool needs_host_palette(const ColorParams& cp) {
-    return cp.disk_opacity < 1;
-}
-
 struct KerrRayKernel {
     KsFrame frame;
     double horizon_cut, observer_ut, orbit_sign;
     ColorParams colors;
 
-    // Host-only palette callbacks are never captured by the device launch.
-    KOKKOS_INLINE_FUNCTION GeoPixel trace(int px, int py,
-                                         const KsPixelTracer* palette = nullptr) const {
+    KOKKOS_INLINE_FUNCTION double shift(double r, double pt, double pp, double frequency) const {
+        const auto& g = frame.metric;
+        const double sq = ::sqrt(g.M);
+        const double den = r*::sqrt(r) + orbit_sign*g.a*sq;
+        const double omega = ::fabs(den) < 1e-14 ? 0.0 : orbit_sign*sq/den;
+        return g.frequency_shift(r,pt,pp,frequency,omega);
+    }
+
+    // Same BL restart as the reference tracer. At most two legs, no recursion.
+    KOKKOS_INLINE_FUNCTION void continue_disk(GeoPixel& out, const KSState& s_prev,
+            const KSState& s, double alpha, double step_used, double frequency) const {
+        constexpr double half_pi = 1.57079632679489661923;
+        const auto& g = frame.metric;
+        bool search = colors.disk_layers >= 2;
+        bool skip = search;
+        GeodesicState ray = disk_restart(g,s_prev,s,alpha,search);
+        double h = ::fmax(1e-10, search ? step_used : step_used*::fmax(1e-3,1.-alpha));
+        EquatorCrossings crossings(ray.theta-half_pi);
+        Vec4d cache{};
+        const auto& ctl = frame.controls;
+        int remaining = ctl.max_steps;
+        while (remaining-- > 0) {
+            const auto prev = ray;
+            int rejects = 0;
+            double used;
+            do {
+                used = h;
+                if (::adaptive_step(g,ray,h,frame.integrator,cache,ctl.tol)) break;
+                if (!Kokkos::isfinite(h) || ++rejects > 64) {
+                    out._pad[1] = GEO_NUMERIC_FAILURE;
+                    return;
+                }
+            } while (true);
+
+            double disk_alpha = 2., radius = 0., phi = 0.;
+            const double q0 = prev.theta-half_pi, q1 = ray.theta-half_pi;
+            if (search && (sign_change(q0,q1) || ::fmin(::fabs(q0),::fabs(q1)) < .35)) {
+                double dr0,dt0,dr1,dt1,dp,dq,u;
+                g.rhs_BL(prev.r,prev.theta,prev.pr,prev.ptheta,prev.pt,prev.pphi,dr0,dt0,dp,dq);
+                g.rhs_BL(ray.r,ray.theta,ray.pr,ray.ptheta,ray.pt,ray.pphi,dr1,dt1,dp,dq);
+                if (first_event_alpha_hermite(prev.theta,ray.theta,dt0,dt1,used,half_pi,u,8,8)) {
+                    if (skip) skip = false;
+                    else {
+                        radius = hermite_interp_scalar(prev.r,ray.r,dr0,dr1,used,u);
+                        phi = prev.phi + u*(ray.phi-prev.phi);
+                        if (radius >= frame.r_disk_in && radius <= frame.r_disk_out &&
+                            !disk_gap(radius,phi,frame.r_disk_in,frame.r_disk_out,colors))
+                            disk_alpha = u;
+                    }
+                }
+            }
+            double u;
+            const auto event = first_ks_event(prev.r,ray.r,horizon_cut,frame.r_escape,disk_alpha,u);
+            if (event == StepEvent::HORIZON) { out._pad[1] = 2; return; }
+            if (event == StepEvent::ESCAPE) {
+                double theta, azimuth;
+                ::sky_direction(g,ray,theta,azimuth);
+                out._pad[1] = 0;
+                out.theta_esc = float(theta);
+                out.phi_esc = float(azimuth);
+                return;
+            }
+            if (event == StepEvent::DISK) {
+                out.second_hit = 1;
+                out.second_r = float(radius);
+                out.second_phi = float(phi);
+                out.second_redshift = float(shift(radius,ray.pt,ray.pphi,frequency));
+                const int order = out.ring_order + crossings.count;
+                out.second_ring_order = uint8_t(order > 255 ? 255 : order);
+                // Restart beyond the second plane. Invalidate FSAL after interpolation.
+                ray.r = prev.r + u*(ray.r-prev.r);
+                ray.phi = phi;
+                ray.theta = half_pi + (ray.theta >= prev.theta ? 1e-6 : -1e-6);
+                ray.pr = prev.pr + u*(ray.pr-prev.pr);
+                ray.ptheta = prev.ptheta + u*(ray.ptheta-prev.ptheta);
+                h = ::fmax(1e-10,used*::fmax(1e-3,1.-u));
+                cache = Vec4d{};
+                search = false;
+                remaining = ctl.max_steps;
+            } else if (search) crossings.advance(q1);
+        }
+        out._pad[1] = GEO_STEP_LIMIT;
+    }
+
+    KOKKOS_INLINE_FUNCTION GeoPixel trace(int px, int py) const {
         const auto ray = frame.initial_ray(px, py);
         const auto& g = frame.metric;
         GeoPixel out{};
@@ -53,23 +132,14 @@ struct KerrRayKernel {
             const auto event = first_ks_event(r,next,horizon_cut,frame.r_escape,
                                               disk ? hit.alpha : 2.0,alpha);
             if (event == StepEvent::DISK) {
-                KOKKOS_IF_ON_HOST((
-                    if (palette) {
-                        store_single_ray(ks_disk_result(hit, crossings.count, before, s, used,
-                            alpha, palette->metric, frequency, frame.r_disk_in, frame.r_disk_out,
-                            frame.r_escape, frame.integrator, ctl, palette->palette), out);
-                        return out;
-                    }
-                ))
-                const double sq = ::sqrt(g.M);
-                const double den = hit.r*::sqrt(hit.r) + orbit_sign*g.a*sq;
-                const double omega = ::fabs(den) < 1e-14 ? 0.0 : orbit_sign*sq/den;
                 out.outcome = 1;
                 out._pad[1] = 2;
                 out.r = float(hit.r);
                 out.phi_disk = float(hit.phi);
                 out.ring_order = uint8_t(crossings.count > 255 ? 255 : crossings.count);
-                out.redshift = float(g.frequency_shift(hit.r,hit.pt,hit.pphi,frequency,omega));
+                out.redshift = float(shift(hit.r,hit.pt,hit.pphi,frequency));
+                if (colors.disk_opacity < 1.-1e-9)
+                    continue_disk(out,before,s,clamp01(alpha),used,frequency);
                 return out;
             }
             if (event == StepEvent::HORIZON) {
@@ -97,25 +167,6 @@ struct KerrRayKernel {
         return out;
     }
 };
-
-// Same KS loop, with host visibility and BL continuation at disk crossings.
-inline std::vector<GeoPixel> launch_palette_rays(KerrRayKernel kernel, const KsPixelTracer& tracer) {
-    using Host = Kokkos::DefaultHostExecutionSpace;
-    const int width = kernel.frame.camera.width, height = kernel.frame.camera.height;
-    std::vector<GeoPixel> output(size_t(width)*height);
-    auto pixels = host_view(output.data(), output.size());
-    Host host;
-    const double start = get_time();
-    for (int y = 0; y < height; y += 64) {
-        const int end = std::min(y + 64, height);
-        Kokkos::parallel_for("Kerr KS palette rays", Kokkos::RangePolicy<Host>(host,y*width,end*width),
-            [=](int i) { pixels(i) = kernel.trace(i%width, i/width, &tracer); });
-        host.fence();
-        print_progress(end,height,get_time()-start);
-    }
-    std::cerr << "\n";
-    return output;
-}
 
 inline std::vector<GeoPixel> launch_rays(KerrRayKernel kernel) {
     using Exec = Kokkos::DefaultExecutionSpace;

@@ -372,7 +372,7 @@ escape or a diagnostic outcome. Geometry returns to the host in tiles of
 up to 64 rows. Use --rk4 instead for adaptive
 step doubling. Tested on OpenMP, not validated on a GPU.
 
-At disk opacity 1 all four palettes use Kokkos::DefaultExecutionSpace.
+At any disk opacity all four palettes use Kokkos::DefaultExecutionSpace.
 Visibility tests run inside the ray kernel. The allocation-free functions
 in renderer/palette_math.hpp also compute linear HDR emission; the Kokkos
 math test runs them in a parallel_for. No GPU parity claim is made for the
@@ -391,10 +391,11 @@ can return the samples for host-side supersampling. Ring tint uses the
 RGB path. Debug and ring-order views keep the reference colourizer.
 The log line "Kokkos phase 2" identifies the actual execution space.
 
-At opacity below 1 the same KS loop runs in
-Kokkos::DefaultHostExecutionSpace (reported as "host palette"). Empty tiles
-and faded edges let rays continue. Partial opacity uses the CPU continuation
-to record the background and optionally a second disk hit for compositing.
+Empty tiles and faded edges let rays continue. With partial opacity the
+kernel continues in BL coordinates as in the CPU reference. With two layers
+it restarts before the first crossing, skips that crossing and looks for
+a second disk hit before tracing to the sky or horizon. Neither leg requires
+a host callback.
 For example, replace --disk-blackbody above with
 --disk-interstellar --disk-opacity 0.4 --disk-layers 2 or
 --disk-stratified --disk-sigma 0.15 --disk-opacity 0.4.

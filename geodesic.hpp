@@ -33,13 +33,15 @@
 #include <limits>
 
 // ── φ velocity: dφ/dλ = g^{φt} p_t + g^{φφ} p_φ ─────────────
-inline double dphi_vel(const KNdSMetric& g, double r, double th,
+template<class Metric>
+KT_RAY_INLINE double dphi_vel(const Metric& g, double r, double th,
                        double pt, double pphi) {
     return kt::MetricMath{g.M, g.a, g.Q, g.Lambda}.phi_velocity(r, th, pt, pphi);
 }
 
 // ── RHS via Hamiltonian (numerical ∂H/∂r, ∂H/∂θ) ─────────────
-inline void geodesic_rhs(const KNdSMetric& g,
+template<class Metric>
+KT_RAY_INLINE void geodesic_rhs(const Metric& g,
                          double r,  double theta,
                          double pr, double ptheta,
                          double pt, double pphi,
@@ -57,23 +59,25 @@ inline void geodesic_rhs(const KNdSMetric& g,
 // sky looked like a sphere just outside the camera. Far from the hole the BL
 // velocity mapped onto flat Cartesian axes is the asymptotic direction to
 // ~0.01 deg (the deflection left beyond r is ~M/r, and a^2/r^2 is negligible).
-inline void sky_direction(const KNdSMetric& g, const GeodesicState& s,
+template<class Metric>
+KT_RAY_INLINE void sky_direction(const Metric& g, const GeodesicState& s,
                           double& theta_sky, double& phi_sky) {
     double dr, dth, dpr, dpth;
     geodesic_rhs(g, s.r, s.theta, s.pr, s.ptheta, s.pt, s.pphi, dr, dth, dpr, dpth);
     const double dph = dphi_vel(g, s.r, s.theta, s.pt, s.pphi);
-    const double st = std::sin(s.theta), ct = std::cos(s.theta);
-    const double cp = std::cos(s.phi), sp = std::sin(s.phi);
+    const double st = ::sin(s.theta), ct = ::cos(s.theta);
+    const double cp = ::cos(s.phi), sp = ::sin(s.phi);
     const double vr = dr, vt = s.r * dth, vp = s.r * st * dph;   // orthonormal r, theta, phi
     const double x = st*cp*vr + ct*cp*vt - sp*vp;
     const double y = st*sp*vr + ct*sp*vt + cp*vp;
     const double z = ct*vr - st*vt;
-    theta_sky = std::atan2(std::sqrt(x*x + y*y), z);
-    phi_sky   = std::atan2(y, x);
+    theta_sky = ::atan2(::sqrt(x*x + y*y), z);
+    phi_sky   = ::atan2(y, x);
 }
 
 // ── Classic RK4 single step ───────────────────────────────────
-inline void rk4_step(const KNdSMetric& g, GeodesicState& s, double dlam) {
+template<class Metric>
+KT_RAY_INLINE void rk4_step(const Metric& g, GeodesicState& s, double dlam) {
     double y[] = {s.r, s.theta, s.phi, s.pr, s.ptheta};
     kt::rk4_advance(y, dlam, [&](const double* x, double* k) {
         geodesic_rhs(g, x[0], x[1], x[3], x[4], s.pt, s.pphi, k[0], k[1], k[3], k[4]);
@@ -94,7 +98,8 @@ inline void rk4_step(const KNdSMetric& g, GeodesicState& s, double dlam) {
 //  Reject:  shrink step ∝ (tol/err)^{1/4}, retry
 //
 //  Returns true when step accepted.
-inline bool rk4_adaptive(const KNdSMetric& g, GeodesicState& s,
+template<class Metric>
+KT_RAY_INLINE bool rk4_adaptive(const Metric& g, GeodesicState& s,
                          double& dlam, double tol = 1e-7) {
     return kt::rk4_doubling<kt::StepPolicy::Affine>(s, dlam, tol,
         [&](GeodesicState& x, double dt) {
@@ -102,7 +107,7 @@ inline bool rk4_adaptive(const KNdSMetric& g, GeodesicState& s,
             return true;
         },
         [&](const GeodesicState& sA, const GeodesicState& sB) {
-            return std::sqrt(
+            return ::sqrt(
                 (sA.r      - sB.r)      * (sA.r      - sB.r)      +
                 (sA.theta  - sB.theta)  * (sA.theta  - sB.theta)  +
                 (sA.pr     - sB.pr)     * (sA.pr     - sB.pr)     +
@@ -143,17 +148,22 @@ struct Vec4d {
     static Vec4d invalid() { return {}; }
 };
 
-inline void eval_rhs(const KNdSMetric& g, const GeodesicState& s,
+template<class Metric>
+KT_RAY_INLINE void eval_rhs(const Metric& g, const GeodesicState& s,
                      Vec4d& k) {
     geodesic_rhs(g, s.r, s.theta, s.pr, s.ptheta, s.pt, s.pphi,
                  k.v[0], k.v[1], k.v[2], k.v[3]);
     k.v[4] = dphi_vel(g, s.r, s.theta, s.pt, s.pphi);
     k.valid = true;
+#ifdef KT_USE_KOKKOS
+    for (double value : k.v) k.valid = k.valid && Kokkos::isfinite(value);
+#else
     for (double value : k.v) k.valid = k.valid && std::isfinite(value);
+#endif
 }
 
 // Advance state by weighted sum of stages (includes φ via v[4])
-inline GeodesicState advance(const GeodesicState& s0, double h,
+KT_RAY_INLINE GeodesicState advance(const GeodesicState& s0, double h,
                               const Vec4d* ks, const double* w, int nk) {
     GeodesicState s = s0;
     for (int i = 0; i < nk; ++i) {
@@ -167,10 +177,10 @@ inline GeodesicState advance(const GeodesicState& s0, double h,
 }
 
 // BL omits the cyclic azimuth from its error norm.
-inline double dopri_error(const GeodesicState& s, const GeodesicState& y5,
+KT_RAY_INLINE double dopri_error(const GeodesicState& s, const GeodesicState& y5,
                           const GeodesicState& y4, double tol) {
     auto sc = [&](double y, double /*d*/) {
-        return tol * (1.0 + std::abs(y));   // scale ~ atol + |y|*rtol
+        return tol * (1.0 + ::fabs(y));   // scale ~ atol + |y|*rtol
     };
     double err2 = 0.0;
     double dy[4] = { y5.r-y4.r, y5.theta-y4.theta,
@@ -180,12 +190,13 @@ inline double dopri_error(const GeodesicState& s, const GeodesicState& y5,
         double ratio = dy[i] / sc(ref[i], dy[i]);
         err2 += ratio*ratio;
     }
-    return std::sqrt(err2 / 4.0);
+    return ::sqrt(err2 / 4.0);
 }
 
 #include "renderer/dopri5.hpp"
 
-inline bool dopri5_adaptive(const KNdSMetric& g, GeodesicState& s,
+template<class Metric>
+KT_RAY_INLINE bool dopri5_adaptive(const Metric& g, GeodesicState& s,
                              double& h, Vec4d& k1_fsal,
                              double tol = 1e-7) {
     return dopri5_step(g, s, h, k1_fsal, tol);
@@ -195,7 +206,8 @@ inline bool dopri5_adaptive(const KNdSMetric& g, GeodesicState& s,
 // that just want a drop-in replacement for rk4_adaptive().
 // For DOPRI5 the caller must keep a persistent `fsal` Vec4d,
 // default-constructed to signal "no previous step yet".
-inline bool adaptive_step(const KNdSMetric& g, GeodesicState& s,
+template<class Metric>
+KT_RAY_INLINE bool adaptive_step(const Metric& g, GeodesicState& s,
                            double& h, Integrator intg,
                            Vec4d& fsal,        // only used by DOPRI5
                            double tol = 1e-7) {

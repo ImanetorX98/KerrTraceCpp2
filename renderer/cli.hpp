@@ -537,9 +537,7 @@ static int run_cli(int argc, char** argv) {
             cp.white_hole ||
             cp.ring_refine > 1 || intersection_mode != IntersectionMode::HERMITE)
             throw std::runtime_error("--kokkos-rays requires standard Kerr KS, Hermite, single rays, no white hole or ring refinement");
-        std::cerr << "Experimental Kokkos rays: " << (kt::needs_host_palette(cp)
-            ? Kokkos::DefaultHostExecutionSpace::name() : Kokkos::DefaultExecutionSpace::name())
-            << (kt::needs_host_palette(cp) ? " (host palette)" : "") << "\n";
+        std::cerr << "Experimental Kokkos rays: " << Kokkos::DefaultExecutionSpace::name() << "\n";
 #endif
     }
     if (color_only) {

@@ -136,8 +136,7 @@ static std::vector<GeoPixel> trace_geodesics(
         const KsPixelTracer tracer{setup, intg};
         const kt::KerrRayKernel kernel{tracer.frame, g.r_horizon()*1.03,
             g.static_observer_ut(cam.r_obs,cam.theta_obs),g.orbit_sign(), cp_ptr ? *cp_ptr : ColorParams{}};
-        auto pixels = cp_ptr && kt::needs_host_palette(*cp_ptr)
-            ? kt::launch_palette_rays(kernel, tracer) : kt::launch_rays(kernel);
+        auto pixels = kt::launch_rays(kernel);
         report_trace_failures(pixels);
         return pixels;
     }
