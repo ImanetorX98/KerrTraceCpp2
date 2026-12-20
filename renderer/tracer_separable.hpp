@@ -1,4 +1,5 @@
 #pragma once
+#include "rk4.hpp"
 // Separable Kerr fast path (Q=0, Lambda=0).
 //
 // Part of the single-translation-unit renderer included by main.cpp;
@@ -78,21 +79,20 @@ static bool kerr_sep_rhs(const SeparableKerrConsts& c, const SeparableState& s,
     return std::isfinite(d.phi) && std::isfinite(d.ur) && std::isfinite(d.uth);
 }
 
-static SeparableState sep_advance(const SeparableState& s, const SeparableRate& d, double h) {
-    return {s.r + h*d.r, s.theta + h*d.theta, s.phi + h*d.phi, s.ur + h*d.ur, s.uth + h*d.uth};
-}
-
 static bool rk4_step_separable_kerr(const SeparableKerrConsts& c, SeparableState& s, double h) {
-    SeparableRate k1, k2, k3, k4;
-    if (!kerr_sep_rhs(c, s, k1)) return false;
-    if (!kerr_sep_rhs(c, sep_advance(s, k1, 0.5*h), k2)) return false;
-    if (!kerr_sep_rhs(c, sep_advance(s, k2, 0.5*h), k3)) return false;
-    if (!kerr_sep_rhs(c, sep_advance(s, k3, h), k4)) return false;
-    s.r     += h/6.0*(k1.r     + 2.0*k2.r     + 2.0*k3.r     + k4.r);
-    s.theta += h/6.0*(k1.theta + 2.0*k2.theta + 2.0*k3.theta + k4.theta);
-    s.phi   += h/6.0*(k1.phi   + 2.0*k2.phi   + 2.0*k3.phi   + k4.phi);
-    s.ur    += h/6.0*(k1.ur    + 2.0*k2.ur    + 2.0*k3.ur    + k4.ur);
-    s.uth   += h/6.0*(k1.uth   + 2.0*k2.uth   + 2.0*k3.uth   + k4.uth);
+    double y[] = {s.r, s.theta, s.phi, s.ur, s.uth};
+    const bool accepted = kt::rk4_advance(y, h, [&](const double* x, double* k) {
+        SeparableRate d;
+        if (!kerr_sep_rhs(c, {x[0], x[1], x[2], x[3], x[4]}, d)) return false;
+        k[0] = d.r;
+        k[1] = d.theta;
+        k[2] = d.phi;
+        k[3] = d.ur;
+        k[4] = d.uth;
+        return true;
+    });
+    if (!accepted) return false;
+    s = {y[0], y[1], y[2], y[3], y[4]};
     return std::isfinite(s.r) && std::isfinite(s.theta) && std::isfinite(s.phi)
         && std::isfinite(s.ur) && std::isfinite(s.uth);
 }

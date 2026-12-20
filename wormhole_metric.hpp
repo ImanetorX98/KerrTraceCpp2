@@ -1,4 +1,5 @@
 #pragma once
+#include "renderer/rk4.hpp"
 // ============================================================
 //  DNEG Wormhole metric — James & Thorne (2015), arXiv:1502.03809
 //  "Visualizing Interstellar's Wormhole"
@@ -118,39 +119,16 @@ inline double wormhole_hamiltonian(const WormholeState& s, const DnegParams& p) 
 
 // ── Classic RK4 single step ───────────────────────────────────
 inline void rk4_step_wormhole(const DnegParams& p, WormholeState& s, double h) {
-    double dl1,dth1,dph1,dpl1,dpth1;
-    double dl2,dth2,dph2,dpl2,dpth2;
-    double dl3,dth3,dph3,dpl3,dpth3;
-    double dl4,dth4,dph4,dpl4,dpth4;
-
-    const double E = s.E, L = s.L;
-
-    // Stage 1 — at s
-    geodesic_rhs_wormhole(s, p, dl1,dth1,dph1,dpl1,dpth1);
-
-    // Stage 2 — at s + h/2 · k1
-    WormholeState tmp = s;
-    tmp.l = s.l + 0.5*h*dl1;  tmp.theta = s.theta + 0.5*h*dth1;
-    tmp.p_l = s.p_l + 0.5*h*dpl1;  tmp.p_theta = s.p_theta + 0.5*h*dpth1;
-    geodesic_rhs_wormhole(tmp, p, dl2,dth2,dph2,dpl2,dpth2);
-
-    // Stage 3 — at s + h/2 · k2
-    tmp.l = s.l + 0.5*h*dl2;  tmp.theta = s.theta + 0.5*h*dth2;
-    tmp.p_l = s.p_l + 0.5*h*dpl2;  tmp.p_theta = s.p_theta + 0.5*h*dpth2;
-    geodesic_rhs_wormhole(tmp, p, dl3,dth3,dph3,dpl3,dpth3);
-
-    // Stage 4 — at s + h · k3
-    tmp.l = s.l + h*dl3;  tmp.theta = s.theta + h*dth3;
-    tmp.p_l = s.p_l + h*dpl3;  tmp.p_theta = s.p_theta + h*dpth3;
-    geodesic_rhs_wormhole(tmp, p, dl4,dth4,dph4,dpl4,dpth4);
-
-    const double inv6 = 1.0 / 6.0;
-    s.l       += h * inv6 * (dl1   + 2.0*dl2   + 2.0*dl3   + dl4);
-    s.theta   += h * inv6 * (dth1  + 2.0*dth2  + 2.0*dth3  + dth4);
-    s.phi     += h * inv6 * (dph1  + 2.0*dph2  + 2.0*dph3  + dph4);
-    s.p_l     += h * inv6 * (dpl1  + 2.0*dpl2  + 2.0*dpl3  + dpl4);
-    s.p_theta += h * inv6 * (dpth1 + 2.0*dpth2 + 2.0*dpth3 + dpth4);
-    s.E = E;  s.L = L;  // keep conserved quantities exact
+    double y[] = {s.l, s.theta, s.phi, s.p_l, s.p_theta};
+    kt::rk4_advance<true>(y, h, [&](const double* x, double* k) {
+        const WormholeState stage{x[0], x[1], x[2], x[3], x[4], s.E, s.L};
+        geodesic_rhs_wormhole(stage, p, k[0], k[1], k[2], k[3], k[4]);
+    });
+    s.l = y[0];
+    s.theta = y[1];
+    s.phi = y[2];
+    s.p_l = y[3];
+    s.p_theta = y[4];
 }
 
 // ── Adaptive RK4 via step-doubling (Richardson extrapolation) ─

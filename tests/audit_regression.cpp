@@ -20,6 +20,15 @@ bool near(double x, double y, double tol=1e-10) {
     return std::isfinite(x) && std::isfinite(y) && std::abs(x-y)<tol;
 }
 void physics_tests() {
+    WormholeState wh{0.1, 1.2, 0.0, -1.0, 0.1, 1.25, 0.3};
+    for (int i = 0; i < 30; ++i) rk4_step_wormhole(DnegParams{}, wh, 0.01);
+    check(wh.l < 0 && wh.E == 1.25 && wh.L == 0.3, "wormhole throat crossing preserves E and L");
+
+    // Finite first derivative, overflowing radial potential at the midpoint.
+    SeparableState sep{6, 1, 0, 1e150, 0};
+    check(!rk4_step_separable_kerr({1, .5, 1, 2, 1}, sep, .1)
+          && sep.r == 6 && sep.theta == 1 && sep.phi == 0 && sep.ur == 1e150 && sep.uth == 0,
+          "invalid Kerr midpoint rejects the step without modifying state");
     for (double q : {0.0, 0.1}) for (double lambda : {0.0, 1e-4, -1e-4}) {
         KNdSMetric positive(1,.5,q,lambda), negative(1,-.5,q,lambda);
         const double rp=positive.r_isco(), rn=negative.r_isco();
