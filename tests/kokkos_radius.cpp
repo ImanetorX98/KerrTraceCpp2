@@ -1,3 +1,4 @@
+#include "renderer/ks_events.hpp"
 #include "renderer/ray_frame.hpp"
 #include "renderer/rk4.hpp"
 #include "renderer/host_buffer.hpp"
@@ -79,6 +80,42 @@ int main() {
         return 1;
     }
     // Independent analytic reference for coupled states and both step signs.
+    Kokkos::parallel_reduce("KS transform and events", count, KOKKOS_LAMBDA(int i, int& failures) {
+        auto cfg = frame;
+        cfg.metric.a = (i%5 - 2)*.499;
+        cfg.metric.Q = (i%2)*.02;
+        if (i%8 == 0) cfg.camera.theta_obs = .01;
+        const auto ray = cfg.initial_ray(i%64,i/64);
+        kt::KSState ks{};
+        if (!kt::init_ks_state(ray, cfg.metric, ks)) { ++failures; return; }
+        double r, th, ph;
+        kt::KS_to_BL_spatial(ks.X,ks.Y,ks.Z,cfg.metric.a,r,th,ph);
+        const auto p = kt::ks_covector_to_bl(r,th,ph,cfg.metric.a,ks.pX,ks.pY,ks.pZ);
+        const double pr = p[0] - kt::ks_radial_covector_shift(r,cfg.metric.a,1,cfg.metric.Q,ks.pT,p[2]);
+        ph -= kt::ks_azimuth_twist(r,cfg.metric.a,1,cfg.metric.Q);
+        const kt::KsHamiltonian H{cfg.metric,{ks.pT,ks.pX,ks.pY,ks.pZ},true};
+        if (!(Kokkos::abs(r-ray.r)<1e-10 && Kokkos::abs(th-ray.theta)<1e-10 &&
+              Kokkos::abs(ph-ray.phi)<1e-10 && Kokkos::abs(ks.pT-ray.pt)<1e-7 &&
+              Kokkos::abs(pr-ray.pr)<1e-7 && Kokkos::abs(p[1]-ray.ptheta)<1e-7 &&
+              Kokkos::abs(p[2]-ray.pphi)<1e-7 && Kokkos::abs(H(ks.X,ks.Y,ks.Z))<1e-10))
+            ++failures;
+
+        double alpha;
+        using kt::StepEvent;
+        if (kt::first_ks_event(3,1,2,10,.75,alpha)!=StepEvent::HORIZON || alpha!=.5 ||
+            kt::first_ks_event(3,1,2,10,.5,alpha)!=StepEvent::DISK ||
+            kt::first_ks_event(9,11,2,10,.25,alpha)!=StepEvent::DISK ||
+            kt::first_ks_event(9,11,2,10,2,alpha)!=StepEvent::ESCAPE || alpha!=.5 ||
+            kt::first_ks_event(6,7,2,10,2,alpha)!=StepEvent::NONE) ++failures;
+        kt::DiskCrossing hit{};
+        const kt::KSState from{6,0,1,0,0,-1,-1}, to{6,0,-1,0,0,-1,-1};
+        if (!kt::disk_crossing(from,to,{0,0,0,0},2,4,8,hit) || hit.alpha!=.5 ||
+            hit.r!=6 || kt::disk_crossing(from,to,{0,0,0,0},2,7,8,hit)) ++failures;
+    }, errors);
+    if (errors) {
+        std::cerr << "Invalid KS transforms or crossings: " << errors << '\n';
+        return 1;
+    }
     Kokkos::parallel_reduce("RK4 oscillator", count, KOKKOS_LAMBDA(int i, int& failures) {
         const double t = (i - 2048) / 2048.0;
         double y[] = {1.0, 0.0};

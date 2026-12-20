@@ -1,4 +1,5 @@
 #pragma once
+#include "renderer/ks_spatial.hpp"
 #include "renderer/ks_radius.hpp"
 #include "renderer/metric_math.hpp"
 // ============================================================
@@ -356,45 +357,13 @@ public:
     static void BL_to_KS_spatial(double r, double theta, double phi,
                                   double a_spin,
                                   double& X, double& Y, double& Z) {
-        // Standard Kerr-Schild embedding:
-        //   X = √(r²+a²) sinθ cos(φ − arctan(a/r))
-        //   Y = √(r²+a²) sinθ sin(φ − arctan(a/r))
-        //   Z = r cosθ
-        // Equivalently (avoiding arctan):
-        //   X = sinθ (r cosφ − a sinφ)   [standard Kerr-Schild embedding]
-        //   Y = sinθ (r sinφ + a cosφ)
-        //   Z = r cosθ
-        // Note: X²+Y² = (r²+a²)sin²θ  ✓
-        const double st = std::sin(theta), ct = std::cos(theta);
-        const double sf = std::sin(phi),   cf = std::cos(phi);
-        X = st*(r*cf - a_spin*sf);
-        Y = st*(r*sf + a_spin*cf);
-        Z = r*ct;
+        kt::BL_to_KS_spatial(r, theta, phi, a_spin, X, Y, Z);
     }
 
     /// KS (X, Y, Z)  →  BL (r, θ, φ)
     static void KS_to_BL_spatial(double X, double Y, double Z,
                                   double a_spin,
                                   double& r, double& theta, double& phi) {
-        r     = r_KS(X, Y, Z, a_spin);
-        theta = std::atan2(std::sqrt(X*X + Y*Y + Z*Z - r*r + a_spin*a_spin
-                                     - a_spin*a_spin*(Z*Z)/(r*r)),
-                           Z/r*r);   // simplified: just atan2(r·sinθ, Z)
-        // Simpler: Z = r cosθ
-        double Zr = Z/r;
-        theta = std::acos(Zr < -1.0 ? -1.0 : Zr > 1.0 ? 1.0 : Zr);
-        phi   = std::atan2(Y*r - X*a_spin, X*r + Y*a_spin);
-        // Derived from:  X = sinθ(r cosφ − a sinφ),  Y = sinθ(r sinφ + a cosφ)
-        // X*r + Y*a = sinθ(r²+a²) cosφ
-        // Y*r − X*a = sinθ(r²+a²) sinφ
-        double st_val = std::sqrt(std::max(1.0 - Z*Z/(r*r), 0.0));
-        double r2a2   = r*r + a_spin*a_spin;
-        if (st_val > 1e-10) {
-            double cf_val = (X*r + Y*a_spin) / (st_val * r2a2);
-            double sf_val = (Y*r - X*a_spin) / (st_val * r2a2);
-            phi = std::atan2(sf_val, cf_val);
-        } else {
-            phi = 0.0;
-        }
+        kt::KS_to_BL_spatial(X, Y, Z, a_spin, r, theta, phi);
     }
 };

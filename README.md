@@ -352,6 +352,8 @@ separate tracing paths and do not yet provide these diagnostics.
 `renderer/ray_frame.hpp` isolates the single-ray KS inputs from host objects.
 `kt::KsFrame` is copied by value; angles are radians and offsets are in pixels.
 Its initial ray is in BL coordinates. Cartesian KS dynamics assume Lambda = 0.
-The CPU adapter retains disk visibility, event handling and BL-to-KS conversion.
-The Kokkos math test exercises the camera and Cartesian derivatives in the
+The CPU tracer uses the portable BL-to-KS initialization and covector transforms
+in `renderer/ks_transform.hpp`. The disk crossing and first-event selection
+in `renderer/ks_events.hpp` are separate from host palette visibility and
+shading. The Kokkos math test exercises these helpers in the
 configured execution space; it is not a full device renderer.
