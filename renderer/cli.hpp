@@ -648,7 +648,8 @@ static int run_cli(int argc, char** argv) {
         return std::string(out_chart_tag) + "-standard-" + intg_tag;
     };
     const std::string mode_tag = integration_mode_tag();
-    const std::string backend_tag = planned_backend(backend_request, cp, geo_only);
+    const std::string backend_tag = int_ctl.kokkos_rays ? ray_backend_label(int_ctl)
+        : planned_backend(backend_request, cp, geo_only);
     const std::string fp64_tag = gpu_fp64 ? "_gpufp64req" : "";
     const std::string spp_tag = (camera_spp > 1) ? ("_spp" + std::to_string(camera_spp)) : "";
     const std::string mode_backend_tag = mode_tag + "_" + backend_tag + fp64_tag + spp_tag;
@@ -770,7 +771,7 @@ static int run_cli(int argc, char** argv) {
             // traces it; the colour it also makes is dropped.
             KGeoMeta meta;
             std::vector<GeoPixel> geo;
-            const char* geo_backend = "cpu";
+            const char* geo_backend = ray_backend_label(int_ctl);
             if (backend_tag == "gpu-metal-geo") {
                 auto geometry = options;
                 geometry.camera_spp = 1;

@@ -28,6 +28,9 @@ def render(binary, args, folder, backend):
         raise RuntimeError(f'Unexpected CPU baseline: {folder}')
     seconds = float(re.search(r'^Time: ([\d.eE+-]+)s', log, re.M)[1])
     image, = folder.glob('*.png')
+    tag = {None: 'cpu', 'Cuda': 'gpu-cuda-kokkos', 'OpenMP': 'cpu-kokkos-openmp'}[backend]
+    if f'Backend used: {tag}' not in log.splitlines() or f'_{tag}_' not in image.name:
+        raise RuntimeError(f'Inconsistent backend metadata: expected {tag} in {folder}')
     return seconds, image
 
 

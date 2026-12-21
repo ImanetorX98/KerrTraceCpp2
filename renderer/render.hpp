@@ -259,6 +259,21 @@ static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
 #endif
 
 // ── Full render (trace + colorize, for animation / single frame) ──
+static const char* ray_backend_label(const IntegratorControls& ctl) {
+#ifdef KT_USE_KOKKOS
+    if (ctl.kokkos_rays) {
+        const char* space = Kokkos::DefaultExecutionSpace::name();
+        if (std::strcmp(space, "Cuda") == 0) return "gpu-cuda-kokkos";
+        if (std::strcmp(space, "OpenMP") == 0) return "cpu-kokkos-openmp";
+        if (std::strcmp(space, "Serial") == 0) return "cpu-kokkos-serial";
+        return "kokkos";
+    }
+#else
+    (void)ctl;
+#endif
+    return "cpu";
+}
+
 static thread_local const char* last_render_backend = "cpu";
 
 // Output buffers and the optional second sky are borrowed for this call.
@@ -310,7 +325,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     const auto& pixel_offset_y = options.pixel_offset_y;
     const auto& bg_b = options.bg_b;
     const auto& light_out = options.light_out;
-    last_render_backend = "cpu";
+    last_render_backend = ray_backend_label(ctl);
     if (camera_spp > 1) {
         static std::atomic<bool> warned_geo_with_multisample{false};
         if (geo_out && !warned_geo_with_multisample.exchange(true, std::memory_order_relaxed)) {
