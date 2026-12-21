@@ -138,7 +138,8 @@ static std::vector<RGB> colorize_and_refine(
 #ifdef KT_USE_KOKKOS
     if (ctl.kokkos_rays && !debug_elliptic && !cp.ring_order_view && !use_bundles &&
         !cp.white_hole && cp.ring_refine <= 1)
-        return kt::colorize_ks(geo, W, H, cp, bg, meta, light_out);
+        return kt::colorize_ks(geo, W, H, cp, bg, meta, light_out,
+            fp.spacetime == Spacetime::DNEG_WORMHOLE ? bg_b : nullptr);
 #endif
     if (cp.radiance && !debug_elliptic && !cp.ring_order_view && !cp.ring_tint) {
         std::vector<LightSample> light = colorize_light(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,

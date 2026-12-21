@@ -46,3 +46,20 @@ for solver in (['--bl', '--semi-analytic'], ['--bl', '--elliptic-closed'],
             if cpu != kernel:
                 raise RuntimeError(f'Solver mismatch: {args}')
         print('PASS', *args, flush=True)
+
+# Distinct constant skies expose a missing Universe B even if both paths
+# accidentally select the same texture. Exercise both observer signs.
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    for name, rgb in [('a', bytes([255, 0, 0])), ('b', bytes([0, 0, 255]))]:
+        (root/name).write_bytes(b'P6\n2 2\n255\n' + rgb*4)
+    for observer in ('6', '-6'):
+        args = ['--wormhole', '--r-obs', observer, '--theta', '90', '--fov', '60',
+                '--bg', str(root/'a')]
+        shared = render(root/f'shared{observer}', args, True)
+        args.extend(['--bg-b', str(root/'b')])
+        cpu = render(root/f'cpu{observer}', args, False)
+        kernel = render(root/f'kernel{observer}', args, True)
+        if cpu != kernel or shared == kernel:
+            raise RuntimeError(f'Wormhole sky selection failed at {observer}')
+        print('PASS wormhole A/B', observer, flush=True)

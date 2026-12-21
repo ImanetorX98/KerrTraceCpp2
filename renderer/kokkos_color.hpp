@@ -29,7 +29,7 @@ struct SkyTexture {
     double exposure;
 
     KOKKOS_INLINE_FUNCTION SkySample lookup(const GeoPixel& p, double opacity) const {
-        if ((!photo && !hdr) || !(p.outcome == 0 ||
+        if ((!photo && !hdr) || !(p.outcome == 0 || p.outcome == 3 ||
             (p.outcome == 1 && p._pad[1] == 0 && opacity < 1.-1e-9))) return {};
         if (!Kokkos::isfinite(p.theta_esc) || !Kokkos::isfinite(p.phi_esc)) return {};
         double c[3];
@@ -112,10 +112,11 @@ struct KsShading {
     }
 };
 
-// Only single KS rays: coverage is one, no footprint or secondary universe.
+// Single rays have unit coverage and no footprint.
 inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int h,
                                    const ColorParams& cp, const BackgroundImage& bg,
-                                   const KGeoMeta& meta, std::vector<LightSample>* light_out) {
+                                   const KGeoMeta& meta, std::vector<LightSample>* light_out,
+                                   const BackgroundImage* bg_b = nullptr) {
     using Exec = Kokkos::DefaultExecutionSpace;
     if (w <= 0 || h <= 0 || geo.size() != size_t(w)*h)
         throw std::invalid_argument("Invalid KS shading geometry");
@@ -128,13 +129,25 @@ inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int
     std::vector<RGB> image(geo.size());
     const size_t capacity = size_t(w)*std::min(h,64);
     Kokkos::View<GeoPixel*> rays("KS geometry",capacity);
-    const size_t count = bg.hdr ? bg.light.size() : bg.px.size();
-    if (count && (bg.w <= 0 || bg.h <= 0 || count != size_t(bg.w)*bg.h*3))
-        throw std::invalid_argument("Invalid KS background dimensions");
+    // Keep owning views alive until the last tile has completed. With no
+    // secondary sky, reuse A without copying or uploading it twice.
+    const auto validate = [](const BackgroundImage& sky) {
+        const size_t count = sky.hdr ? sky.light.size() : sky.px.size();
+        if (count && (sky.w <= 0 || sky.h <= 0 || count != size_t(sky.w)*sky.h*3))
+            throw std::invalid_argument("Invalid background dimensions");
+        return count;
+    };
+    const bool separate = bg_b && !bg_b->px.empty();
+    const auto& b = separate ? *bg_b : bg;
+    const size_t count = validate(bg), count_b = separate ? validate(b) : 0;
     const auto photo = sky_storage<Exec>(bg.px,bg.hdr ? 0 : count);
     const auto hdr = sky_storage<Exec>(bg.light,bg.hdr ? count : 0);
+    const auto photo_b = sky_storage<Exec>(b.px,b.hdr ? 0 : count_b);
+    const auto hdr_b = sky_storage<Exec>(b.light,b.hdr ? count_b : 0);
     const SkyTexture texture{bg.grid(),photo.size() ? photo.data() : nullptr,
                              hdr.size() ? hdr.data() : nullptr,bg.sky_exposure};
+    const SkyTexture texture_b{b.grid(),photo_b.size() ? photo_b.data() : nullptr,
+                               hdr_b.size() ? hdr_b.data() : nullptr,b.sky_exposure};
     Kokkos::View<RGB*> rgb("KS RGB",capacity);
     Kokkos::View<LightSample*> light("KS radiance",retain ? capacity : 0);
     Exec exec;
@@ -144,12 +157,15 @@ inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int
         const auto range = std::make_pair(size_t(0),n);
         Kokkos::deep_copy(exec,Kokkos::subview(rays,range),host_view(geo.data()+base,n));
         Kokkos::parallel_for("KS shading",Kokkos::RangePolicy<Exec>(exec,0,n),KOKKOS_LAMBDA(int i) {
-            const SkySample sky = texture.lookup(rays(i),shader.cp.disk_opacity);
+            const auto& source = separate && rays(i).outcome == 3 ? texture_b : texture;
+            const SkySample sky = source.lookup(rays(i),shader.cp.disk_opacity);
+            auto active = shader;
+            active.hdr = source.hdr != nullptr;
             if (linear) {
-                const LightSample s = shader.radiance(rays(i),sky);
+                const LightSample s = active.radiance(rays(i),sky);
                 rgb(i) = display_light(s,shader.cp);
                 if (retain) light(i) = s;
-            } else rgb(i) = shader.display(rays(i),sky);
+            } else rgb(i) = active.display(rays(i),sky);
         });
         Kokkos::deep_copy(exec,host_view(image.data()+base,n),Kokkos::subview(rgb,range));
         if (retain)

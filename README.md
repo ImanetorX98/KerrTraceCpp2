@@ -458,3 +458,15 @@ These solver extensions have been tested on OpenMP, not NVIDIA hardware.
 Use Hermite intersections and single rays
 without ring refinement or white hole. Unsupported CLI combinations
 are rejected. Omit --kokkos-rays for the usual tracer.
+
+### Experimental Kokkos DNEG wormhole
+
+The single-ray wormhole path shares the CPU adaptive RK4 integrator and
+selects the sky from the sign of the exit coordinate. Omit --bg-b to
+reuse Universe A without a second texture upload. Example:
+
+```sh
+../kt-host/kerr_tracer --kokkos-rays --wormhole --r-obs 6 --theta 90 --fov 60 \
+  --bg assets/backgrounds/sfondo5.jpg --bg-b assets/backgrounds/sfondo3.jpg \
+  --radiance --custom-res 1280 720
+```

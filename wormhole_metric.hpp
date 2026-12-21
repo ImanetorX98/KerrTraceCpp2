@@ -182,7 +182,7 @@ struct WormholeCamera {
         , boresight_angle(boresight_deg * M_PI / 180.0)
         , width(w), height(h) {}
 
-    WormholeState pixel_ray(int px, int py, const DnegParams& p,
+    KT_RAY_INLINE WormholeState pixel_ray(int px, int py, const DnegParams& p,
                             double offset_x = 0.0, double offset_y = 0.0) const
     {
         const int    span  = (width  > 1) ? (width - 1) : 1;
@@ -197,8 +197,8 @@ struct WormholeCamera {
         // At 90°: boresight = –ê_φ (wormhole 90° to the left; fly-past / Interstellar view).
         // At -90°: boresight = +ê_φ (wormhole 90° to the right).
         const double alpha_eff = alpha + boresight_angle;
-        const double ca = std::cos(alpha_eff), sa = std::sin(alpha_eff);
-        const double cb = std::cos(beta),      sb = std::sin(beta);
+        const double ca = ::cos(alpha_eff), sa = ::sin(alpha_eff);
+        const double cb = ::cos(beta),      sb = ::sin(beta);
         // Universe A (l≥0): boresight toward −ê_ℓ; Universe B (l<0): toward +ê_ℓ
         const double b_sign = (l_obs >= 0.0) ? -1.0 : +1.0;
         const double n_l   = b_sign * ca * cb;
@@ -207,7 +207,7 @@ struct WormholeCamera {
 
         // Effective r at observer
         const double r_obs_eff = dneg_profile(l_obs, p).r;
-        const double sin_obs   = std::abs(std::sin(theta_obs));
+        const double sin_obs   = ::fabs(::sin(theta_obs));
         const double sin_obs_g = sin_obs > 1e-10 ? sin_obs : 1e-10;
 
         // Covariant momenta  (E=1 normalization, null condition satisfied)

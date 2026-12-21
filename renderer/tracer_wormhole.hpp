@@ -10,23 +10,28 @@
 // ── Wormhole (DNEG) single-ray tracer ────────────────────────
 // Returns outcome ESCAPED (Universe A, ℓ>0), ESCAPED_B (Universe B, ℓ<0).
 // No disk and no horizon for the minimal first pass; disk can be layered later.
-static TraceResult trace_single_wormhole(
+static KT_RAY_INLINE TraceResult trace_single_wormhole(
     WormholeState s, const DnegParams& dp,
     double escape_radius,
     const IntegratorControls& ctl = IntegratorControls{})
 {
+#ifdef KT_USE_KOKKOS
+    using Kokkos::isfinite;
+#else
+    using std::isfinite;
+#endif
     double h = ctl.step_init > 1e-10 ? ctl.step_init : 1e-10;
     const int max_steps = ctl.max_steps > 0 ? ctl.max_steps : 500000;
     for (int it = 0; it < max_steps; ++it) {
         const WormholeState s_prev = s;
         int rejects = 0;
         while (!rk4_adaptive_wormhole(dp, s, h, ctl.tol)) {
-            if (!std::isfinite(h) || ++rejects > 64)
-                return {Outcome::NUMERICAL_FAILURE, std::abs(s_prev.l), 0.0};
+            if (!isfinite(h) || ++rejects > 64)
+                return {Outcome::NUMERICAL_FAILURE, ::fabs(s_prev.l), 0.0};
         }
 
-        if (!std::isfinite(s.l) || !std::isfinite(s.theta) || !std::isfinite(s.phi))
-            return {Outcome::NUMERICAL_FAILURE, std::abs(s_prev.l), 0.0};
+        if (!isfinite(s.l) || !isfinite(s.theta) || !isfinite(s.phi))
+            return {Outcome::NUMERICAL_FAILURE, ::fabs(s_prev.l), 0.0};
 
         const double abs_prev = s_prev.l >= 0 ? s_prev.l : -s_prev.l;
         const double abs_now  = s.l      >= 0 ? s.l      : -s.l;
@@ -37,11 +42,11 @@ static TraceResult trace_single_wormhole(
             const double th_esc = s_prev.theta + alpha * (s.theta - s_prev.theta);
             double ph_esc = s_prev.phi + alpha * (s.phi - s_prev.phi);
             // wrap phi to [0, 2π)
-            ph_esc = std::fmod(ph_esc, 2.0*M_PI);
+            ph_esc = ::fmod(ph_esc, 2.0*M_PI);
             if (ph_esc < 0.0) ph_esc += 2.0*M_PI;
             Outcome out = (s.l >= 0.0) ? Outcome::ESCAPED : Outcome::ESCAPED_B;
             return {out, abs_now, 1.0, 0.0, th_esc, ph_esc};
         }
     }
-    return {Outcome::MAX_STEPS_REACHED, std::abs(s.l), 0.0};
+    return {Outcome::MAX_STEPS_REACHED, ::fabs(s.l), 0.0};
 }

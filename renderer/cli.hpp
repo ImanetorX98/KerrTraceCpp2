@@ -534,11 +534,14 @@ static int run_cli(int argc, char** argv) {
 #else
         if (chart == CoordinateChart::KS && std::abs(Lam) > 1e-15)
             throw std::runtime_error("Kokkos KS requires Lambda=0; use --gks or --bl");
-        if (color_only || arg_spacetime != Spacetime::KNDS ||
+        if (arg_spacetime == Spacetime::DNEG_WORMHOLE &&
+            (solver_mode != RaySolverMode::STANDARD || Q_bh != 0 || Lam != 0))
+            throw std::runtime_error("Kokkos wormhole requires standard DNEG without charge or Lambda");
+        if (color_only ||
             select_solver_mode(solver_mode, use_bundles, resolve_runtime_chart_cpu(chart, Lam, use_bundles),
                                Q_bh, Lam).fallback || use_bundles || cp.white_hole ||
             cp.ring_refine > 1 || intersection_mode != IntersectionMode::HERMITE)
-            throw std::runtime_error("--kokkos-rays requires a compatible KNdS solver/chart, Hermite, single rays, no white hole or ring refinement");
+            throw std::runtime_error("--kokkos-rays requires a compatible solver/chart, Hermite, single rays, no white hole or ring refinement");
         std::cerr << "Experimental Kokkos rays: " << Kokkos::DefaultExecutionSpace::name() << "\n";
 #endif
     }

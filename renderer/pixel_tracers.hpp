@@ -213,23 +213,15 @@ struct WormholePixelTracer {
     WormholeCamera cam;
     DnegParams dp;
     double escape_radius;
-    const IntegratorControls& ctl;
+    IntegratorControls ctl;
     double pixel_offset_x, pixel_offset_y;
 
-    void operator()(int px, int py, GeoPixel& pix) const {
+    KT_RAY_INLINE void operator()(int px, int py, GeoPixel& pix) const {
         WormholeState s = cam.pixel_ray(px, py, dp, pixel_offset_x, pixel_offset_y);
         TraceResult res = trace_single_wormhole(s, dp, escape_radius, ctl);
 
-        pix.outcome = static_cast<uint8_t>(res.out);
-        pix.r         = (float)res.r;
-        pix.redshift  = (float)res.redshift;
-        pix.magnif    = 1.0f;
-        pix.coverage  = 1.0f;
-        pix.sky_dth_a = pix.sky_dph_a = pix.sky_dth_b = pix.sky_dph_b = 0.0f;
-        pix.phi_disk  = 0.0f;
-        pix.theta_esc = (float)res.theta_esc;
-        pix.phi_esc   = (float)res.phi_esc;
-        pix._pad[0]   = pix._pad[1] = pix.ring_order = 0;
+        store_single_ray(res, pix);
+        pix._pad[0] = 0;
     }
 };
 

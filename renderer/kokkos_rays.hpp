@@ -238,21 +238,22 @@ struct KerrRayKernel {
     }
 };
 
-template<RaySolverMode Mode>
-inline std::vector<GeoPixel> launch_rays(KerrRayKernel kernel) {
+template<class Trace>
+inline std::vector<GeoPixel> trace_tiles(int width, int height, const char* label, Trace trace) {
     using Exec = Kokkos::DefaultExecutionSpace;
-    const int width = kernel.frame.camera.width, height = kernel.frame.camera.height;
     const int rows = std::min(64, height);
     std::vector<GeoPixel> output(size_t(width)*height);
-    Kokkos::View<GeoPixel*, typename Exec::memory_space> tile("KS rays", size_t(width)*rows);
+    Kokkos::View<GeoPixel*, typename Exec::memory_space> tile("Ray geometry", size_t(width)*rows);
     Exec exec;
     const double start = get_time();
     for (int y = 0; y < height; y += rows) {
         const int nrows = std::min(rows, height-y);
         const size_t count = size_t(nrows)*width;
-        Kokkos::parallel_for(kernel.use_bl ? "KNdS BL rays" : "KNdS KS rays", Kokkos::RangePolicy<Exec>(exec,0,count),
+        Kokkos::parallel_for(label, Kokkos::RangePolicy<Exec>(exec,0,count),
             KOKKOS_LAMBDA(int i) {
-                tile(i) = kernel.trace<Mode>(i%width, y+i/width);
+                GeoPixel pixel{};
+                trace(i%width, y+i/width, pixel);
+                tile(i) = pixel;
             });
         auto target = host_view(output.data()+size_t(y)*width, count);
         Kokkos::deep_copy(exec,target,Kokkos::subview(tile,std::make_pair(size_t(0),count)));
@@ -261,6 +262,13 @@ inline std::vector<GeoPixel> launch_rays(KerrRayKernel kernel) {
     }
     std::cerr << "\n";
     return output;
+}
+
+template<RaySolverMode Mode>
+inline std::vector<GeoPixel> launch_rays(KerrRayKernel kernel) {
+    return trace_tiles(kernel.frame.camera.width, kernel.frame.camera.height,
+        kernel.use_bl ? "KNdS BL rays" : "KNdS KS rays",
+        KOKKOS_LAMBDA(int x, int y, GeoPixel& pixel) { pixel = kernel.trace<Mode>(x,y); });
 }
 
 inline std::vector<GeoPixel> launch_rays(KerrRayKernel kernel, RaySolverMode mode) {
