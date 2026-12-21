@@ -182,10 +182,12 @@ struct KsShading {
 };
 
 // The tap storage remains alive until the last device fence.
+template<class Refine = std::nullptr_t>
 inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int h,
                                    const ColorParams& cp, const BackgroundImage& bg,
                                    const KGeoMeta& meta, std::vector<LightSample>* light_out,
-                                   const BackgroundImage* bg_b = nullptr, bool bundles = false) {
+                                   const BackgroundImage* bg_b = nullptr, bool bundles = false,
+                                   Refine refine = nullptr) {
     using Exec = Kokkos::DefaultExecutionSpace;
     if (w <= 0 || h <= 0 || geo.size() != size_t(w)*h)
         throw std::invalid_argument("Invalid KS shading geometry");
@@ -246,6 +248,86 @@ inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int
             Kokkos::deep_copy(exec,host_view(light_out->data()+base,n),Kokkos::subview(light,range));
         exec.fence();
     }
+    // Refine while the texture and filter views still own their device storage.
+    if constexpr (!std::is_same_v<Refine,std::nullptr_t>) refine(shader,texture,image);
     return image;
+}
+// Keep one accumulator per boundary pixel. No K*K geometry buffer or
+// intermediate sub-ray transfers; samples follow the CPU summation order.
+template<RaySolverMode Mode, class Tracer>
+inline void refine_boundary_samples(const std::vector<uint32_t>& boundary, int width, int k,
+        const Tracer& tracer, const KsShading& shading, const SkyTexture& sky,
+        std::vector<RGB>& image, std::vector<LightSample>* light_out) {
+    using Exec = Kokkos::DefaultExecutionSpace;
+    const auto ids = sky_storage<Exec>(boundary,boundary.size());
+    const bool linear = shading.cp.radiance && !shading.cp.ring_tint;
+    const bool retain = linear && light_out;
+    if (boundary.empty()) return;
+    Kokkos::View<RGB*> rgb("Ring colour",boundary.size());
+    Kokkos::View<LightSample*> light("Ring light",retain ? boundary.size() : 0);
+    Kokkos::parallel_for("Boundary refinement", Kokkos::RangePolicy<Exec>(0,boundary.size()),
+        KOKKOS_LAMBDA(int n) {
+            const int x = ids(n)%width, y = ids(n)/width;
+            LightSample sum{};
+            const double gamma = palette_max(shading.cp.gamma,1e-6);
+            for (int j=0; j<k; ++j) for (int i=0; i<k; ++i) {
+                auto ray = tracer;
+                GeoPixel pixel{};
+                if constexpr (std::is_same_v<Tracer,BundlePixelTracer>) {
+                    ray.ox = ray.ox + (i+.5)/k - .5;
+                    ray.oy = ray.oy + (j+.5)/k - .5;
+                    ray(x,y,pixel);
+                } else {
+                    ray.frame.offset_x = ray.frame.offset_x + (i+.5)/k - .5;
+                    ray.frame.offset_y = ray.frame.offset_y + (j+.5)/k - .5;
+                    pixel = ray.template trace<Mode>(x,y);
+                }
+                const auto background = sky.lookup(pixel,
+                    shading.filter.opacity(pixel,shading.cp.disk_opacity),shading.filter);
+                if (linear) {
+                    sum.add(shading.radiance(pixel,background),1.0/(k*k));
+                } else {
+                    const auto c = shading.display(pixel,background);
+                    sum.sky[0] += sky_linear(c.r,gamma);
+                    sum.sky[1] += sky_linear(c.g,gamma);
+                    sum.sky[2] += sky_linear(c.b,gamma);
+                }
+            }
+            if (!linear)
+                for (int c=0;c<3;++c) sum.sky[c] /= k*k;
+            rgb(n) = display_light(sum,shading.cp);
+            if (retain) light(n) = sum;
+        });
+    const auto colors = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{},rgb);
+    const auto samples = Kokkos::create_mirror_view_and_copy(Kokkos::HostSpace{},light);
+    for (size_t n=0; n<boundary.size(); ++n) {
+        image[boundary[n]] = colors(n);
+        if (retain) (*light_out)[boundary[n]] = samples(n);
+    }
+}
+
+inline void refine_boundaries(const std::vector<uint32_t>& boundary, const KndsFrameSetup& setup,
+        CoordinateChart chart, RaySolverMode mode, Integrator method, bool bundles,
+        const KsShading& shading, const SkyTexture& sky, int k, bool rings,
+        std::vector<RGB>& image, std::vector<LightSample>* light_out) {
+    if (boundary.empty()) return;
+    using Exec = Kokkos::DefaultExecutionSpace;
+    const auto& cp = *setup.cp_ptr;
+    const auto& g = setup.g;
+    const auto& cam = setup.cam;
+    std::cerr << (rings ? "Kokkos ring refinement: " : "Kokkos beam refinement: ")
+              << Exec::name() << " " << boundary.size() << " pixels, " << k << "x" << k << "\n";
+    if (bundles) {
+        const BundlePixelTracer beam{setup,{cp,setup.r_disk_in,setup.r_disk_out}};
+        return refine_boundary_samples<RaySolverMode::STANDARD>(boundary,cam.width,k,beam,shading,sky,image,light_out);
+    }
+    const KsPixelTracer tracer{setup,mode == RaySolverMode::SEMI_ANALYTIC ? Integrator::RK4_DOUBLING : method};
+    const KerrRayKernel kernel{tracer.frame,g.r_horizon()*1.03,g.static_observer_ut(cam.r_obs,cam.theta_obs),
+        g.orbit_sign(),cp,resolve_runtime_chart_cpu(chart,g.Lambda,false)==CoordinateChart::BL};
+    if (mode == RaySolverMode::SEMI_ANALYTIC)
+        return refine_boundary_samples<RaySolverMode::SEMI_ANALYTIC>(boundary,cam.width,k,kernel,shading,sky,image,light_out);
+    if (mode == RaySolverMode::ELLIPTIC_CLOSED)
+        return refine_boundary_samples<RaySolverMode::ELLIPTIC_CLOSED>(boundary,cam.width,k,kernel,shading,sky,image,light_out);
+    refine_boundary_samples<RaySolverMode::STANDARD>(boundary,cam.width,k,kernel,shading,sky,image,light_out);
 }
 } // namespace kt

@@ -18,7 +18,12 @@ def render(folder, args, kernel, radiance=True):
     marker = 'Kokkos Jacobi BL:' if '--bundles' in args else 'Kokkos phase 2:'
     if run.returncode or (marker in log) != kernel or ('Kokkos phase 2:' in log) != kernel:
         raise RuntimeError(log)
+    if kernel and '--bundles' in args and '--no-bundle-filter' not in args:
+        if log.count('Kokkos phase 2:') != 1 or log.count('Kokkos beam refinement:') != 1:
+            raise RuntimeError(f'Expected one shading pass and one fused beam grid: {log}')
     if '--elliptic-closed' in args and 'elliptic-closed fallback summary:' not in log:
+        raise RuntimeError(log)
+    if '--ring-refine' in args and kernel and 'Kokkos ring refinement:' not in log:
         raise RuntimeError(log)
     image, = folder.glob('*.png')
     return image.read_bytes()
@@ -102,3 +107,20 @@ for flag in ('--ks', '--dopri5', '--white-hole', '--bundle-edge-geometry', '--wo
                              capture_output=True, text=True, timeout=30)
         if not run.returncode or 'Kokkos bundles require' not in run.stderr:
             raise RuntimeError(f'Expected an explicit bundle rejection: {flag}')
+
+# Compare with the unrefined CPU image too, so a no-op cannot pass.
+for flags, grid in ((['--ks', '--dopri5'], '2'),
+                    (['--bl', '--semi-analytic'], '3'),
+                    (['--ks', '--elliptic-closed', '--disk-blackbody'], '2'),
+                    (['--bl', '--bundles', '--rk4'], '2')):
+    for linear in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = [*flags, '--a', '.7']
+            base = render(root/'base', args, False, linear)
+            args.extend(['--ring-refine', grid])
+            cpu = render(root/'cpu', args, False, linear)
+            kernel = render(root/'kernel', args, True, linear)
+            if cpu != kernel or base == kernel:
+                raise RuntimeError(f'Ring refinement mismatch or no-op: {args}, radiance={linear}')
+            print('PASS rings', *args, 'radiance', linear, flush=True)

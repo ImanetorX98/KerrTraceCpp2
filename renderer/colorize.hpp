@@ -273,7 +273,7 @@ static std::vector<RGB> colorize_buffer(
 struct LightSample {
     Light disk{0.0, 0.0, 0.0};
     double sky[3] = {0.0, 0.0, 0.0};
-    void add(const LightSample& o, double w) {
+    KT_RAY_INLINE void add(const LightSample& o, double w) {
         disk.r += w * o.disk.r; disk.g += w * o.disk.g; disk.b += w * o.disk.b;
         for (int k = 0; k < 3; ++k) sky[k] += w * o.sky[k];
     }

@@ -218,7 +218,7 @@ Useful flags:
   0 direct image orange, 1 cyan, 2 magenta, 3+ white; prints the pixel counts)
 - `--ring-tint` (CPU and Metal, diagnostic: shade normally, then recolour the photon-ring
   images, n=1 icy blue and n>=2 violet, at the same luminance)
-- `--ring-refine K` (CPU and Metal: pixels on a boundary between ring orders,
+- `--ring-refine K` (CPU, Kokkos and Metal: pixels on a boundary between ring orders,
   ~0.5% of a 720p frame, are traced again with KxK rays and their colours
   averaged; the sub-pixel n>=2 rings come out continuous instead of dotted.
   4 is a good default: ~+25% on the CPU, 0.3 s -> 1.1 s on Metal at 720p;
@@ -455,8 +455,7 @@ other palettes and translucent disks retain the numerical result. The
 fallback summary counts reasons, not the cost of numerical verification.
 These solver extensions have been tested on OpenMP, not NVIDIA hardware.
 
-Use Hermite intersections and single rays
-without ring refinement. For Kerr (Q = Lambda = 0), --white-hole enables
+Use Hermite intersections. For Kerr (Q = Lambda = 0), --white-hole enables
 emission from the past horizon in both RGB and radiance modes. Use
 --white-hole-temp and --white-hole-glow to control the source. Unsupported CLI combinations
 are rejected. Omit --kokkos-rays for the usual tracer.
@@ -478,6 +477,18 @@ reuse Universe A without a second texture upload. Example:
 Use `--kokkos-rays --bl --bundles --rk4` with the standard solver.
 Both the full frame and the default colour-edge grid trace Jacobi beams
 in the Kokkos execution space. Kokkos also filters the disk and sky over the beam footprint and
-composites partially covered pixels. The host selects boundary pixels and
-averages the subpixel samples. KS, DOPRI5, white holes, wormholes, ring refinement
+composites partially covered pixels. The host selects boundary pixels.
+Kokkos averages the subpixel samples on the device. Beam edges and ring
+refinement reuse the sky texture and filter weights from the main shading
+pass; neither grid downloads intermediate sub-ray geometry. KS, DOPRI5, white holes, wormholes
 and the optional geometry-edge mode are not supported with Kokkos beams.
+
+### Kokkos photon-ring refinement
+
+For example, use `--kokkos-rays --ks --dopri5 --ring-refine 2` or
+`--kokkos-rays --bl --bundles --rk4 --ring-refine 3`. The host selects the
+same eight-neighbour boundaries as the CPU. Kokkos traces, shades and
+averages each selected pixel's grid after any beam-edge resampling. RGB
+uses gamma-decoded colours; radiance averages light before tone mapping.
+The geometry export retains the central ray. The DNEG wormhole does not
+have disk ring orders and does not support this option.

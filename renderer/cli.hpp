@@ -544,8 +544,8 @@ static int run_cli(int argc, char** argv) {
         if (color_only ||
             select_solver_mode(solver_mode, use_bundles, resolve_runtime_chart_cpu(chart, Lam, use_bundles),
                                Q_bh, Lam).fallback ||
-            cp.ring_refine > 1 || intersection_mode != IntersectionMode::HERMITE)
-            throw std::runtime_error("--kokkos-rays requires a compatible solver/chart, Hermite, no ring refinement");
+            (arg_spacetime == Spacetime::DNEG_WORMHOLE && cp.ring_refine > 1) || intersection_mode != IntersectionMode::HERMITE)
+            throw std::runtime_error("--kokkos-rays requires a compatible solver/chart, Hermite, no wormhole ring refinement");
         std::cerr << "Experimental Kokkos rays: " << Kokkos::DefaultExecutionSpace::name() << "\n";
 #endif
     }

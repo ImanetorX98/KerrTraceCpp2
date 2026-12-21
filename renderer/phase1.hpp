@@ -129,7 +129,7 @@ static std::vector<GeoPixel> trace_geodesics(
     if (ctl.kokkos_rays) {
         if (eff_use_bundles) {
             if (chart != CoordinateChart::BL || solver_sel.fallback ||
-                (cp_ptr && (cp_ptr->bundle_edge_geometry || cp_ptr->white_hole || cp_ptr->ring_refine > 1)))
+                (cp_ptr && (cp_ptr->bundle_edge_geometry || cp_ptr->white_hole)))
                 throw std::invalid_argument("Unsupported Kokkos bundle configuration");
             const BundlePixelTracer beam{setup, disk_transp};
             if (only_pixels) return kt::trace_selected(W, *only_pixels, beam);
@@ -141,7 +141,6 @@ static std::vector<GeoPixel> trace_geodesics(
             throw std::invalid_argument("Kokkos KS requires Lambda=0; use --gks or --bl");
         if (only_pixels || eff_use_bundles || (eff_chart != CoordinateChart::KS && eff_chart != CoordinateChart::BL) ||
             solver_sel.fallback ||
-            (cp_ptr && cp_ptr->ring_refine > 1) ||
             (cp_ptr && cp_ptr->white_hole && (std::abs(Q_bh) > 1e-15 || std::abs(Lam) > 1e-15)))
             throw std::invalid_argument("Unsupported experimental Kokkos ray configuration");
         // The separable reference always retries in BL with RK4.

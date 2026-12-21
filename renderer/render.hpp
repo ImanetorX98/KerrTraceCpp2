@@ -98,13 +98,6 @@ static void resample_in_colour(std::vector<RGB>& image, const std::vector<uint32
         const double ox = ox0 + (i + 0.5) / k - 0.5, oy = oy0 + (j + 0.5) / k - 0.5;
         const auto sub = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                          ox, oy, M_bh, Q_bh, Lam, &cp, nullptr, false, &pixels);
-#ifdef KT_USE_KOKKOS
-        if (ctl.kokkos_rays && use_bundles) {
-            const auto rgb = kt::colorize_ks(sub,int(sub.size()),1,cp,bg,meta,nullptr,nullptr,true);
-            for (size_t n = 0; n < pixels.size(); ++n) acc.add(n,rgb[n]);
-            continue;
-        }
-#endif
         const auto rgb = colorize_buffer(sub, int(sub.size()), 1, cp, bg, M_bh, fp.a, meta.r_isco,
                                          meta.r_disk_in, meta.r_disk_out, false, bg_b);
         for (size_t n = 0; n < pixels.size(); ++n) acc.add(n, rgb[n]);
@@ -125,14 +118,6 @@ static void resample_in_light(std::vector<LightSample>& light, const std::vector
         const double ox = ox0 + (i + 0.5) / k - 0.5, oy = oy0 + (j + 0.5) / k - 0.5;
         const auto sub = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                          ox, oy, M_bh, Q_bh, Lam, &cp, nullptr, false, &pixels);
-#ifdef KT_USE_KOKKOS
-        if (ctl.kokkos_rays && use_bundles) {
-            std::vector<LightSample> l;
-            kt::colorize_ks(sub,int(sub.size()),1,cp,bg,meta,&l,nullptr,true);
-            for (size_t n = 0; n < pixels.size(); ++n) acc[n].add(l[n],1.0/(k*k));
-            continue;
-        }
-#endif
         const auto l = colorize_light(sub, int(sub.size()), 1, cp, bg, M_bh, fp.a, meta.r_isco,
                                       meta.r_disk_in, meta.r_disk_out, bg_b);
         for (size_t n = 0; n < pixels.size(); ++n) acc[n].add(l[n], 1.0 / (k * k));
@@ -151,25 +136,22 @@ static std::vector<RGB> colorize_and_refine(
     std::vector<LightSample>* light_out = nullptr)
 {
 #ifdef KT_USE_KOKKOS
-    if (ctl.kokkos_rays && use_bundles && !debug_elliptic && !cp.ring_order_view) {
-        const bool linear = cp.radiance && !cp.ring_tint;
-        std::vector<LightSample> light;
-        auto image = kt::colorize_ks(geo,W,H,cp,bg,meta,linear ? &light : nullptr,nullptr,true);
-        if (cp.bundle_filter && cp.bundle_edge_grid > 1) {
-            const auto edge = bundle_edge_pixels(geo,W,H);
-            if (!edge.empty()) {
-                if (linear) {
-                    resample_in_light(light,edge,cp.bundle_edge_grid,W,H,fp,true,solver_mode,
-                        chart,intg,ctl,ox0,oy0,M_bh,Q_bh,Lam,cp,bg,meta,bg_b);
-                    for (auto index : edge) image[index] = display_light(light[index],cp);
-                } else {
-                    resample_in_colour(image,edge,cp.bundle_edge_grid,W,H,fp,true,solver_mode,
-                        chart,intg,ctl,ox0,oy0,M_bh,Q_bh,Lam,cp,bg,meta,bg_b);
-                }
-            }
-        }
-        if (linear && light_out) *light_out = std::move(light);
-        return image;
+    if (ctl.kokkos_rays && (use_bundles || cp.ring_refine > 1) && !debug_elliptic && !cp.ring_order_view) {
+        auto refine = [&](const kt::KsShading& shader, const kt::SkyTexture& texture,
+                          std::vector<RGB>& image) {
+            const Camera camera(fp.r_obs,fp.theta,fp.phi,fp.fov,W,H);
+            const KNdSMetric metric(M_bh,fp.a,Q_bh,Lam,fp.disk_sense);
+            const KndsFrameSetup setup{camera,metric,meta.r_disk_in,meta.r_disk_out,
+                camera.r_obs*1.05,ctl,ox0,oy0,&cp,false};
+            // Preserve CPU precedence where the two boundary sets overlap.
+            if (use_bundles && cp.bundle_filter && cp.bundle_edge_grid > 1)
+                kt::refine_boundaries(bundle_edge_pixels(geo,W,H),setup,chart,solver_mode,intg,
+                    true,shader,texture,cp.bundle_edge_grid,false,image,light_out);
+            if (cp.ring_refine > 1)
+                kt::refine_boundaries(ring_boundary_pixels(geo,W,H),setup,chart,solver_mode,intg,
+                    use_bundles,shader,texture,cp.ring_refine,true,image,light_out);
+        };
+        return kt::colorize_ks(geo,W,H,cp,bg,meta,light_out,nullptr,use_bundles,refine);
     }
     if (ctl.kokkos_rays && !debug_elliptic && !cp.ring_order_view && !use_bundles &&
         cp.ring_refine <= 1)
