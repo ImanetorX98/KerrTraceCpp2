@@ -271,3 +271,33 @@ Confronto CPU/Kokkos con Pillow, sfondi 3 e 5 e camera a 15:
 ```sh
 OMP_NUM_THREADS=4 python3 tools/benchmark_kokkos.py ./build-kokkos-openmp/app/kerr_tracer --teo --backend OpenMP --size 1280 720 --runs 3
 ```
+
+### Dischi del wormhole (CPU)
+
+In Scene > Wormhole, "Dischi di accrescimento" offre Nessuno, Solo A
+(ℓ positivo), Solo B (ℓ negativo), Entrambi. Le etichette A/B non seguono
+l'osservatore. Il default senza dischi mantiene il tracciamento precedente.
+Esempio per DNEG o, aggiungendo --wh-metric teo-spherical --wh-spin 0.1, Teo:
+
+```sh
+build_rcpu/kerr_tracer --wormhole --720p --theta 80 --r-obs 15 --fov 30 \
+  --bg assets/backgrounds/sfondo3.jpg --bg-b assets/backgrounds/sfondo5.jpg \
+  --wh-disk-a interstellar 1.5 6 2 0.7 5000 0.35 32 128 0.5 1 \
+  --wh-disk-b blackbody 1.5 6 2 1 14000 -0.35 32 128 0.5 1
+```
+
+Ordine: palette (blackbody, stratified, interstellar), r_in, r_out,
+luminosità, opacità, temperatura in K, velocità locale firmata in unità di c,
+corone, settori, sigma e turbolenza. Vale ρ < r_in < r_out in raggio
+areale, non in distanza propria. Per le palette artistiche la temperatura
+modula la tinta. Corone, settori e sigma valgono per Stratificata;
+turbolenza per Interstellar. Il modello prescrive v=v_in sqrt(r_in/r)
+nel riferimento localmente non rotante. Sul piano equatoriale N=K=1,
+Ω=ω+v/r e g=sqrt(1-v²)/(-E+ΩL) per un raggio diretto nel passato
+normalizzato alla camera. Per DNEG si usa -E=1 e ω=0.
+Non è una soluzione idrodinamica né una derivazione dell'ISCO.
+La fase delle texture usa il tempo del frame, non ritardi di propagazione.
+
+Ogni attraversamento del piano equatoriale viene composto in ordine
+di profondità. Il rendering è CPU senza esportazione .kgeo/NPY né
+ricolorazione: il buffer geometrico storico non registra questa sequenza.

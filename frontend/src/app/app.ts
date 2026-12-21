@@ -35,6 +35,15 @@ interface SavedPreset {
   params: RenderParams;
 }
 
+function diskDefaults(remote: boolean): RenderParams['wh_a'] {
+  return {
+    palette: remote ? 'blackbody' : 'interstellar', inner: 1.5, outer: 6,
+    temperature: remote ? 14000 : 5000, speed: remote ? -0.35 : 0.35,
+    brightness: 2, opacity: remote ? 1 : 0.7,
+    rings: 32, sectors: 128, sigma: 0.5, turbulence: 1
+  };
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -137,6 +146,9 @@ export class App implements OnInit, OnDestroy {
     interstellar_outer_g: 0.045,
     interstellar_outer_b: 0.018,
     wormhole: false,
+    wh_disks: 'none',
+    wh_a: diskDefaults(false),
+    wh_b: diskDefaults(true),
     wh_metric: 'dneg',
     wh_spin: 0.1,
     wh_profile: 'spherical',
@@ -452,7 +464,7 @@ export class App implements OnInit, OnDestroy {
     this.params.scene_mode = mode === 'wormhole' ? 'wormhole' : 'black_hole';
     this.setWhiteHole(mode === 'white_hole');
     this.params.wormhole = (mode === 'wormhole');
-    if (this.teoActive) this.setBackend('cpu');
+    if (this.teoActive || this.disksActive) this.setBackend('cpu');
     // The throat shows the whole local sky in a ring and the whole remote sky
     // inside, so a mirrored background puts its fold in view and doubles every
     // feature left and right. Off on entering the wormhole; still selectable.
@@ -565,9 +577,36 @@ export class App implements OnInit, OnDestroy {
 
   private renderSnapshot(): RenderParams {
     const snapshot = this.cloneParams(this.params);
+    if (this.disksActive) {
+      snapshot.save_geo = false;
+      snapshot.gpu_geometry = false;
+    }
     snapshot.dopri5 = this.integrationSettings.dopri5;
     snapshot.integrator_tol = this.integrationSettings.integrator_tol;
     return snapshot;
+  }
+
+  readonly diskSides = ['a','b'] as const;
+
+  get disksActive() {
+    return this.params.wormhole && this.params.wh_disks !== 'none';
+  }
+
+  selectDisks(mode: RenderParams['wh_disks']) {
+    this.params.wh_disks = mode;
+    if (this.disksActive) this.setBackend('cpu');
+  }
+
+  activeDisk(side: 'a' | 'b') {
+    if (!this.disksActive || !['both',side].includes(this.params.wh_disks)) return null;
+    return side === 'a' ? this.params.wh_a : this.params.wh_b;
+  }
+
+  get invalidDisks() {
+    return this.diskSides.some(side => {
+      const d = this.activeDisk(side);
+      return d && !(d.inner > this.params.wh_rho && d.outer > d.inner);
+    });
   }
 
   get teoActive() {
@@ -585,11 +624,11 @@ export class App implements OnInit, OnDestroy {
     this.params.wh_metric = metric;
     this.params.wh_spin ??= 0.1;
     this.params.wh_profile ??= 'spherical';
-    if (this.teoActive) this.setBackend('cpu');
+    if (this.teoActive || this.disksActive) this.setBackend('cpu');
   }
 
   setBackend(b: string) {
-    if ((this.params.white_hole || this.teoActive) && b !== 'cpu') return;
+    if ((this.params.white_hole || this.teoActive || this.disksActive) && b !== 'cpu') return;
     this.params.backend = b;
     this.params.save_geo = b === 'cpu';
   }
@@ -1062,6 +1101,9 @@ export class App implements OnInit, OnDestroy {
     if (typeof (next as any).ring_refine !== 'number') next.ring_refine = 1;
     if (typeof (next as any).disk_temp_exponent !== 'number') next.disk_temp_exponent = 0.5;
     if (typeof (next as any).interstellar_ramp_exponent !== 'number') next.interstellar_ramp_exponent = 0;
+    next.wh_disks ??= 'none';
+    next.wh_a ??= diskDefaults(false);
+    next.wh_b ??= diskDefaults(true);
     next.wh_profile ??= next.wh_metric === 'teo' ? 'original' : 'spherical';
     next.wh_metric ??= 'dneg';
     next.wh_spin ??= 0.1;
@@ -1070,6 +1112,7 @@ export class App implements OnInit, OnDestroy {
       this.wormholeBackground = next.background;
     }
     this.params = next;
+    if (this.disksActive) this.setBackend('cpu');
     this.setWhiteHole(next.scene_mode !== 'wormhole' && next.white_hole);
     this.enforceSolverConstraints();
     if (this.standardCpuKs) {

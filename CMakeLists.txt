@@ -337,6 +337,7 @@ if(BUILD_TESTING)
 
     kt_add_test(core core_tests)
     kt_add_test(teo teo_tests)
+    kt_add_test(wormhole_disks wormhole_disks INCLUDE_RENDERER)
     if(KERRTRACE_KOKKOS)
         kt_add_test(kokkos_radius kokkos_radius)
         target_compile_definitions(kerrtrace_kokkos_radius PRIVATE KT_USE_KOKKOS)

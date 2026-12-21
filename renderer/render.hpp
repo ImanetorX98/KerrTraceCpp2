@@ -11,6 +11,7 @@
 #include "kokkos_color.hpp"
 #endif
 #include "backend_select.hpp"
+#include "wormhole_disks.hpp"
 
 // ── Ring refinement ──────────────────────────────────────────
 // Pixels where the ring order changes: an 8-neighbour has another outcome or
@@ -456,6 +457,12 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
         return out;
     }
 
+    if (fp.spacetime==Spacetime::DNEG_WORMHOLE &&
+        (fp.wh_disks[0].enabled || fp.wh_disks[1].enabled)) {
+        if (ctl.kokkos_rays || geo_out)
+            throw std::invalid_argument("Wormhole disks require CPU rendering without geometry export");
+        return render_wormhole_disks(W,H,fp,ctl,pixel_offset_x,pixel_offset_y,bg,bg_b,cp,light_out);
+    }
     (void)metal_kernel_mode;
     (void)intersection_mode;
     (void)gpu_fp64;

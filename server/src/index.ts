@@ -1492,6 +1492,28 @@ app.post('/api/render', (req, res) => {
     }
   }
 
+  const disks = p.wormhole ? (p.wh_disks ?? 'none') : 'none';
+  if (!['none','a','b','both'].includes(disks))
+    return res.status(400).json({error: 'Invalid wormhole disk selection'});
+  if (disks !== 'none') {
+    if (!BINARY_CPU || (p.backend ?? 'cpu') !== 'cpu' || p.gpu_geometry)
+      return res.status(400).json({error: 'Wormhole disks require CPU'});
+    for (const side of ['a','b'] as const) {
+      if (disks !== 'both' && disks !== side) continue;
+      const d = side === 'a' ? p.wh_a : p.wh_b;
+      if (!d || !['interstellar','blackbody','stratified'].includes(d.palette))
+        return res.status(400).json({error: 'Invalid disk palette'});
+      const values = [d.inner,d.outer,d.brightness,d.opacity,d.temperature,d.speed,
+                      d.rings,d.sectors,d.sigma,d.turbulence];
+      const ranges = [[.01,1000],[.01,1000],[0,100],[0,1],[800,40000],[-.95,.95],
+                      [1,512],[1,2048],[.05,3],[0,5]];
+      if (values.some((v,i)=>!Number.isFinite(v) || v<ranges[i][0] || v>ranges[i][1]) ||
+          !Number.isInteger(d.rings) || !Number.isInteger(d.sectors) ||
+          !(d.inner > (p.wh_rho ?? 1) && d.outer > d.inner))
+        return res.status(400).json({error: 'Disco '+side.toUpperCase()+': verifica gola < raggio interno < raggio esterno e parametri'});
+      args.push('--wh-disk-'+side,d.palette,...values.map(String));
+    }
+  }
   // Wormhole: old clients without a selector retain DNEG.
   if (p.wormhole) {
     args.push('--wormhole');
@@ -1530,7 +1552,7 @@ app.post('/api/render', (req, res) => {
   // --gpu-geometry (A4): Metal traces the frames that need the CPU only to
   // colour or export them, the .kgeo above included.
   if (p.gpu_geometry === true && String(p.backend || 'cpu') === 'metal') args.push('--gpu-geometry');
-  if (!p.anim && saveGeo) {
+  if (!p.anim && saveGeo && disks === 'none') {
     const ts = new Date().toISOString().replace(/[^0-9]/g, '').slice(0, 15);
     const geoPath = path.join(OUT_DIR, `geo_${ts}.kgeo`);
     args.push('--geo-file', geoPath);

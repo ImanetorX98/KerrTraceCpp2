@@ -14,6 +14,13 @@ export interface ApiStatus {
   recentCount?: number;
 }
 
+export interface WormholeDisk {
+  palette: 'interstellar' | 'blackbody' | 'stratified';
+  inner: number; outer: number; brightness: number; opacity: number;
+  temperature: number; speed: number; rings: number; sectors: number;
+  sigma: number; turbulence: number;
+}
+
 export interface RenderParams {
   resolution: string;
   // Black hole
@@ -96,6 +103,9 @@ export interface RenderParams {
   wh_metric: 'dneg' | 'teo';
   wh_spin: number;
   wh_profile: 'spherical' | 'original';
+  wh_disks: 'none' | 'a' | 'b' | 'both';
+  wh_a: WormholeDisk;
+  wh_b: WormholeDisk;
   wh_rho: number;
   wh_M_lens: number;
   wh_a_tunnel: number;

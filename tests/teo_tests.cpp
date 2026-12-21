@@ -1,4 +1,4 @@
-#include "wormhole_metric.hpp"
+#include "renderer/tracer_wormhole.hpp"
 #include <stdexcept>
 #include <initializer_list>
 
@@ -22,6 +22,17 @@ static WormholeState outgoing(const DnegParams& p, double side, bool capped, int
 }
 
 int main() {
+    for (bool spherical : {true,false}) {
+        const DnegParams p{1.,0.,1.,true,.5,spherical};
+        const auto cam = WormholeCamera(15,90,0,30,1280,720);
+        const auto ray = cam.pixel_ray(spherical ? 252 : 211,spherical ? 148 : 38,p);
+        const auto hit = trace_single_wormhole(ray,p,1e4,{60000,1,2e-5});
+        const auto ref = trace_single_wormhole(ray,p,1e4,{60000,1,1e-11});
+        check(hit.out==ref.out && (hit.out==Outcome::ESCAPED_B || hit.out==Outcome::ESCAPED),
+              "critical ray exhausted its budget");
+        check(trace_single_wormhole(ray,p,1e4,{10,1,2e-5}).out==Outcome::MAX_STEPS_REACHED,
+              "budget ignored");
+    }
     for (double side : {-1.,1.}) for (bool spherical : {true,false}) {
         const DnegParams p{1.,0.,1.,true,.5,spherical};
         int slow, fast;

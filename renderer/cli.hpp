@@ -56,6 +56,7 @@ static int run_cli(int argc, char** argv) {
 
     // ── Wormhole params ───────────────────────────────────────
     Spacetime arg_spacetime = Spacetime::KNDS;
+    WormholeDisk wh_disks[2];
     bool wh_teo = false, wh_spherical = false, spin_given = false;
     double wh_spin = 0;
     double arg_wh_rho    = 1.0;   // throat areal radius ρ
@@ -371,6 +372,33 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--ring-taper-sigma" && i+1<argc) cp.radial_ring_taper_sigma = std::max(1e-6, std::stod(argv[++i]));
 
         // Wormhole
+        if (arg=="--wh-disk-a" || arg=="--wh-disk-b") {
+            if (i+11>=argc) throw std::invalid_argument("Expected palette rin rout gain opacity K speed rings sectors sigma turbulence");
+            auto& d=wh_disks[arg=="--wh-disk-b"];
+            d.enabled=true;
+            const std::string palette=argv[++i];
+            if (palette=="blackbody") d.palette=DiskPalette::BLACKBODY;
+            else if (palette=="stratified") d.palette=DiskPalette::STRATIFIED;
+            else if (palette=="interstellar") d.palette=DiskPalette::INTERSTELLAR;
+            else throw std::invalid_argument("Invalid wormhole palette");
+            auto number=[&](double low,double high) {
+                std::string token=argv[++i];
+                size_t used=0;
+                double v=std::stod(token,&used);
+                if (used!=token.size() || !std::isfinite(v) || v<low || v>high)
+                    throw std::invalid_argument("Invalid wormhole disk value: "+token);
+                return v;
+            };
+            d.inner=number(.01,1000); d.outer=number(.01,1000);
+            d.brightness=number(0,100); d.opacity=number(0,1);
+            d.temperature=number(800,40000); d.speed=number(-.95,.95);
+            double rings=number(1,512), sectors=number(1,2048);
+            if (rings!=std::floor(rings) || sectors!=std::floor(sectors))
+                throw std::invalid_argument("Expected integral rings and sectors");
+            d.rings=int(rings); d.sectors=int(sectors);
+            d.sigma=number(.05,3); d.turbulence=number(0,5);
+            continue;
+        }
         if (arg=="--wh-metric") {
             if (++i>=argc || (std::string(argv[i])!="teo-spherical" && std::string(argv[i])!="teo" && std::string(argv[i])!="dneg"))
                 throw std::invalid_argument("Expected --wh-metric dneg, teo-spherical or teo");
@@ -499,6 +527,13 @@ static int run_cli(int argc, char** argv) {
     }
     const BackgroundImage* bg_b = bg_b_img.px.empty() ? nullptr : &bg_b_img;
 
+    for (const auto& disk:wh_disks) if (disk.enabled) {
+        if (arg_spacetime!=Spacetime::DNEG_WORMHOLE || int_ctl.kokkos_rays ||
+            geo_only || !geo_file.empty() || !npy_prefix.empty() || cp.gpu_geometry)
+            throw std::invalid_argument("Wormhole disks require --wormhole on CPU without geometry export");
+        if (!(arg_wh_rho>0 && disk.inner>arg_wh_rho && disk.outer>disk.inner))
+            throw std::invalid_argument("Expected throat < inner radius < outer radius");
+    }
     if ((spin_given && !wh_teo) || (wh_teo && arg_spacetime != Spacetime::DNEG_WORMHOLE)
         || !std::isfinite(wh_spin) || std::abs(wh_spin)>1
         || (wh_teo && (!std::isfinite(arg_wh_rho) || arg_wh_rho<=0)))
@@ -708,6 +743,7 @@ static int run_cli(int argc, char** argv) {
         fp.r_obs=base_r_obs*M_bh; fp.disk_out=arg_disk_out*M_bh;
         fp.fov=arg_fov;
         fp.spacetime   = arg_spacetime;
+        std::copy_n(wh_disks,2,fp.wh_disks);
         fp.wh_teo = wh_teo;
         fp.wh_spherical = wh_spherical;
         fp.wh_spin = wh_spin;
@@ -954,6 +990,7 @@ static int run_cli(int argc, char** argv) {
                     ? phi_start+360.0*anim_orbits*phase
                     : lerp_angle(phi_start,phi_end,t);
         fp.spacetime   = arg_spacetime;
+        std::copy_n(wh_disks,2,fp.wh_disks);
         fp.wh_teo = wh_teo;
         fp.wh_spherical = wh_spherical;
         fp.wh_spin = wh_spin;
@@ -963,6 +1000,7 @@ static int run_cli(int argc, char** argv) {
         fp.wh_look_deg = arg_wh_look;
         fp.wh_sky_dist = arg_wh_sky;
 
+        fp.wh_time = double(frame)/std::max(1,anim_fps);
         double t_frame=get_time();
         std::cout<<"Frame "<<(frame+1)<<"/"<<anim_frames
                  <<"  θ="<<std::fixed<<std::setprecision(1)<<fp.theta
