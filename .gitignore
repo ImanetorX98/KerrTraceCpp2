@@ -46,3 +46,6 @@ __pycache__/
 assets/backgrounds/starmap_2020_*
 assets/backgrounds/eso_milkyway_*
 /server/dist/
+
+/Fede-720p-*
+/kt-benchmark-*/

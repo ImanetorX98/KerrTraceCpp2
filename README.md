@@ -492,3 +492,22 @@ averages each selected pixel's grid after any beam-edge resampling. RGB
 uses gamma-decoded colours; radiance averages light before tone mapping.
 The geometry export retains the central ray. The DNEG wormhole does not
 have disk ring orders and does not support this option.
+
+### Benchmark esteso RTX 3060 (Ubuntu, 720p)
+
+Dal checkout di KerrTraceCpp2, con CUDA Toolkit (nvcc), driver NVIDIA,
+CMake, compilatore C++17 e Python 3 con Pillow. Se non hai la build
+build-kokkos-cuda/app, imposta KOKKOS_SRC al percorso assoluto dei sorgenti
+Kokkos 4.7.01 (default: kokkos-src nella root del repository).
+
+```bash
+git switch codex/kokkos-nvcc
+git pull --ff-only origin codex/kokkos-nvcc
+bash tools/fede_720p.sh
+```
+
+Lo script ricompila, esegue i test core e kokkos_radius e confronta CPU e
+Kokkos CUDA su 13 scene a 1280x720, con riscaldamento e tre misure per backend.
+Invia il file Fede-720p-*.tar.gz indicato alla fine: contiene commit, GPU,
+driver, immagini, log e CSV. Controlla max_rgb_delta e pixels_gt10: il
+completamento del benchmark non implica che le immagini siano identiche.
