@@ -16,7 +16,7 @@ def render(folder, args, kernel, radiance=True):
     run = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     log = run.stdout + run.stderr
     marker = 'Kokkos Jacobi BL:' if '--bundles' in args else 'Kokkos phase 2:'
-    if run.returncode or (marker in log) != kernel:
+    if run.returncode or (marker in log) != kernel or ('Kokkos phase 2:' in log) != kernel:
         raise RuntimeError(log)
     if '--elliptic-closed' in args and 'elliptic-closed fallback summary:' not in log:
         raise RuntimeError(log)

@@ -22,23 +22,68 @@ inline auto sky_storage(const std::vector<T>& data, size_t count) {
     }
 }
 
+struct BeamFilter {
+    const FootprintSample* taps;
+    size_t count;
+
+    KOKKOS_INLINE_FUNCTION bool valid(float a, float b, float c, float d) const {
+        return count && (a || b || c || d) && Kokkos::isfinite(a) && Kokkos::isfinite(b)
+            && Kokkos::isfinite(c) && Kokkos::isfinite(d);
+    }
+
+    KOKKOS_INLINE_FUNCTION double opacity(const GeoPixel& p, double opacity) const {
+        return count && Kokkos::isfinite(p.coverage)
+            ? opacity * palette_clamp(p.coverage,0.,1.) : opacity;
+    }
+
+    KOKKOS_INLINE_FUNCTION static RGB rounded(Light c) {
+        return {uint8_t(palette_clamp(c.r+.5,0.,255.)), uint8_t(palette_clamp(c.g+.5,0.,255.)),
+                uint8_t(palette_clamp(c.b+.5,0.,255.))};
+    }
+
+    template<class Sample>
+    KOKKOS_INLINE_FUNCTION Light average(double x, double y, double ax, double ay,
+                                          double bx, double by, Sample sample) const {
+        Light sum{};
+        for (size_t i=0; i<count; ++i) {
+            const auto t = taps[i];
+            const auto c = sample(x + t.s*.5*ax + t.t*.5*bx, y + t.s*.5*ay + t.t*.5*by);
+            sum.r += t.w*c.r;
+            sum.g += t.w*c.g;
+            sum.b += t.w*c.b;
+        }
+        return sum;
+    }
+};
+
 struct SkyTexture {
     SkyGrid grid;
     const uint8_t* photo;
     const float* hdr;
     double exposure;
 
-    KOKKOS_INLINE_FUNCTION SkySample lookup(const GeoPixel& p, double opacity) const {
+    KOKKOS_INLINE_FUNCTION SkySample sample(double theta, double phi) const {
+        double c[3];
+        if (hdr) {
+            grid.sample(hdr,theta,phi,c);
+            return {{},{exposure*c[0],exposure*c[1],exposure*c[2]}};
+        }
+        grid.sample(photo,theta,phi,c);
+        return {{uint8_t(c[0]),uint8_t(c[1]),uint8_t(c[2])},{}};
+    }
+
+    KOKKOS_INLINE_FUNCTION SkySample lookup(const GeoPixel& p, double opacity, BeamFilter filter) const {
         if ((!photo && !hdr) || !(p.outcome == 0 || p.outcome == 3 ||
             (p.outcome == 1 && p._pad[1] == 0 && opacity < 1.-1e-9))) return {};
         if (!Kokkos::isfinite(p.theta_esc) || !Kokkos::isfinite(p.phi_esc)) return {};
-        double c[3];
-        if (hdr) {
-            grid.sample(hdr,p.theta_esc,p.phi_esc,c);
-            return {{},{exposure*c[0],exposure*c[1],exposure*c[2]}};
-        }
-        grid.sample(photo,p.theta_esc,p.phi_esc,c);
-        return {{uint8_t(c[0]),uint8_t(c[1]),uint8_t(c[2])},{}};
+        if (!filter.valid(p.sky_dth_a,p.sky_dph_a,p.sky_dth_b,p.sky_dph_b))
+            return sample(p.theta_esc,p.phi_esc);
+        const Light sum = filter.average(p.theta_esc,p.phi_esc,p.sky_dth_a,p.sky_dph_a,
+            p.sky_dth_b,p.sky_dph_b,[&](double theta, double phi) {
+                const auto c = sample(theta,phi);
+                return hdr ? c.hdr : Light{double(c.photo.r),double(c.photo.g),double(c.photo.b)};
+            });
+        return hdr ? SkySample{{},sum} : SkySample{BeamFilter::rounded(sum),{}};
     }
 };
 
@@ -46,14 +91,27 @@ struct KsShading {
     ColorParams cp;
     double mass, spin, isco, rin, rout, flux;
     bool hdr;
+    BeamFilter filter;
 
     KOKKOS_INLINE_FUNCTION Light shade(const GeoPixel& p, bool second) const {
         return palette_light(second ? p.second_r : p.r, second ? p.second_phi : p.phi_disk,
             second ? p.second_redshift : p.redshift, p.magnif, rin, rout, mass, spin, isco, cp, flux);
     }
 
+    // Legacy RGB averages display bytes; radiance averages before tone mapping.
+    KOKKOS_INLINE_FUNCTION Light filtered(const GeoPixel& p, bool bytes) const {
+        return filter.average(p.r,p.phi_disk,p.fp_dr_a,p.fp_dphi_a,p.fp_dr_b,p.fp_dphi_b,
+            [&](double r, double phi) {
+                const Light l = palette_light(r,phi,p.redshift,p.magnif,rin,rout,mass,spin,isco,cp,flux);
+                if (!bytes) return l;
+                const RGB c = light_to_display(l,cp);
+                return Light{double(c.r),double(c.g),double(c.b)};
+            });
+    }
+
     KOKKOS_INLINE_FUNCTION RGB colour(const GeoPixel& p, bool second) const {
-        const RGB c = light_to_display(shade(p,second), cp);
+        const RGB c = !second && filter.valid(p.fp_dr_a,p.fp_dphi_a,p.fp_dr_b,p.fp_dphi_b)
+            ? BeamFilter::rounded(filtered(p,true)) : light_to_display(shade(p,second), cp);
         return cp.ring_tint ? ring_tint_colour(c, second ? p.second_ring_order : p.ring_order) : c;
     }
 
@@ -65,12 +123,15 @@ struct KsShading {
             return light_to_display(white_hole_light(p.redshift,cp),cp);
         const RGB bg = hdr ? light_to_display(sky.hdr, cp) : sky.photo;
         if (p.outcome != 1) return bg;
-        const double a = palette_clamp(cp.disk_opacity, 0., 1.);
+        const double a = filter.opacity(p,palette_clamp(cp.disk_opacity, 0., 1.));
         const RGB first = colour(p,false);
         if (a >= 1.-1e-9) return first;
         const RGB second = p.second_hit ? colour(p,true) : RGB{};
         auto channel = [&](double f, double s, double b) {
-            if (p.second_hit) b = a*s + (1.-a)*b;
+            if (p.second_hit) {
+                const double a2 = palette_clamp(cp.disk_opacity,0.,1.);
+                b = a2*s + (1.-a2)*b;
+            }
             return uint8_t(palette_clamp(a*f + (1.-a)*b, 0., 255.));
         };
         return {channel(first.r,second.r,bg.r), channel(first.g,second.g,bg.g),
@@ -91,17 +152,19 @@ struct KsShading {
         }
         double weight = 1.;
         if (p.outcome == 1) {
-            const double a = palette_clamp(cp.disk_opacity, 0., 1.);
-            const Light f = shade(p,false);
+            const double a = filter.opacity(p,palette_clamp(cp.disk_opacity, 0., 1.));
+            const Light f = filter.valid(p.fp_dr_a,p.fp_dphi_a,p.fp_dr_b,p.fp_dphi_b)
+                ? filtered(p,false) : shade(p,false);
             sample.disk = {a*f.r,a*f.g,a*f.b};
             if (a >= 1.-1e-9) return sample;
             weight = 1.-a;
             if (p.second_hit) {
                 const Light s = shade(p,true);
-                sample.disk.r += weight*a*s.r;
-                sample.disk.g += weight*a*s.g;
-                sample.disk.b += weight*a*s.b;
-                weight *= 1.-a;
+                const double a2 = palette_clamp(cp.disk_opacity,0.,1.);
+                sample.disk.r += weight*a2*s.r;
+                sample.disk.g += weight*a2*s.g;
+                sample.disk.b += weight*a2*s.b;
+                weight *= 1.-a2;
             }
         }
         if (hdr) {
@@ -118,17 +181,21 @@ struct KsShading {
     }
 };
 
-// Single rays have unit coverage and no footprint.
+// The tap storage remains alive until the last device fence.
 inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int h,
                                    const ColorParams& cp, const BackgroundImage& bg,
                                    const KGeoMeta& meta, std::vector<LightSample>* light_out,
-                                   const BackgroundImage* bg_b = nullptr) {
+                                   const BackgroundImage* bg_b = nullptr, bool bundles = false) {
     using Exec = Kokkos::DefaultExecutionSpace;
     if (w <= 0 || h <= 0 || geo.size() != size_t(w)*h)
         throw std::invalid_argument("Invalid KS shading geometry");
     const double spin = disk_orbit_spin(meta.a_bh, cp.disk_sense);
+    const auto pattern = bundles && cp.bundle_filter
+        ? make_footprint_pattern(cp.bundle_filter_rings,cp.bundle_filter_sigma)
+        : std::vector<FootprintSample>{};
+    const auto taps = sky_storage<Exec>(pattern,pattern.size());
     const KsShading shader{cp,meta.M_bh,spin,meta.r_isco,meta.r_disk_in,meta.r_disk_out,
-        disk_flux_reference(meta.r_isco,meta.r_disk_out,spin,cp),bg.hdr};
+        disk_flux_reference(meta.r_isco,meta.r_disk_out,spin,cp),bg.hdr,{taps.data(),taps.size()}};
     const bool linear = cp.radiance && !cp.ring_tint;
     const bool retain = linear && light_out;
     if (retain) light_out->resize(geo.size());
@@ -164,7 +231,8 @@ inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int
         Kokkos::deep_copy(exec,Kokkos::subview(rays,range),host_view(geo.data()+base,n));
         Kokkos::parallel_for("KS shading",Kokkos::RangePolicy<Exec>(exec,0,n),KOKKOS_LAMBDA(int i) {
             const auto& source = separate && rays(i).outcome == 3 ? texture_b : texture;
-            const SkySample sky = source.lookup(rays(i),shader.cp.disk_opacity);
+            const SkySample sky = source.lookup(rays(i),
+                shader.filter.opacity(rays(i),shader.cp.disk_opacity),shader.filter);
             auto active = shader;
             active.hdr = source.hdr != nullptr;
             if (linear) {

@@ -468,6 +468,7 @@ static void kokkos_shading_tests() {
     bg.light = {.1f,.2f,.3f,1.f,2.f,3.f,4.f,5.f,6.f,.5f,.8f,1.3f};
     bg.sky_exposure = .7;
     int errors = 0;
+    for (bool beams : {false,true})
     for (auto palette : {DiskPalette::BLACKBODY, DiskPalette::STRATIFIED,
                          DiskPalette::INTERSTELLAR, DiskPalette::INTERSTELLAR_NASA})
     for (bool hdr : {false,true})
@@ -479,7 +480,16 @@ static void kokkos_shading_tests() {
         cp.radiance = mode == 1;
         cp.ring_tint = mode == 2;
         std::vector<LightSample> light;
-        auto got = kt::colorize_ks(rays,3,65,cp,bg,meta,&light);
+        if (beams) {
+            for (auto& p : rays) {
+                p.coverage = .375f;
+                p.fp_dr_a = .12f;
+                p.fp_dphi_b = -.07f;
+                p.sky_dth_a = .3f;
+                p.sky_dph_b = -.4f;
+            }
+        }
+        auto got = kt::colorize_ks(rays,3,65,cp,bg,meta,&light,nullptr,beams);
         auto ref = colorize_buffer(rays,3,65,cp,bg,1,.7,3.4,3.4,12);
         if (cp.radiance) {
             auto expected = colorize_light(rays,3,65,cp,bg,1,.7,3.4,3.4,12);

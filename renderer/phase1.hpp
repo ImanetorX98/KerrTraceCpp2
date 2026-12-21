@@ -134,7 +134,7 @@ static std::vector<GeoPixel> trace_geodesics(
             const BundlePixelTracer beam{setup, disk_transp};
             if (only_pixels) return kt::trace_selected(W, *only_pixels, beam);
             std::cerr << "Kokkos Jacobi BL: " << Kokkos::DefaultExecutionSpace::name()
-                      << "; footprint shading: CPU\n";
+                      << "\n";
             return kt::trace_tiles(W, H, "Jacobi BL beams", beam);
         }
         if (eff_chart == CoordinateChart::KS && std::abs(Lam) > 1e-15)

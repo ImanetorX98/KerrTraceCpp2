@@ -477,7 +477,7 @@ reuse Universe A without a second texture upload. Example:
 
 Use `--kokkos-rays --bl --bundles --rk4` with the standard solver.
 Both the full frame and the default colour-edge grid trace Jacobi beams
-in the Kokkos execution space. Footprint filtering, colour compositing and
-edge averaging still run on the host. The backend label describes tracing,
-not the entire pipeline. KS, DOPRI5, white holes, wormholes, ring refinement
+in the Kokkos execution space. Kokkos also filters the disk and sky over the beam footprint and
+composites partially covered pixels. The host selects boundary pixels and
+averages the subpixel samples. KS, DOPRI5, white holes, wormholes, ring refinement
 and the optional geometry-edge mode are not supported with Kokkos beams.
