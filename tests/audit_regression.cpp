@@ -129,7 +129,7 @@ void physics_tests() {
         auto s=cam.angle_ray(.03,-.02,k);
         double x,y,z,r,th,ph,px,py,pz;
         const double phi=s.phi+d_twist(s.r,spin,1,0);
-        d_BL_to_KS_spatial(s.r,s.theta,phi,spin,x,y,z);
+        kt::BL_to_KS_spatial(s.r,s.theta,phi,spin,x,y,z);
         d_KS_to_BL_spatial(x,y,z,spin,r,th,ph);
         check(near(r,s.r) && near(th,s.theta) && near(ph,phi),"CUDA spatial embedding round-trip");
         bool converted=d_BL_covector_to_KS(s.r,s.theta,phi,spin,s.pr,s.ptheta,s.pphi,s.pt,1,0,px,py,pz);
@@ -365,6 +365,12 @@ void ks_dopri_tests() {
 }
 
 void cuda_trace_tests() {
+    const double diagonal[3][3] = {{1,0,0},{0,1e-15,0},{0,0,1}};
+    const double rhs[3] = {1,2e-15,3};
+    double solution[3];
+    check(!kt::solve_3x3(diagonal,rhs,solution) &&
+          kt::solve_3x3(diagonal,rhs,solution,1e-16) && near(solution[1],2.),
+          "Shared solver preserves the native CUDA pivot threshold");
     constexpr int width=48,height=27;
     IntegratorControls controls;controls.max_steps=60000;controls.tol=1e-9;
     for(double spin : {0.,.5,-.5}) for(int chart : {0,1}) {

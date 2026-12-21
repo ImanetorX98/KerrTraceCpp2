@@ -17,44 +17,6 @@ struct KSState {
 
 static constexpr bool KS_INGOING = true;
 
-KT_RAY_INLINE bool solve_3x3(const double A_in[3][3], const double b_in[3], double x[3]) {
-    double A[3][4] = {
-        {A_in[0][0], A_in[0][1], A_in[0][2], b_in[0]},
-        {A_in[1][0], A_in[1][1], A_in[1][2], b_in[1]},
-        {A_in[2][0], A_in[2][1], A_in[2][2], b_in[2]},
-    };
-
-    for (int col = 0; col < 3; ++col) {
-        int piv = col;
-        double best = ::fabs(A[piv][col]);
-        for (int r = col + 1; r < 3; ++r) {
-            const double v = ::fabs(A[r][col]);
-            if (v > best) { best = v; piv = r; }
-        }
-        if (best < 1e-14) return false;
-        if (piv != col) {
-            for (int k = col; k < 4; ++k) {
-                const double tmp = A[col][k];
-                A[col][k] = A[piv][k];
-                A[piv][k] = tmp;
-            }
-        }
-
-        const double inv = 1.0 / A[col][col];
-        for (int k = col; k < 4; ++k) A[col][k] *= inv;
-        for (int r = 0; r < 3; ++r) {
-            if (r == col) continue;
-            const double f = A[r][col];
-            for (int k = col; k < 4; ++k) A[r][k] -= f * A[col][k];
-        }
-    }
-
-    x[0] = A[0][3];
-    x[1] = A[1][3];
-    x[2] = A[2][3];
-    return true;
-}
-
 KT_RAY_INLINE void jacobian_bl_to_ks(double r, double theta, double phi, double a_spin, double J[3][3]) {
     const double er  = 1e-6 * (::fabs(r) + 1.0);
     const double eth = 1e-6;

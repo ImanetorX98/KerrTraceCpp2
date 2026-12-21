@@ -43,4 +43,44 @@ KT_RAY_INLINE void KS_to_BL_spatial(double X, double Y, double Z,
         phi = 0.0;
     }
 }
+
+KT_RAY_INLINE bool solve_3x3(const double A_in[3][3], const double b_in[3], double x[3],
+                              double pivot_floor = 1e-14) {
+    double A[3][4] = {
+        {A_in[0][0], A_in[0][1], A_in[0][2], b_in[0]},
+        {A_in[1][0], A_in[1][1], A_in[1][2], b_in[1]},
+        {A_in[2][0], A_in[2][1], A_in[2][2], b_in[2]},
+    };
+
+    for (int col = 0; col < 3; ++col) {
+        int piv = col;
+        double best = ::fabs(A[piv][col]);
+        for (int r = col + 1; r < 3; ++r) {
+            const double v = ::fabs(A[r][col]);
+            if (v > best) { best = v; piv = r; }
+        }
+        if (best < pivot_floor) return false;
+        if (piv != col) {
+            for (int k = col; k < 4; ++k) {
+                const double tmp = A[col][k];
+                A[col][k] = A[piv][k];
+                A[piv][k] = tmp;
+            }
+        }
+
+        const double inv = 1.0 / A[col][col];
+        for (int k = col; k < 4; ++k) A[col][k] *= inv;
+        for (int r = 0; r < 3; ++r) {
+            if (r == col) continue;
+            const double f = A[r][col];
+            for (int k = col; k < 4; ++k) A[r][k] -= f * A[col][k];
+        }
+    }
+
+    x[0] = A[0][3];
+    x[1] = A[1][3];
+    x[2] = A[2][3];
+    return true;
+}
+
 } // namespace kt

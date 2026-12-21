@@ -37,6 +37,8 @@ jobs:
           ref: ${{ env.KOKKOS_REF }}
           path: kokkos-src
           persist-credentials: false
+      - name: Compile native CUDA tracer
+        run: nvcc -std=c++17 -arch=sm_86 -O3 -c gpu/cuda/tracer.cu -o /tmp/tracer.o
       - name: Compile CUDA renderer and tests without a GPU
         run: |
           set -o pipefail

@@ -1,5 +1,6 @@
 #pragma once
 #include "colorize.hpp"
+#include <functional>
 
 namespace kt {
 
@@ -182,12 +183,13 @@ struct KsShading {
 };
 
 // The tap storage remains alive until the last device fence.
-template<class Refine = std::nullptr_t>
+// Keep local host callback types out of the enclosing CUDA kernel template.
+using RefineCallback = std::function<void(const KsShading&, const SkyTexture&, std::vector<RGB>&)>;
 inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int h,
                                    const ColorParams& cp, const BackgroundImage& bg,
                                    const KGeoMeta& meta, std::vector<LightSample>* light_out,
                                    const BackgroundImage* bg_b = nullptr, bool bundles = false,
-                                   Refine refine = nullptr) {
+                                   const RefineCallback& refine = {}) {
     using Exec = Kokkos::DefaultExecutionSpace;
     if (w <= 0 || h <= 0 || geo.size() != size_t(w)*h)
         throw std::invalid_argument("Invalid KS shading geometry");
@@ -249,7 +251,7 @@ inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int
         exec.fence();
     }
     // Refine while the texture and filter views still own their device storage.
-    if constexpr (!std::is_same_v<Refine,std::nullptr_t>) refine(shader,texture,image);
+    if (refine) refine(shader,texture,image);
     return image;
 }
 // Keep one accumulator per boundary pixel. No K*K geometry buffer or
