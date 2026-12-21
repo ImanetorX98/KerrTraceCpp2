@@ -122,6 +122,34 @@ struct MetricMath {
                - hamiltonian(r, theta-et, pr, pth, pt, pp))/(2.0*et);
     }
 
+    KT_METRIC_INLINE double keplerian_omega(double r, double sense) const {
+        if (::fabs(Lambda) < 1e-15 && ::fabs(Q) < 1e-15) {
+            // Exact Kerr formula: Omega = s sqrt(M) / (r^3/2 + s a sqrt(M)),
+            // s the orbit's sense in phi.
+            const double s  = sense;
+            const double sq = ::sqrt(::fmax(M, 0.0));
+            const double den = r*::sqrt(r) + s*a*sq;
+            if (::fabs(den) < 1e-14) return 0.0;
+            return -s * sq / den;
+        }
+        // General KNdS: metric-derivative quadratic via central differences
+        const double eps = 1e-5 * ::fmax(r, M);
+        double gp[4][4], gm[4][4];
+        covariant_BL(r + eps, 1.57079632679489661923, gp);
+        covariant_BL(r - eps, 1.57079632679489661923, gm);
+        const double dg_tt   = (gp[0][0] - gm[0][0]) / (2.0*eps);
+        const double dg_tph  = (gp[0][3] - gm[0][3]) / (2.0*eps);
+        const double dg_phph = (gp[3][3] - gm[3][3]) / (2.0*eps);
+        const double disc = dg_tph*dg_tph - dg_tt*dg_phph;
+        if (disc < 0.0 || ::fabs(dg_phph) < 1e-20) return 0.0;
+        const double sq = ::sqrt(disc);
+        // Ω_+ orbits towards +φ, Ω_− towards −φ: the root of the disk's sense.
+        const double Omega_K = (sense > 0.0)
+            ? (-dg_tph + sq) / dg_phph
+            : (-dg_tph - sq) / dg_phph;
+        return -Omega_K;  // convention: disk_redshift uses Omega = -keplerian_omega
+    }
+
     KT_METRIC_INLINE double frequency_shift(double r, double pt, double pphi,
                                             double observer_frequency, double omega) const {
         double metric[4][4];

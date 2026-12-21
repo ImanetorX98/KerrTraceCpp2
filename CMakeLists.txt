@@ -380,6 +380,12 @@ if(BUILD_TESTING)
     kt_add_test(white_hole white_hole_regression INCLUDE_RENDERER)
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
+        if(KERRTRACE_KOKKOS AND NOT Kokkos_ENABLE_CUDA)
+            add_test(NAME kerrtrace.kokkos_charts COMMAND ${Python3_EXECUTABLE}
+                ${CMAKE_SOURCE_DIR}/tests/kokkos_charts.py $<TARGET_FILE:kerr_tracer>)
+            set_tests_properties(kerrtrace.kokkos_charts PROPERTIES
+                ENVIRONMENT "OMP_NUM_THREADS=4;OMP_PROC_BIND=false")
+        endif()
         add_test(NAME kerrtrace.cli COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_SOURCE_DIR}/tests/cli_regression.py $<TARGET_FILE:kerr_tracer>)
         set_tests_properties(kerrtrace.cli PROPERTIES TIMEOUT 180)

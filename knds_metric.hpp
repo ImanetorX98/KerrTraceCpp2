@@ -300,31 +300,7 @@ public:
     //
     //  For Q=Λ=0: uses the exact analytical Kerr formula (no FD overhead).
     double keplerian_omega(double r) const {
-        if (std::abs(Lambda) < 1e-15 && std::abs(Q) < 1e-15) {
-            // Exact Kerr formula: Omega = s sqrt(M) / (r^3/2 + s a sqrt(M)),
-            // s the orbit's sense in phi.
-            const double s  = orbit_sign();
-            const double sq = std::sqrt(std::max(M, 0.0));
-            const double den = r*std::sqrt(r) + s*a*sq;
-            if (std::abs(den) < 1e-14) return 0.0;
-            return -s * sq / den;
-        }
-        // General KNdS: metric-derivative quadratic via central differences
-        const double eps = 1e-5 * std::max(r, M);
-        double gp[4][4], gm[4][4];
-        covariant_BL(r + eps, M_PI/2.0, gp);
-        covariant_BL(r - eps, M_PI/2.0, gm);
-        const double dg_tt   = (gp[0][0] - gm[0][0]) / (2.0*eps);
-        const double dg_tph  = (gp[0][3] - gm[0][3]) / (2.0*eps);
-        const double dg_phph = (gp[3][3] - gm[3][3]) / (2.0*eps);
-        const double disc = dg_tph*dg_tph - dg_tt*dg_phph;
-        if (disc < 0.0 || std::abs(dg_phph) < 1e-20) return 0.0;
-        const double sq = std::sqrt(disc);
-        // Ω_+ orbits towards +φ, Ω_− towards −φ: the root of the disk's sense.
-        const double Omega_K = (orbit_sign() > 0.0)
-            ? (-dg_tph + sq) / dg_phph
-            : (-dg_tph - sq) / dg_phph;
-        return -Omega_K;  // convention: disk_redshift uses Omega = -keplerian_omega
+        return kt::MetricMath{M,a,Q,Lambda}.keplerian_omega(r, orbit_sign());
     }
 
     /// Clock normalization of the static observer used by Camera.

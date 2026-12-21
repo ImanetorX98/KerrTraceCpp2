@@ -129,13 +129,16 @@ static std::vector<GeoPixel> trace_geodesics(
                                pixel_offset_x, pixel_offset_y, cp_ptr, debug_elliptic};
 #ifdef KT_USE_KOKKOS
     if (ctl.kokkos_rays) {
-        if (only_pixels || eff_use_bundles || eff_chart != CoordinateChart::KS ||
-            solver_mode != RaySolverMode::STANDARD || Q_bh != 0 || Lam != 0 ||
+        if (eff_chart == CoordinateChart::KS && std::abs(Lam) > 1e-15)
+            throw std::invalid_argument("Kokkos KS requires Lambda=0; use --gks or --bl");
+        if (only_pixels || eff_use_bundles || (eff_chart != CoordinateChart::KS && eff_chart != CoordinateChart::BL) ||
+            solver_mode != RaySolverMode::STANDARD ||
             (cp_ptr && (cp_ptr->white_hole || cp_ptr->ring_refine > 1)))
-            throw std::invalid_argument("Unsupported experimental KS ray configuration");
+            throw std::invalid_argument("Unsupported experimental Kokkos ray configuration");
         const KsPixelTracer tracer{setup, intg};
         const kt::KerrRayKernel kernel{tracer.frame, g.r_horizon()*1.03,
-            g.static_observer_ut(cam.r_obs,cam.theta_obs),g.orbit_sign(), cp_ptr ? *cp_ptr : ColorParams{}};
+            g.static_observer_ut(cam.r_obs,cam.theta_obs),g.orbit_sign(), cp_ptr ? *cp_ptr : ColorParams{},
+            eff_chart == CoordinateChart::BL};
         auto pixels = kt::launch_rays(kernel);
         report_trace_failures(pixels);
         return pixels;

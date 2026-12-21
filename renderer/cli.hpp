@@ -532,11 +532,13 @@ static int run_cli(int argc, char** argv) {
 #ifndef KT_USE_KOKKOS
         throw std::runtime_error("--kokkos-rays requires -DKERRTRACE_KOKKOS=ON");
 #else
-        if (color_only || arg_spacetime != Spacetime::KNDS || chart != CoordinateChart::KS ||
-            solver_mode != RaySolverMode::STANDARD || use_bundles || Q_bh != 0 || Lam != 0 ||
+        if (chart == CoordinateChart::KS && std::abs(Lam) > 1e-15)
+            throw std::runtime_error("Kokkos KS requires Lambda=0; use --gks or --bl");
+        if (color_only || arg_spacetime != Spacetime::KNDS ||
+            solver_mode != RaySolverMode::STANDARD || use_bundles ||
             cp.white_hole ||
             cp.ring_refine > 1 || intersection_mode != IntersectionMode::HERMITE)
-            throw std::runtime_error("--kokkos-rays requires standard Kerr KS, Hermite, single rays, no white hole or ring refinement");
+            throw std::runtime_error("--kokkos-rays requires standard KNdS BL/KS/GKS, Hermite, single rays, no white hole or ring refinement");
         std::cerr << "Experimental Kokkos rays: " << Kokkos::DefaultExecutionSpace::name() << "\n";
 #endif
     }

@@ -401,7 +401,7 @@ in `renderer/ks_events.hpp` are separate from host palette visibility and
 shading. The Kokkos math test exercises these helpers in the
 configured execution space; it is not a full device renderer.
 
-### Experimental Kokkos KS rays
+### Experimental Kokkos BL, KS and GKS rays
 
 With the optional build above, run:
 
@@ -409,7 +409,7 @@ With the optional build above, run:
 ../kt-host/kerr_tracer --kokkos-rays --ks --dopri5 --disk-blackbody --custom-res 256 145
 ```
 
-This opt-in path traces one complete Kerr geodesic per work item in
+This opt-in path traces one complete KNdS geodesic per work item in
 Kokkos, from camera initialization to disk, capture,
 escape or a diagnostic outcome. Geometry returns to the host in tiles of
 up to 64 rows. Use --rk4 instead for adaptive
@@ -422,7 +422,7 @@ math test runs them in a parallel_for. No GPU parity claim is made for the
 sine-based cell hash.
 
 With --kokkos-rays, phase 2 also uses Kokkos::DefaultExecutionSpace for
-single-ray KS images. The kernel samples the sky directly for escaping rays and
+single-ray BL and KS images. The kernel samples the sky directly for escaping rays and
 visible backgrounds behind transparent disks. RGB and HDR use the same
 bilinear taps as the CPU, including pole reflection and --bg-mirror.
 HDR exposure is applied in linear light. The kernel borrows accessible host
@@ -443,6 +443,10 @@ For example, replace --disk-blackbody above with
 --disk-interstellar --disk-opacity 0.4 --disk-layers 2 or
 --disk-stratified --disk-sigma 0.15 --disk-opacity 0.4.
 
-Use standard Kerr (Q = Lambda = 0), Hermite intersections and single rays
+Use --bl for numerical Boyer-Lindquist or --ks for Cartesian KS (Lambda=0).
+As on CPU, --gks selects KS for charge alone and BL when |Lambda| > 1e-15.
+For example: --kokkos-rays --gks --charge 0.2 --lambda 1e-6 --dopri5.
+This is not a Cartesian KS implementation of nonzero Lambda.
+Use the standard solver, Hermite intersections and single rays
 without ring refinement or white hole. Unsupported CLI combinations
 are rejected. Omit --kokkos-rays for the usual tracer.
