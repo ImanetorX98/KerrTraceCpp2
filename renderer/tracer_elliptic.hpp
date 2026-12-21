@@ -15,17 +15,21 @@ template<class T, size_t N> using EllArray = std::array<T,N>;
 #endif
 
 // ── Elliptic-closed helpers (Carlson RF + Jacobi inversion) ──
+// Evaluate numeric_limits on the host, never as calls inside CUDA kernels.
+inline constexpr double elliptic_nan = std::numeric_limits<double>::quiet_NaN();
+inline constexpr double elliptic_infinity = std::numeric_limits<double>::infinity();
+
 static KT_RAY_INLINE double carlson_rf(double x, double y, double z) {
-    if (!(x >= 0.0 && y >= 0.0 && z >= 0.0)) return std::numeric_limits<double>::quiet_NaN();
+    if (!(x >= 0.0 && y >= 0.0 && z >= 0.0)) return elliptic_nan;
     if (!sep_finite(x) || !sep_finite(y) || !sep_finite(z))
-        return std::numeric_limits<double>::quiet_NaN();
+        return elliptic_nan;
 
     double xn = x, yn = y, zn = z;
     constexpr double ERR_TOL = 1e-10;
     for (int it = 0; it < 64; ++it) {
         const double mu = (xn + yn + zn) / 3.0;
         if (!(mu > 0.0) || !sep_finite(mu))
-            return std::numeric_limits<double>::quiet_NaN();
+            return elliptic_nan;
 
         const double X = 1.0 - xn / mu;
         const double Y = 1.0 - yn / mu;
@@ -51,11 +55,11 @@ static KT_RAY_INLINE double carlson_rf(double x, double y, double z) {
         yn = 0.25 * (yn + lam);
         zn = 0.25 * (zn + lam);
     }
-    return std::numeric_limits<double>::quiet_NaN();
+    return elliptic_nan;
 }
 
 static KT_RAY_INLINE double ellint_K_complete(double m) {
-    if (!(m >= 0.0 && m < 1.0)) return std::numeric_limits<double>::quiet_NaN();
+    if (!(m >= 0.0 && m < 1.0)) return elliptic_nan;
     return carlson_rf(0.0, 1.0 - m, 1.0);
 }
 
@@ -68,7 +72,7 @@ static KT_RAY_INLINE double ellint_F_incomplete(double phi, double m) {
     const double s = ::sin(p);
     const double c = ::cos(p);
     const double y = 1.0 - m*s*s;
-    if (y <= 0.0) return std::numeric_limits<double>::quiet_NaN();
+    if (y <= 0.0) return elliptic_nan;
     const double principal = s * carlson_rf(c*c, y, 1.0);
     if (n == 0.0) return principal;
     return 2.0 * n * ellint_K_complete(m) + principal;
@@ -76,7 +80,7 @@ static KT_RAY_INLINE double ellint_F_incomplete(double phi, double m) {
 
 static KT_RAY_INLINE double jacobi_sn2_from_u(double u, double m, double Kc) {
     if (!(m >= 0.0 && m < 1.0) || !(Kc > 0.0) || !sep_finite(u))
-        return std::numeric_limits<double>::quiet_NaN();
+        return elliptic_nan;
 
     double ur = ::fmod(u, 2.0 * Kc);
     if (ur < 0.0) ur += 2.0 * Kc;
@@ -86,7 +90,7 @@ static KT_RAY_INLINE double jacobi_sn2_from_u(double u, double m, double Kc) {
     for (int it = 0; it < 64; ++it) {
         const double mid = 0.5 * (lo + hi);
         const double Fm = ellint_F_incomplete(mid, m);
-        if (!sep_finite(Fm)) return std::numeric_limits<double>::quiet_NaN();
+        if (!sep_finite(Fm)) return elliptic_nan;
         if (Fm < ur) lo = mid;
         else         hi = mid;
     }
@@ -133,8 +137,8 @@ static KT_RAY_INLINE void quartic_roots_monic_complex(const EllArray<double, 4>&
 }
 
 static KT_RAY_INLINE bool jacobi_sn_cn_from_u(double u, double m, double Kc, double& sn, double& cn) {
-    sn = std::numeric_limits<double>::quiet_NaN();
-    cn = std::numeric_limits<double>::quiet_NaN();
+    sn = elliptic_nan;
+    cn = elliptic_nan;
     if (!(m >= 0.0 && m < 1.0) || !(Kc > 0.0) || !sep_finite(u)) return false;
 
     const double twoK = 2.0 * Kc;
@@ -175,7 +179,7 @@ static KT_RAY_INLINE bool jacobi_sn_cn_from_u(double u, double m, double Kc, dou
 }
 
 static KT_RAY_INLINE bool jacobi_sc_from_u(double u, double m, double Kc, double& sc) {
-    sc = std::numeric_limits<double>::quiet_NaN();
+    sc = elliptic_nan;
     double sn = 0.0, cn = 0.0;
     if (!jacobi_sn_cn_from_u(u, m, Kc, sn, cn)) return false;
     if (::fabs(cn) < 1e-14) return false;
@@ -215,38 +219,38 @@ struct EllipticRadialMap {
 static KT_RAY_INLINE double elliptic_radial_r_from_phase(const EllipticRadialMap& mp, double X) {
     if (mp.radial_case == EllipticRadialCase::REGION_I_II_REAL4) {
         const double sn2 = jacobi_sn2_from_u(X, mp.m, mp.Kc);
-        if (!sep_finite(sn2)) return std::numeric_limits<double>::quiet_NaN();
+        if (!sep_finite(sn2)) return elliptic_nan;
 
         // GL Eq. (B46) alternative form using GL_r1 (code_r4) in denominator factors.
         // This form has a larger valid sn^2 range before the Möbius singularity.
         const double r24 = mp.r2 - mp.r4;
         const double r14 = mp.r1 - mp.r4;
         const double den = r24 - r14 * sn2;
-        if (::fabs(den) < 1e-14) return std::numeric_limits<double>::quiet_NaN();
+        if (::fabs(den) < 1e-14) return elliptic_nan;
         return (mp.r1 * r24 - mp.r2 * r14 * sn2) / den;
     }
 
     if (mp.radial_case == EllipticRadialCase::REGION_III_REAL2_COMPLEX2) {
         double sn = 0.0, cn = 0.0;
         if (!jacobi_sn_cn_from_u(X, mp.m, mp.Kc, sn, cn))
-            return std::numeric_limits<double>::quiet_NaN();
+            return elliptic_nan;
 
         // GL Eq. (B75)
         const double num = (mp.B * mp.r_hi - mp.A * mp.r_lo)
                          + (mp.B * mp.r_hi + mp.A * mp.r_lo) * cn;
         const double den = (mp.B - mp.A) + (mp.B + mp.A) * cn;
-        if (::fabs(den) < 1e-14) return std::numeric_limits<double>::quiet_NaN();
+        if (::fabs(den) < 1e-14) return elliptic_nan;
         return num / den;
     }
 
     // REGION_IV_COMPLEX4
     double sc = 0.0;
     if (!jacobi_sc_from_u(X, mp.m, mp.Kc, sc))
-        return std::numeric_limits<double>::quiet_NaN();
+        return elliptic_nan;
 
     // GL Eq. (B109)
     const double den = 1.0 + mp.g0 * sc;
-    if (::fabs(den) < 1e-14) return std::numeric_limits<double>::quiet_NaN();
+    if (::fabs(den) < 1e-14) return elliptic_nan;
     return -mp.a2 * ((mp.g0 - sc) / den) - mp.b1;
 }
 
@@ -492,12 +496,12 @@ static KT_RAY_INLINE bool init_elliptic_radial_map(const SeparableKerrConsts& c,
 // time is (X0 - X(r_cut)) / omega with X(r) the inverse of the map.
 static KT_RAY_INLINE double elliptic_mino_time_to_cut(const EllipticRadialMap& mp, double r0,
                                         double dr0, double r_cut) {
-    constexpr double never = std::numeric_limits<double>::infinity();
+    constexpr double never = elliptic_infinity;
     const bool outer_turn = mp.radial_case != EllipticRadialCase::REGION_IV_COMPLEX4
                          && mp.r1 >= r_cut;
     if (dr0 >= 0.0 || outer_turn || r0 <= r_cut) return never;
 
-    double Xc = std::numeric_limits<double>::quiet_NaN();
+    double Xc = elliptic_nan;
     if (mp.radial_case == EllipticRadialCase::REGION_I_II_REAL4) {
         const double u = ((r_cut - mp.r1) / (r_cut - mp.r2)) * ((mp.r2 - mp.r4) / (mp.r1 - mp.r4));
         if (u >= 0.0 && u <= 1.0) Xc = ellint_F_incomplete(::asin(::sqrt(u)), mp.m);
@@ -510,7 +514,7 @@ static KT_RAY_INLINE double elliptic_mino_time_to_cut(const EllipticRadialMap& m
         Xc = ellint_F_incomplete(::atan((r_cut + mp.b1) / mp.a2) + ::atan(mp.g0), mp.m);
     }
     const double tau = (mp.X0 - Xc) / mp.omega;
-    return (sep_finite(tau) && tau > 0.0) ? tau : std::numeric_limits<double>::quiet_NaN();
+    return (sep_finite(tau) && tau > 0.0) ? tau : elliptic_nan;
 }
 
 static KT_RAY_INLINE double separable_radial_potential(const SeparableKerrConsts& c, double r) {
