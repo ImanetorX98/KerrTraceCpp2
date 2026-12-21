@@ -66,6 +66,9 @@ struct KerrRayKernel {
                 if (primary) {
                     out.outcome = 2;
                     out.r = float(prev.r + u*(ray.r-prev.r));
+                    if (colors.white_hole)
+                        out.redshift = float(white_hole_redshift(prev,
+                            prev.theta + u*(ray.theta-prev.theta), g, frequency));
                 } else out._pad[1] = 2;
                 return;
             }
@@ -138,6 +141,8 @@ struct KerrRayKernel {
             auto result = try_separable(ray,g,frame.r_disk_in,frame.r_disk_out,frame.r_escape,
                 frame.controls,&colors,frequency,orbit_sign,horizon_cut,retry,theta);
             if (retry) return numerical(px,py);
+            if (colors.white_hole && result.out == Outcome::HORIZON)
+                result.redshift = white_hole_redshift(ray, theta, g, frequency);
             GeoPixel pixel{};
             store_single_ray(result,pixel);
             return pixel;
@@ -215,6 +220,13 @@ struct KerrRayKernel {
             if (event == StepEvent::HORIZON) {
                 out.outcome = 2;
                 out.r = float(r + alpha*(next-r));
+                if (colors.white_hole) {
+                    double rb, theta, phi;
+                    KS_to_BL_spatial(before.X + alpha*(s.X-before.X),
+                                     before.Y + alpha*(s.Y-before.Y),
+                                     before.Z + alpha*(s.Z-before.Z), g.a, rb, theta, phi);
+                    out.redshift = float(white_hole_redshift(ray, theta, g, frequency));
+                }
                 return out;
             }
             if (event == StepEvent::ESCAPE) {
@@ -262,6 +274,32 @@ inline std::vector<GeoPixel> trace_tiles(int width, int height, const char* labe
     }
     std::cerr << "\n";
     return output;
+}
+
+// Boundary refinement needs only the selected pixels, in caller order.
+template<class Trace>
+inline std::vector<GeoPixel> trace_selected(int width, const std::vector<uint32_t>& indices, Trace trace) {
+    using Exec = Kokkos::DefaultExecutionSpace;
+    std::vector<GeoPixel> result(indices.size());
+    if (indices.empty()) return result;
+    const size_t capacity = std::min(indices.size(), size_t(width)*64);
+    Kokkos::View<uint32_t*,typename Exec::memory_space> ids("Edge indices",capacity);
+    Kokkos::View<GeoPixel*,typename Exec::memory_space> pixels("Edge rays",capacity);
+    Exec exec;
+    for (size_t base=0; base<indices.size(); base+=capacity) {
+        const size_t n = std::min(capacity,indices.size()-base);
+        const auto range = std::make_pair(size_t(0),n);
+        Kokkos::deep_copy(exec,Kokkos::subview(ids,range),host_view(indices.data()+base,n));
+        Kokkos::parallel_for("Selected rays", Kokkos::RangePolicy<Exec>(exec,0,n),
+            KOKKOS_LAMBDA(int i) {
+                GeoPixel pixel{};
+                trace(ids(i)%width, ids(i)/width, pixel);
+                pixels(i) = pixel;
+            });
+        Kokkos::deep_copy(exec,host_view(result.data()+base,n),Kokkos::subview(pixels,range));
+        exec.fence();
+    }
+    return result;
 }
 
 template<RaySolverMode Mode>

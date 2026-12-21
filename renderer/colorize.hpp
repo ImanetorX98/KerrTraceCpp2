@@ -63,10 +63,10 @@ static KT_RAY_INLINE RGB ring_tint_colour(RGB c, int ring_order) {
 // --white-hole: the light of a shadow pixel, a black body at white_hole_temp in
 // the frame of the matter flowing out, seen at g * T with I ~ g^4 (bolometric);
 // g from the tracers (renderer/white_hole.hpp). glow is the brightness at g = 2.
-static Light white_hole_light(double g, const ColorParams& cp) {
+static KT_RAY_INLINE Light white_hole_light(double g, const ColorParams& cp) {
     if (!(g > 0.0)) return {0.0, 0.0, 0.0};
     const RGB c = blackbody(cp.white_hole_temp * g);
-    const double I = std::max(0.0, cp.white_hole_glow) * std::pow(g / 2.0, 4);
+    const double I = kt::palette_max(0.0, cp.white_hole_glow) * ::pow(g / 2.0, 4.0);
     return {c.r / 255.0 * I, c.g / 255.0 * I, c.b / 255.0 * I};
 }
 

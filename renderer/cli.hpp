@@ -487,6 +487,10 @@ static int run_cli(int argc, char** argv) {
     // ── Derived constants ────────────────────────────────────
     const double M_bh=1.0;
     const double Q_bh=arg_Q, Lam=arg_Lam;
+    if (int_ctl.kokkos_rays && use_bundles &&
+        (chart != CoordinateChart::BL || arg_spacetime != Spacetime::KNDS ||
+         cp.white_hole || cp.bundle_edge_geometry || intg == Integrator::DOPRI5))
+        throw std::runtime_error("Kokkos bundles require --bl --rk4, no white hole or --bundle-edge-geometry");
     if (cp.white_hole) {
         if (arg_spacetime != Spacetime::KNDS || std::abs(Q_bh) > 1e-15 || std::abs(Lam) > 1e-15) {
             std::cerr << "Error: --white-hole needs a Kerr hole (no --wormhole, --charge or --lambda)\n";
@@ -539,9 +543,9 @@ static int run_cli(int argc, char** argv) {
             throw std::runtime_error("Kokkos wormhole requires standard DNEG without charge or Lambda");
         if (color_only ||
             select_solver_mode(solver_mode, use_bundles, resolve_runtime_chart_cpu(chart, Lam, use_bundles),
-                               Q_bh, Lam).fallback || use_bundles || cp.white_hole ||
+                               Q_bh, Lam).fallback ||
             cp.ring_refine > 1 || intersection_mode != IntersectionMode::HERMITE)
-            throw std::runtime_error("--kokkos-rays requires a compatible solver/chart, Hermite, single rays, no white hole or ring refinement");
+            throw std::runtime_error("--kokkos-rays requires a compatible solver/chart, Hermite, no ring refinement");
         std::cerr << "Experimental Kokkos rays: " << Kokkos::DefaultExecutionSpace::name() << "\n";
 #endif
     }

@@ -137,7 +137,7 @@ static std::vector<RGB> colorize_and_refine(
 {
 #ifdef KT_USE_KOKKOS
     if (ctl.kokkos_rays && !debug_elliptic && !cp.ring_order_view && !use_bundles &&
-        !cp.white_hole && cp.ring_refine <= 1)
+        cp.ring_refine <= 1)
         return kt::colorize_ks(geo, W, H, cp, bg, meta, light_out,
             fp.spacetime == Spacetime::DNEG_WORMHOLE ? bg_b : nullptr);
 #endif

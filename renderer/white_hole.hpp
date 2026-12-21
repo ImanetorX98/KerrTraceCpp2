@@ -24,10 +24,10 @@
 #include "trace_types.hpp"
 
 // -k.u at the past horizon, closed form. theta: where the ray meets the horizon.
-static double white_hole_emitter_energy(double E, double L, double Q, double theta, double M, double a) {
-    const double rp = M + std::sqrt(std::max(M * M - a * a, 0.0));
-    const double s = std::sin(theta), c = std::cos(theta);
-    const double P = std::max(2 * M * rp * E - a * L, 1e-300);
+static KT_RAY_INLINE double white_hole_emitter_energy(double E, double L, double Q, double theta, double M, double a) {
+    const double rp = M + ::sqrt(kt::palette_max(M * M - a * a, 0.0));
+    const double s = ::sin(theta), c = ::cos(theta);
+    const double P = kt::palette_max(2 * M * rp * E - a * L, 1e-300);
     const double K = Q + (L - a * E) * (L - a * E);
     const double Sigma = rp * rp + a * a * c * c;
     return ((rp * rp + a * a) * K / (2 * P) + 0.5 * P - a * (a * E * s * s - L)) / Sigma;
@@ -37,24 +37,25 @@ static double white_hole_emitter_energy(double E, double L, double Q, double the
 // (for the test of the closed form).
 static double white_hole_emitter_energy_at(double E, double L, double Q, double theta,
                                            double M, double a, double r) {
-    const double s = std::sin(theta), c = std::cos(theta);
+    const double s = ::sin(theta), c = ::cos(theta);
     const double Delta = r * r - 2 * M * r + a * a, Sigma = r * r + a * a * c * c;
     const double P = E * (r * r + a * a) - a * L;
     const double K = Q + (L - a * E) * (L - a * E);
-    const double R = std::max(P * P - Delta * K, 0.0);
+    const double R = kt::palette_max(P * P - Delta * K, 0.0);
     return ((r * r + a * a) * P / Delta - a * (a * E * s * s - L)
-            - std::sqrt(R) * std::sqrt(2 * M * r * (r * r + a * a)) / Delta) / Sigma;
+            - ::sqrt(R) * ::sqrt(2 * M * r * (r * r + a * a)) / Delta) / Sigma;
 }
 
 // g = nu_camera / nu_emitted for a ray that reached the horizon at theta_h.
 // state: any point of the ray (its constants of motion), observer_frequency:
 // -p.u of the camera, as the tracers compute it for the disk.
-static double white_hole_redshift(const GeodesicState& state, double theta_h,
-                                  const KNdSMetric& g, double observer_frequency) {
+template<class Metric>
+static KT_RAY_INLINE double white_hole_redshift(const GeodesicState& state, double theta_h,
+                                  const Metric& g, double observer_frequency) {
     const double E = -state.pt, L = state.pphi, a = g.a;
-    const double c = std::cos(state.theta), sn = std::sin(state.theta);
+    const double c = ::cos(state.theta), sn = ::sin(state.theta);
     const double Q = state.ptheta * state.ptheta
-                   + c * c * (L * L / std::max(sn * sn, 1e-300) - a * a * E * E);
+                   + c * c * (L * L / kt::palette_max(sn * sn, 1e-300) - a * a * E * E);
     const double ku = white_hole_emitter_energy(E, L, Q, theta_h, g.M, a);
     return ku > 0 ? observer_frequency / ku : 0.0;
 }

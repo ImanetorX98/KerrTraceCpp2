@@ -5,15 +5,18 @@ import sys
 import tempfile
 
 
-def render(folder, args, kernel):
+def render(folder, args, kernel, radiance=True):
     cmd = [sys.argv[1], '--custom-res', '48', '27', '--r-obs', '40', '--fov', '45',
-           '--disk-interstellar', '--radiance', '--out-dir', str(folder), *args]
+           '--disk-interstellar', '--out-dir', str(folder), *args]
+    if radiance:
+        cmd.append('--radiance')
     if kernel:
         cmd.append('--kokkos-rays')
     folder.mkdir()
     run = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
     log = run.stdout + run.stderr
-    if run.returncode or ('Kokkos phase 2:' in log) != kernel:
+    marker = 'Kokkos Jacobi BL:' if '--bundles' in args else 'Kokkos phase 2:'
+    if run.returncode or (marker in log) != kernel:
         raise RuntimeError(log)
     if '--elliptic-closed' in args and 'elliptic-closed fallback summary:' not in log:
         raise RuntimeError(log)
@@ -63,3 +66,39 @@ with tempfile.TemporaryDirectory() as tmp:
         if cpu != kernel or shared == kernel:
             raise RuntimeError(f'Wormhole sky selection failed at {observer}')
         print('PASS wormhole A/B', observer, flush=True)
+
+# Compare against a dark horizon too: equality alone would miss two black frames.
+for solver in (['--ks', '--dopri5'], ['--bl', '--rk4'], ['--bl', '--semi-analytic'],
+               ['--ks', '--elliptic-closed', '--disk-blackbody']):
+    for linear in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = [*solver, '--a', '.7', '--white-hole-temp', '5200', '--white-hole-glow', '2']
+            dark = render(root/'dark', args, True, linear)
+            args.append('--white-hole')
+            cpu = render(root/'cpu', args, False, linear)
+            kernel = render(root/'kernel', args, True, linear)
+            if cpu != kernel or dark == kernel:
+                raise RuntimeError(f'White horizon mismatch: {args}, radiance={linear}')
+            print('PASS white hole', *solver, 'radiance', linear, flush=True)
+
+# Exercise full tiles and indexed edge retracing in both colour pipelines.
+for flags in (['--bundle-edge-grid', '3'], ['--no-bundle-filter', '--disk-blackbody'],
+              ['--disk-stratified', '--bundle-magnification', '--charge', '.2']):
+    for linear in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            args = ['--bl', '--bundles', '--rk4', *flags]
+            cpu = render(root/'cpu', args, False, linear)
+            kernel = render(root/'kernel', args, True, linear)
+            if cpu != kernel:
+                raise RuntimeError(f'Jacobi mismatch: {args}, radiance={linear}')
+            print('PASS Jacobi', *flags, 'radiance', linear, flush=True)
+
+for flag in ('--ks', '--dopri5', '--white-hole', '--bundle-edge-geometry', '--wormhole'):
+    with tempfile.TemporaryDirectory() as tmp:
+        run = subprocess.run([sys.argv[1], '--kokkos-rays', '--bl', '--bundles', flag,
+                              '--custom-res', '16', '9', '--out-dir', tmp],
+                             capture_output=True, text=True, timeout=30)
+        if not run.returncode or 'Kokkos bundles require' not in run.stderr:
+            raise RuntimeError(f'Expected an explicit bundle rejection: {flag}')

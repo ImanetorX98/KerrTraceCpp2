@@ -61,6 +61,8 @@ struct KsShading {
     KOKKOS_INLINE_FUNCTION RGB display(const GeoPixel& p, const SkySample& sky) const {
         const auto status = p.outcome == 1 ? p._pad[1] : p.outcome;
         if (status >= GEO_STEP_LIMIT) return failure_color(status);
+        if (p.outcome == 2 && cp.white_hole)
+            return light_to_display(white_hole_light(p.redshift,cp),cp);
         const RGB bg = hdr ? light_to_display(sky.hdr, cp) : sky.photo;
         if (p.outcome != 1) return bg;
         const double a = palette_clamp(cp.disk_opacity, 0., 1.);
@@ -81,6 +83,10 @@ struct KsShading {
         if (status >= GEO_STEP_LIMIT) {
             sample.sky[0] = 1.;
             sample.sky[2] = status == GEO_STEP_LIMIT ? 1. : 0.;
+            return sample;
+        }
+        if (p.outcome == 2 && cp.white_hole) {
+            sample.disk = white_hole_light(p.redshift,cp);
             return sample;
         }
         double weight = 1.;

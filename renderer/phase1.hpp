@@ -119,31 +119,30 @@ static std::vector<GeoPixel> trace_geodesics(
         };
     }
 
-    // Same predicate the single-ray tracers apply, handed to the bundle tracer so
-    // both agree on what counts as a hit. Without it the bundle stopped on the
-    // faded rim of the Interstellar disk and rendered it black.
-    struct BundleTranspCtx { const ColorParams* cp; double r_in, r_out; };
-    const BundleTranspCtx transp_ctx{cp_ptr, r_disk_in, r_disk_out};
-    DiskTransparency disk_transp{};
-    if (cp_ptr) {
-        disk_transp.ctx = &transp_ctx;
-        disk_transp.fn = [](double rr, double pp, const void* vctx) -> bool {
-            const BundleTranspCtx* c = static_cast<const BundleTranspCtx*>(vctx);
-            if (!c || !c->cp) return false;
-            return kt::disk_gap(rr, pp, c->r_in, c->r_out, *c->cp);
-        };
-    }
+    const DiskTransparency disk_transp = cp_ptr
+        ? DiskTransparency{*cp_ptr, r_disk_in, r_disk_out} : DiskTransparency{};
 
     // Pick the tracer once for the frame; trace_frame runs a loop specialised for it.
     const KndsFrameSetup setup{cam, g, r_disk_in, r_disk_out, r_escape, ctl,
                                pixel_offset_x, pixel_offset_y, cp_ptr, debug_elliptic};
 #ifdef KT_USE_KOKKOS
     if (ctl.kokkos_rays) {
+        if (eff_use_bundles) {
+            if (chart != CoordinateChart::BL || solver_sel.fallback ||
+                (cp_ptr && (cp_ptr->bundle_edge_geometry || cp_ptr->white_hole || cp_ptr->ring_refine > 1)))
+                throw std::invalid_argument("Unsupported Kokkos bundle configuration");
+            const BundlePixelTracer beam{setup, disk_transp};
+            if (only_pixels) return kt::trace_selected(W, *only_pixels, beam);
+            std::cerr << "Kokkos Jacobi BL: " << Kokkos::DefaultExecutionSpace::name()
+                      << "; footprint shading: CPU\n";
+            return kt::trace_tiles(W, H, "Jacobi BL beams", beam);
+        }
         if (eff_chart == CoordinateChart::KS && std::abs(Lam) > 1e-15)
             throw std::invalid_argument("Kokkos KS requires Lambda=0; use --gks or --bl");
         if (only_pixels || eff_use_bundles || (eff_chart != CoordinateChart::KS && eff_chart != CoordinateChart::BL) ||
             solver_sel.fallback ||
-            (cp_ptr && (cp_ptr->white_hole || cp_ptr->ring_refine > 1)))
+            (cp_ptr && cp_ptr->ring_refine > 1) ||
+            (cp_ptr && cp_ptr->white_hole && (std::abs(Q_bh) > 1e-15 || std::abs(Lam) > 1e-15)))
             throw std::invalid_argument("Unsupported experimental Kokkos ray configuration");
         // The separable reference always retries in BL with RK4.
         const KsPixelTracer tracer{setup, solver_mode == RaySolverMode::SEMI_ANALYTIC

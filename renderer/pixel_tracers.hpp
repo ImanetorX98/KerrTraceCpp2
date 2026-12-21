@@ -72,13 +72,22 @@ static KT_RAY_INLINE void store_single_ray(const TraceResult& res, GeoPixel& pix
 
 // ── Ray bundle (Jacobi field + footprint) ────────────────────
 struct BundlePixelTracer {
-    const KndsFrameSetup& f;
+    kt::RayCamera camera;
+    kt::MetricMath metric;
+    double observer_ut, horizon, sense, rin, rout, escape, ox, oy;
+    IntegratorControls controls;
     DiskTransparency disk_transp;
 
-    void operator()(int px, int py, GeoPixel& pix) const {
-        auto res = trace_bundle(px, py, f.cam, f.g, f.r_disk_in, f.r_disk_out, f.r_escape,
-                                f.ctl.max_steps, f.ctl.step_init, f.ctl.tol,
-                                f.pixel_offset_x, f.pixel_offset_y, disk_transp);
+    BundlePixelTracer(const KndsFrameSetup& f, const DiskTransparency& transparency)
+        : camera(f.cam.ray_camera()), metric{f.g.M,f.g.a,f.g.Q,f.g.Lambda},
+          observer_ut(f.g.static_observer_ut(camera.r_obs,camera.theta_obs)),
+          horizon(f.g.r_horizon()), sense(f.g.orbit_sign()), rin(f.r_disk_in),
+          rout(f.r_disk_out), escape(f.r_escape), ox(f.pixel_offset_x), oy(f.pixel_offset_y),
+          controls(f.ctl), disk_transp(transparency) {}
+
+    KT_RAY_INLINE void operator()(int px, int py, GeoPixel& pix) const {
+        const auto res = trace_bundle_core(px, py, observer_ut, horizon, sense, camera, metric,
+            rin, rout, escape, controls.max_steps, controls.step_init, controls.tol, ox, oy, disk_transp);
         pix.outcome   = res.disk_hit ? 1 : res.horizon ? 2 : 0;
         pix.r         = res.disk_hit ? (float)res.r_hit : 0.0f;
         pix.redshift  = (float)res.redshift;
@@ -103,7 +112,7 @@ struct BundlePixelTracer {
             pix.theta_esc = (float)res.behind_theta;
             pix.phi_esc   = (float)res.behind_phi;
         }
-        finish_knds_pixel(pix, f.debug_elliptic);
+        pix._pad[0] = 0;
     }
 };
 

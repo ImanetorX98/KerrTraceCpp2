@@ -456,7 +456,9 @@ fallback summary counts reasons, not the cost of numerical verification.
 These solver extensions have been tested on OpenMP, not NVIDIA hardware.
 
 Use Hermite intersections and single rays
-without ring refinement or white hole. Unsupported CLI combinations
+without ring refinement. For Kerr (Q = Lambda = 0), --white-hole enables
+emission from the past horizon in both RGB and radiance modes. Use
+--white-hole-temp and --white-hole-glow to control the source. Unsupported CLI combinations
 are rejected. Omit --kokkos-rays for the usual tracer.
 
 ### Experimental Kokkos DNEG wormhole
@@ -470,3 +472,12 @@ reuse Universe A without a second texture upload. Example:
   --bg assets/backgrounds/sfondo5.jpg --bg-b assets/backgrounds/sfondo3.jpg \
   --radiance --custom-res 1280 720
 ```
+
+### Experimental Kokkos Jacobi beams
+
+Use `--kokkos-rays --bl --bundles --rk4` with the standard solver.
+Both the full frame and the default colour-edge grid trace Jacobi beams
+in the Kokkos execution space. Footprint filtering, colour compositing and
+edge averaging still run on the host. The backend label describes tracing,
+not the entire pipeline. KS, DOPRI5, white holes, wormholes, ring refinement
+and the optional geometry-edge mode are not supported with Kokkos beams.
