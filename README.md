@@ -511,3 +511,8 @@ Kokkos CUDA su 13 scene a 1280x720, con riscaldamento e tre misure per backend.
 Invia il file Fede-720p-*.tar.gz indicato alla fine: contiene commit, GPU,
 driver, immagini, log e CSV. Controlla max_rgb_delta e pixels_gt10: il
 completamento del benchmark non implica che le immagini siano identiche.
+
+Per il solo benchmark dei wormhole rotanti, usa invece
+`bash tools/fede_720p.sh --teo`. Confronta CPU e Kokkos CUDA a 720p:
+profili sferico e originale, spin -0.1, 0, 0.1 e 0.5, 64 render inclusi
+i riscaldamenti. Invia lo stesso tipo di archivio Fede-720p-*.tar.gz.

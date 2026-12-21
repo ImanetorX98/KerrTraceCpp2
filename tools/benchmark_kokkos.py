@@ -53,32 +53,47 @@ def cases(extended, bg):
         yield 'rings', '1', ['--ks', '--dopri5', '--disk-interstellar', '--ring-refine', '2']
 
 
+def teo_cases(bg):
+    for profile in ('teo-spherical', 'teo'):
+        for spin in ('-0.1', '0', '0.1', '0.5'):
+            yield f'{profile}-spin{spin}', '1', [
+                '--wormhole', '--wh-metric', profile, '--wh-spin', spin,
+                '--bg-b', str(bg), '--step-init', '1', '--integrator-tol', '2e-5',
+                '--max-steps', '60000', '--camera-spp', '1']
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('binary', type=Path)
     parser.add_argument('--backend', choices=['Cuda', 'OpenMP'], default='Cuda')
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--size', type=int, nargs=2, default=[854, 480])
-    parser.add_argument('--extended', action='store_true', help='also test all charts and refinement')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--teo', action='store_true', help='compare both Teo profiles at four spins')
+    modes.add_argument('--extended', action='store_true', help='also test all charts and refinement')
     opts = parser.parse_args()
     if min(opts.runs, *opts.size) < 1:
         parser.error('runs and dimensions must be positive')
     binary = str(opts.binary.resolve(strict=True))
     bg = Path(__file__).resolve().parents[1] / 'assets/backgrounds/sfondo5.jpg'
-    if not bg.is_file() or (opts.extended and not bg.with_name('sfondo3.jpg').is_file()):
+    if not bg.is_file() or ((opts.extended or opts.teo) and not bg.with_name('sfondo3.jpg').is_file()):
         parser.error('Missing benchmark backgrounds')
     root = Path(tempfile.mkdtemp(prefix='kt-benchmark-', dir='.')).resolve()
     print(root, flush=True)
     with (root / 'results.csv').open('w', newline='') as stream:
         writer = csv.writer(stream)
         writer.writerow(['method','opacity','run','cpu_s','kernel_s','max_rgb_delta','mean_rgb_delta','pixels_gt10','delta_460_373','delta_875_466'])
-        for method, opacity, flags in cases(opts.extended, bg):
+        scenes = teo_cases(bg) if opts.teo else cases(opts.extended, bg)
+        for method, opacity, flags in scenes:
             wormhole = method == 'wormhole'
             args = [*flags, '--custom-res', *map(str, opts.size),
                     '--disk-opacity', opacity, '--disk-layers', '2',
                     '--disk-brightness', '1', '--a', '0.5', '--r-obs', '6' if wormhole else '40',
                     '--theta', '90' if wormhole else '80', '--fov', '60' if wormhole else '45',
                     '--radiance', '--bg', str(bg)]
+            if opts.teo:
+                args = [*flags, '--custom-res', *map(str, opts.size), '--r-obs', '15',
+                        '--theta', '80', '--fov', '30', '--bg', str(bg.with_name('sfondo3.jpg'))]
             times = []
             for i in range(opts.runs+1):
                 pair = {}

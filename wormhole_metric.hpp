@@ -47,7 +47,11 @@
 struct DnegParams {
     double rho    = 1.0;  ///< throat areal radius  [geometric units, G=c=1]
     double a      = 0.0;  ///< half-length of cylindrical tunnel  [same units]
-    double M_lens = 1.0;  ///< lensing parameter; lensing width W ≈ 1.42953·M_lens
+    double M_lens = 1.0;
+    bool teo = false;
+    double spin = 0.0; // J/rho^2
+    bool spherical = false; // N=K=1, same b and omega as Teo (26)
+
 };
 
 /// Areal radius r(ℓ) and its derivative dr/dℓ  (analytic, no finite diffs needed)
@@ -72,6 +76,27 @@ KT_RAY_INLINE DnegProfile dneg_profile(double l, const DnegParams& p) {
     return {r, r_prime};
 }
 
+// Teo (1998), eqs. 26,28. Set x = signed sqrt(r/rho - 1);
+// d(l/rho)/dx = 2 sqrt(1+x*x), regular across the throat.
+KT_RAY_INLINE DnegProfile teo_profile(double l, double rho) {
+    const double y = ::fabs(l)/rho;
+    double x = y < 2 ? y*0.5 : ::sqrt(y);
+    for (int i=0; i<8; ++i) {
+        const double q = ::sqrt(1+x*x);
+        const double dx = (x*q + ::asinh(x) - y)/(2*q);
+        x -= dx;
+        if (::fabs(dx) < 2e-15*(1+x)) break;
+    }
+    return {rho*(1+x*x), (l < 0 ? -x : x)/::sqrt(1+x*x)};
+}
+
+struct TeoPotentials { double N, omega, N_theta; };
+KT_RAY_INLINE TeoPotentials teo_fields(double r, double theta, const DnegParams& p) {
+    const double c = ::cos(theta), u = p.rho/r;
+    const double f = p.spherical ? 0.0 : 16*p.spin*p.spin*u;
+    return {1+f*c*c, 2*p.spin*u*u/r, -2*f*c*::sin(theta)};
+}
+
 // ── Geodesic state ────────────────────────────────────────────
 struct WormholeState {
     double l;        ///< proper radial distance (signed, ℓ ∈ ℝ)
@@ -79,7 +104,7 @@ struct WormholeState {
     double phi;      ///< azimuthal angle φ
     double p_l;      ///< momentum conjugate to ℓ
     double p_theta;  ///< momentum conjugate to θ
-    double E;        ///< conserved energy  (−p_t > 0)
+    double E;        ///< conserved energy  (−p_t; signed for Teo)
     double L;        ///< conserved angular momentum  (p_φ)
 };
 
@@ -88,7 +113,7 @@ KT_RAY_INLINE void geodesic_rhs_wormhole(const WormholeState& s, const DnegParam
                                    double& dl,      double& dtheta,  double& dphi,
                                    double& dp_l,    double& dp_theta)
 {
-    const DnegProfile prof = dneg_profile(s.l, p);
+    const DnegProfile prof = p.teo ? teo_profile(s.l,p.rho) : dneg_profile(s.l, p);
     const double r  = prof.r;
     const double rp = prof.r_prime;
     const double r2 = r * r;
@@ -100,6 +125,19 @@ KT_RAY_INLINE void geodesic_rhs_wormhole(const WormholeState& s, const DnegParam
     const double sin2g = sin2 > 1e-20 ? sin2 : 1e-20;  // guard at poles
     const double L2    = s.L * s.L;
 
+    if (p.teo) {
+        // 2H = p_l^2 + (A/r^2 - (E-omega L)^2)/N^2, K=N.
+        const auto f = teo_fields(r,s.theta,p);
+        const double u = s.E - f.omega*s.L, inv = 1/(f.N*f.N);
+        const double ang = (s.p_theta*s.p_theta + L2/sin2g)/r2;
+        const double common = (ang-u*u)/f.N;
+        dl = s.p_l;
+        dtheta = inv*s.p_theta/r2;
+        dphi = inv*(s.L/(r2*sin2g) + f.omega*u);
+        dp_l = inv*rp/r*(ang + 3*u*f.omega*s.L - common*(f.N-1));
+        dp_theta = inv*(L2*cos_t*sin_t/(r2*sin2g*sin2g) + common*f.N_theta);
+        return;
+    }
     dl       = s.p_l;
     dtheta   = s.p_theta / r2;
     dphi     = s.L / (r2 * sin2g);
@@ -109,6 +147,12 @@ KT_RAY_INLINE void geodesic_rhs_wormhole(const WormholeState& s, const DnegParam
 
 // ── Null constraint: H residual (diagnostic / monitoring) ────
 inline double wormhole_hamiltonian(const WormholeState& s, const DnegParams& p) {
+    if (p.teo) {
+        const double r = teo_profile(s.l,p.rho).r;
+        const auto f = teo_fields(r,s.theta,p);
+        const double u = s.E-f.omega*s.L, st = ::sin(s.theta);
+        return 0.5*(s.p_l*s.p_l + ((s.p_theta*s.p_theta+s.L*s.L/::fmax(1e-20,st*st))/(r*r)-u*u)/(f.N*f.N));
+    }
     const double r2   = dneg_profile(s.l, p).r;
     const double r2sq = r2 * r2;
     const double _s2t = std::sin(s.theta) * std::sin(s.theta);
@@ -137,6 +181,11 @@ KT_RAY_INLINE void rk4_step_wormhole(const DnegParams& p, WormholeState& s, doub
 // Returns true on accepted step; h updated in place.
 KT_RAY_INLINE bool rk4_adaptive_wormhole(const DnegParams& p, WormholeState& s,
                                    double& h, double tol = 1e-7) {
+    // Only grow beyond the legacy cap on the outgoing, weak-field leg.
+    // The full-step vs half-step error test still controls every step.
+    double limit = 50.0;
+    if (p.teo && s.l*s.p_l > 0 && ::fabs(s.l) > 40*p.rho)
+        limit = ::fmax(limit, 0.125*::fabs(s.l)/::fmax(1.0, ::fabs(s.p_l)));
     return kt::rk4_doubling<kt::StepPolicy::Wormhole>(s, h, tol,
         [&](WormholeState& x, double dt) {
             rk4_step_wormhole(p, x, dt);
@@ -144,12 +193,13 @@ KT_RAY_INLINE bool rk4_adaptive_wormhole(const DnegParams& p, WormholeState& s,
         },
         [&](const WormholeState& sA, const WormholeState& sB) {
             return ::sqrt(
+                (p.teo ? (sA.phi-sB.phi)*(sA.phi-sB.phi) : 0.0) +
                 (sA.l       - sB.l)       * (sA.l       - sB.l)       +
                 (sA.theta   - sB.theta)   * (sA.theta   - sB.theta)   +
                 (sA.p_l     - sB.p_l)     * (sA.p_l     - sB.p_l)     +
                 (sA.p_theta - sB.p_theta) * (sA.p_theta - sB.p_theta)
             );
-        });
+        }, limit);
 }
 
 // ── Wormhole camera ───────────────────────────────────────────
@@ -206,10 +256,16 @@ struct WormholeCamera {
         const double n_phi = -sa * cb;
 
         // Effective r at observer
-        const double r_obs_eff = dneg_profile(l_obs, p).r;
+        const double r_obs_eff = p.teo ? teo_profile(l_obs,p.rho).r : dneg_profile(l_obs, p).r;
         const double sin_obs   = ::fabs(::sin(theta_obs));
         const double sin_obs_g = sin_obs > 1e-10 ? sin_obs : 1e-10;
 
+        if (p.teo) {
+            // Trace into the past in the locally nonrotating observer frame.
+            const auto f = teo_fields(r_obs_eff,theta_obs,p);
+            const double R = r_obs_eff*f.N, L = R*sin_obs_g*n_phi;
+            return {l_obs,theta_obs,phi_obs,n_l,R*n_th,f.omega*L-f.N,L};
+        }
         // Covariant momenta  (E=1 normalization, null condition satisfied)
         return {l_obs,
                 theta_obs,

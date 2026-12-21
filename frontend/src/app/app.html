@@ -129,19 +129,40 @@
 
         <!-- Wormhole params -->
         <div *ngIf="params.scene_mode === 'wormhole'">
+          <div class="scene-picker" role="group" aria-label="Wormhole metric">
+            <button class="backend-btn" [class.active]="!teoActive" [attr.aria-pressed]="!teoActive"
+                    (click)="selectWormholeMetric('dneg')">DNEG</button>
+            <button class="backend-btn" [class.active]="teoActive" [attr.aria-pressed]="teoActive"
+                    (click)="selectWormholeMetric('teo')">Teo</button>
+          </div>
+          <button type="button" class="backend-btn" (click)="restoreWormholeView()"
+                  title="ρ=1, osservatore a 15, θ=80°, φ=0°, FOV 30°, sfondi 3 e 5">
+            Vista classica · 15 M
+          </button>
+          <div class="param-row" *ngIf="teoActive">
+            <label>Profilo</label>
+            <mat-select [(ngModel)]="params.wh_profile" aria-label="Profilo Teo" style="width:125px">
+              <mat-option value="spherical">Sferico</mat-option>
+              <mat-option value="original">Originale (26)</mat-option>
+            </mat-select>
+          </div>
+          <div class="param-row" *ngIf="teoActive">
+            <label>Spin <i>J/ρ²</i></label>
+            <num-input [(value)]="params.wh_spin" [min]="-1" [max]="1" [step]="0.05" [decimals]="3"></num-input>
+          </div>
           <div class="param-row">
             <label>Throat ρ</label>
             <num-input [(value)]="params.wh_rho"
                        [min]="0.1" [max]="10" [step]="0.1" [decimals]="2" unit="M">
             </num-input>
           </div>
-          <div class="param-row">
+          <div class="param-row" *ngIf="!teoActive">
             <label>Lensing M</label>
             <num-input [(value)]="params.wh_M_lens"
                        [min]="0.1" [max]="10" [step]="0.1" [decimals]="2" unit="M">
             </num-input>
           </div>
-          <div class="param-row">
+          <div class="param-row" *ngIf="!teoActive">
             <label>Tunnel <i>a</i></label>
             <num-input [(value)]="params.wh_a_tunnel"
                        [min]="0" [max]="5" [step]="0.01" [decimals]="3" unit="M">
@@ -208,7 +229,7 @@
             <button *ngFor="let b of (info?.backends ?? ['cpu'])"
                     class="backend-btn"
                     [class.active]="params.backend === b"
-                    [disabled]="params.white_hole && b !== 'cpu'"
+                    [disabled]="(params.white_hole || teoActive) && b !== 'cpu'"
                     (click)="setBackend(b)">
               <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px"
                         [fontIcon]="b === 'metal' ? 'memory' : b === 'cuda' ? 'developer_board' : 'computer'">

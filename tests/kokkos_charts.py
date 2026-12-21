@@ -71,6 +71,15 @@ with tempfile.TemporaryDirectory() as tmp:
         if cpu != kernel or shared == kernel:
             raise RuntimeError(f'Wormhole sky selection failed at {observer}')
         print('PASS wormhole A/B', observer, flush=True)
+        spherical = args + ['--wh-metric', 'teo-spherical', '--wh-spin', '0.1']
+        sphere = render(root/f'sphere{observer}', spherical, False)
+        if sphere != render(root/f'sphereK{observer}', spherical, True) or sphere == cpu:
+            raise RuntimeError(f'Spherical Teo mismatch or missing rotation: {observer}')
+        for spin in ('-0.5', '0', '0.5'):
+            teo = args + ['--wh-metric', 'teo', '--wh-spin', spin]
+            ref = render(root/f'ref{observer}_{spin}', teo, False)
+            if ref != render(root/f'teo{observer}_{spin}', teo, True):
+                raise RuntimeError(f'Teo mismatch: {observer}, {spin}')
 
 # Compare against a dark horizon too: equality alone would miss two black frames.
 for solver in (['--ks', '--dopri5'], ['--bl', '--rk4'], ['--bl', '--semi-analytic'],

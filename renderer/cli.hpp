@@ -56,6 +56,8 @@ static int run_cli(int argc, char** argv) {
 
     // ── Wormhole params ───────────────────────────────────────
     Spacetime arg_spacetime = Spacetime::KNDS;
+    bool wh_teo = false, wh_spherical = false, spin_given = false;
+    double wh_spin = 0;
     double arg_wh_rho    = 1.0;   // throat areal radius ρ
     double arg_wh_a      = 0.01;  // half tunnel length a
     double arg_wh_M      = 1.0;   // lensing parameter M
@@ -369,6 +371,19 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--ring-taper-sigma" && i+1<argc) cp.radial_ring_taper_sigma = std::max(1e-6, std::stod(argv[++i]));
 
         // Wormhole
+        if (arg=="--wh-metric") {
+            if (++i>=argc || (std::string(argv[i])!="teo-spherical" && std::string(argv[i])!="teo" && std::string(argv[i])!="dneg"))
+                throw std::invalid_argument("Expected --wh-metric dneg, teo-spherical or teo");
+            wh_spherical = std::string(argv[i])=="teo-spherical";
+            wh_teo = wh_spherical || std::string(argv[i])=="teo";
+            continue;
+        }
+        if (arg=="--wh-spin") {
+            if (++i>=argc) throw std::invalid_argument("Missing --wh-spin");
+            wh_spin = std::stod(argv[i]);
+            spin_given = true;
+            continue;
+        }
         if (arg=="--wormhole")                   arg_spacetime = Spacetime::DNEG_WORMHOLE;
         if (arg=="--wh-throat" && i+1<argc)      arg_wh_rho   = std::stod(argv[++i]);
         if (arg=="--wh-lensing"&& i+1<argc)      arg_wh_M     = std::stod(argv[++i]);
@@ -484,6 +499,10 @@ static int run_cli(int argc, char** argv) {
     }
     const BackgroundImage* bg_b = bg_b_img.px.empty() ? nullptr : &bg_b_img;
 
+    if ((spin_given && !wh_teo) || (wh_teo && arg_spacetime != Spacetime::DNEG_WORMHOLE)
+        || !std::isfinite(wh_spin) || std::abs(wh_spin)>1
+        || (wh_teo && (!std::isfinite(arg_wh_rho) || arg_wh_rho<=0)))
+        throw std::invalid_argument("Teo requires --wormhole --wh-metric teo, positive throat and spin in [-1,1]");
     // ── Derived constants ────────────────────────────────────
     const double M_bh=1.0;
     const double Q_bh=arg_Q, Lam=arg_Lam;
@@ -540,7 +559,7 @@ static int run_cli(int argc, char** argv) {
             throw std::runtime_error("Kokkos KS requires Lambda=0; use --gks or --bl");
         if (arg_spacetime == Spacetime::DNEG_WORMHOLE &&
             (solver_mode != RaySolverMode::STANDARD || Q_bh != 0 || Lam != 0))
-            throw std::runtime_error("Kokkos wormhole requires standard DNEG without charge or Lambda");
+            throw std::runtime_error("Kokkos wormhole requires standard wormhole integration without charge or Lambda");
         if (color_only ||
             select_solver_mode(solver_mode, use_bundles, resolve_runtime_chart_cpu(chart, Lam, use_bundles),
                                Q_bh, Lam).fallback ||
@@ -689,6 +708,9 @@ static int run_cli(int argc, char** argv) {
         fp.r_obs=base_r_obs*M_bh; fp.disk_out=arg_disk_out*M_bh;
         fp.fov=arg_fov;
         fp.spacetime   = arg_spacetime;
+        fp.wh_teo = wh_teo;
+        fp.wh_spherical = wh_spherical;
+        fp.wh_spin = wh_spin;
         fp.wh_rho      = arg_wh_rho;
         fp.wh_a_tunnel = arg_wh_a;
         fp.wh_M_lens   = arg_wh_M;
@@ -726,7 +748,8 @@ static int run_cli(int argc, char** argv) {
 
         const bool is_wormhole = (fp.spacetime == Spacetime::DNEG_WORMHOLE);
         if (is_wormhole) {
-            std::cout << "DNEG Wormhole  ρ=" << fp.wh_rho
+            if (wh_teo) std::cout << (wh_spherical ? "Teo spherical" : "Teo original") << " Wormhole spin=" << wh_spin << " rho=" << fp.wh_rho << " l_obs=" << fp.r_obs << "\n";
+            else std::cout << "DNEG Wormhole  ρ=" << fp.wh_rho
                       << " a=" << fp.wh_a_tunnel
                       << " M_lens=" << fp.wh_M_lens << "\n"
                       << "  throat_r=" << fp.wh_rho
@@ -931,6 +954,9 @@ static int run_cli(int argc, char** argv) {
                     ? phi_start+360.0*anim_orbits*phase
                     : lerp_angle(phi_start,phi_end,t);
         fp.spacetime   = arg_spacetime;
+        fp.wh_teo = wh_teo;
+        fp.wh_spherical = wh_spherical;
+        fp.wh_spin = wh_spin;
         fp.wh_rho      = arg_wh_rho;
         fp.wh_a_tunnel = arg_wh_a;
         fp.wh_M_lens   = arg_wh_M;

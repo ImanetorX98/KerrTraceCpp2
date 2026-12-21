@@ -14,7 +14,7 @@ case "$mode" in
     require=ON ;;
   openmp)
     backend+=(-DKokkos_ENABLE_CUDA=OFF)
-    targets+=(kerrtrace_audit_regression kerrtrace_golden_regression)
+    targets+=(kerrtrace_teo_tests kerrtrace_audit_regression kerrtrace_golden_regression)
     require=OFF ;;
   *) echo "usage: $0 cuda|openmp" >&2; exit 2 ;;
 esac
@@ -27,5 +27,5 @@ cmake -S . -B "$root/app" "${common[@]}" -DCMAKE_PREFIX_PATH="$root/install" \
 cmake --build "$root/app" --target "${targets[@]}" -j2
 if [[ $mode == openmp ]]; then
   ctest --test-dir "$root/app" --output-on-failure --no-tests=error \
-    -R '^kerrtrace\.(core|kokkos_radius|audit|golden|cli)$'
+    -R '^kerrtrace\.(core|teo|kokkos_radius|kokkos_charts|audit|golden|cli)$'
 fi

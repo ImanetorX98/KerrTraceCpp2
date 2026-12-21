@@ -258,7 +258,7 @@ static WormholePixelTracer make_wormhole_tracer(
     }
     return WormholePixelTracer{
         WormholeCamera(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H, fp.wh_look_deg),
-        DnegParams{fp.wh_rho, fp.wh_a_tunnel, fp.wh_M_lens},
+        DnegParams{fp.wh_rho, fp.wh_a_tunnel, fp.wh_M_lens, fp.wh_teo, fp.wh_spin, fp.wh_spherical},
         escape_radius, ctl, pixel_offset_x, pixel_offset_y};
 }
 

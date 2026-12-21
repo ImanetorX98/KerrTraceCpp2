@@ -336,6 +336,7 @@ if(BUILD_TESTING)
     kt_add_test(contour_metrics contour_metrics_tests)
 
     kt_add_test(core core_tests)
+    kt_add_test(teo teo_tests)
     if(KERRTRACE_KOKKOS)
         kt_add_test(kokkos_radius kokkos_radius)
         target_compile_definitions(kerrtrace_kokkos_radius PRIVATE KT_USE_KOKKOS)

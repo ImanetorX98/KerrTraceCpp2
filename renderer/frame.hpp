@@ -48,6 +48,9 @@ struct FrameParams {
     int disk_sense = 0;
     Spacetime spacetime = Spacetime::KNDS;
     // DNEG wormhole parameters (used when spacetime == DNEG_WORMHOLE)
+    bool wh_teo = false;
+    bool wh_spherical = false;
+    double wh_spin = 0;
     double wh_rho        = 1.0;   ///< throat areal radius ρ  [geometric units]
     double wh_a_tunnel   = 0.01;  ///< half-length of cylindrical tunnel a  (Interstellar default)
     double wh_M_lens     = 1.0;   ///< lensing parameter M

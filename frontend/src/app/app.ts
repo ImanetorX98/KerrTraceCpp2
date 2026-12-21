@@ -137,6 +137,9 @@ export class App implements OnInit, OnDestroy {
     interstellar_outer_g: 0.045,
     interstellar_outer_b: 0.018,
     wormhole: false,
+    wh_metric: 'dneg',
+    wh_spin: 0.1,
+    wh_profile: 'spherical',
     wh_rho: 1.0,
     wh_M_lens: 1.0,
     wh_a_tunnel: 0.01,
@@ -449,6 +452,7 @@ export class App implements OnInit, OnDestroy {
     this.params.scene_mode = mode === 'wormhole' ? 'wormhole' : 'black_hole';
     this.setWhiteHole(mode === 'white_hole');
     this.params.wormhole = (mode === 'wormhole');
+    if (this.teoActive) this.setBackend('cpu');
     // The throat shows the whole local sky in a ring and the whole remote sky
     // inside, so a mirrored background puts its fold in view and doubles every
     // feature left and right. Off on entering the wormhole; still selectable.
@@ -566,8 +570,26 @@ export class App implements OnInit, OnDestroy {
     return snapshot;
   }
 
+  get teoActive() {
+    return this.params.wormhole && this.params.wh_metric === 'teo';
+  }
+
+  restoreWormholeView() {
+    Object.assign(this.params, {
+      r_obs: 15, theta: 80, phi: 0, fov: 30, wh_rho: 1,
+      background: 'sfondo3.jpg', bg_b: 'sfondo5.jpg', bg_mirror: false
+    });
+  }
+
+  selectWormholeMetric(metric: 'dneg' | 'teo') {
+    this.params.wh_metric = metric;
+    this.params.wh_spin ??= 0.1;
+    this.params.wh_profile ??= 'spherical';
+    if (this.teoActive) this.setBackend('cpu');
+  }
+
   setBackend(b: string) {
-    if (this.params.white_hole && b !== 'cpu') return;
+    if ((this.params.white_hole || this.teoActive) && b !== 'cpu') return;
     this.params.backend = b;
     this.params.save_geo = b === 'cpu';
   }
@@ -1040,6 +1062,9 @@ export class App implements OnInit, OnDestroy {
     if (typeof (next as any).ring_refine !== 'number') next.ring_refine = 1;
     if (typeof (next as any).disk_temp_exponent !== 'number') next.disk_temp_exponent = 0.5;
     if (typeof (next as any).interstellar_ramp_exponent !== 'number') next.interstellar_ramp_exponent = 0;
+    next.wh_profile ??= next.wh_metric === 'teo' ? 'original' : 'spherical';
+    next.wh_metric ??= 'dneg';
+    next.wh_spin ??= 0.1;
     if (next.wormhole) {
       if (!this.params.wormhole) this.holeBackground = this.params.background;
       this.wormholeBackground = next.background;

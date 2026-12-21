@@ -24,6 +24,12 @@ static KT_RAY_INLINE TraceResult trace_single_wormhole(
     const int max_steps = ctl.max_steps > 0 ? ctl.max_steps : 500000;
     for (int it = 0; it < max_steps; ++it) {
         const WormholeState s_prev = s;
+        // Land close to the sky sphere instead of interpolating over a long arc.
+        if (dp.teo && h > 50.0 && s.l*s.p_l > 0) {
+            const double remaining = escape_radius - ::fabs(s.l);
+            if (remaining > 0)
+                h = ::fmin(h, ::fmax(1e-10, 1.00001*remaining/::fabs(s.p_l)));
+        }
         int rejects = 0;
         while (!rk4_adaptive_wormhole(dp, s, h, ctl.tol)) {
             if (!isfinite(h) || ++rejects > 64)

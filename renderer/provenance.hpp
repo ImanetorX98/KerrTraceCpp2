@@ -62,7 +62,11 @@ static KGeoProvenance kgeo_provenance(int W, int H, const FrameParams& fp, bool 
     p.set("trace.precision", backend == "gpu-metal-geo" ? "fp32" : "fp64");
     if (fp.spacetime == Spacetime::DNEG_WORMHOLE) {
         // KGeoMeta reuses the Kerr fields for these; the names say what they are.
-        p.set("spacetime", "dneg-wormhole");
+        p.set("spacetime", fp.wh_teo ? "teo-wormhole" : "dneg-wormhole");
+        if (fp.wh_teo) {
+            p.set("wormhole.spin", fp.wh_spin);
+            p.set("wormhole.profile", fp.wh_spherical ? "spherical" : "original");
+        }
         p.set("wormhole.rho", fp.wh_rho);
         p.set("wormhole.a_tunnel", fp.wh_a_tunnel);
         p.set("wormhole.M_lens", fp.wh_M_lens);

@@ -252,3 +252,22 @@ equation (`kerrtrace.ring_order`).
 - Luminet (2019) — History of BH imaging
 - Chan et al. (2013) — GRay: GPU ray-tracing
 - James, von Tunzelmann, Franklin & Thorne (2015) — wormhole DNEG (non in `sources/`: arXiv:1502.03809)
+
+### Wormhole rotante: Teo
+
+Con `--wormhole` il default resta DNEG. Aggiungere `--wh-metric teo`
+per l'esempio di Teo (1998), eq. 26 e 28, oppure `--wh-metric teo-spherical`
+per la variante con N=K=1. In entrambi i casi b=ρ, ω=2J/r³ e
+`--wh-spin` indica J/ρ² (intervallo applicativo [-1,1]). A spin zero
+le varianti coincidono fra loro, non con DNEG. La camera Teo integra
+verso il passato con energia locale unitaria in un riferimento non rotante.
+
+Il passo RK4 adattivo può superare 50 solo per Teo in uscita, oltre 40ρ.
+La stima di errore per raddoppio di passo resta attiva. Il tratto finale
+viene limitato in base alla distanza residua dalla sfera celeste.
+
+Confronto CPU/Kokkos con Pillow, sfondi 3 e 5 e camera a 15:
+
+```sh
+OMP_NUM_THREADS=4 python3 tools/benchmark_kokkos.py ./build-kokkos-openmp/app/kerr_tracer --teo --backend OpenMP --size 1280 720 --runs 3
+```

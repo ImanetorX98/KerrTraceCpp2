@@ -1492,12 +1492,26 @@ app.post('/api/render', (req, res) => {
     }
   }
 
-  // Wormhole (DNEG metric)
+  // Wormhole: old clients without a selector retain DNEG.
   if (p.wormhole) {
     args.push('--wormhole');
+    if (p.wh_metric === 'teo') {
+      const spin = p.wh_spin ?? 0.5;
+      if ((p.backend ?? 'cpu') !== 'cpu' || !BINARY_CPU)
+        return res.status(400).json({error: 'Teo requires the CPU renderer'});
+      if (!Number.isFinite(spin) || Math.abs(spin) > 1 ||
+          (p.wh_rho !== undefined && (!Number.isFinite(p.wh_rho) || p.wh_rho <= 0)))
+        return res.status(400).json({error: 'Invalid Teo spin or throat'});
+      if (p.wh_profile !== undefined && !['original', 'spherical'].includes(p.wh_profile))
+        return res.status(400).json({error: 'Unknown Teo profile'});
+      args.push('--wh-metric', p.wh_profile === 'spherical' ? 'teo-spherical' : 'teo',
+                '--wh-spin', String(spin));
+    } else if (p.wh_metric !== undefined && p.wh_metric !== 'dneg') {
+      return res.status(400).json({error: 'Unknown wormhole metric'});
+    }
     if (p.wh_rho     !== undefined) args.push('--wh-throat',  String(p.wh_rho));
-    if (p.wh_M_lens  !== undefined) args.push('--wh-lensing', String(p.wh_M_lens));
-    if (p.wh_a_tunnel !== undefined) args.push('--wh-tunnel',  String(p.wh_a_tunnel));
+    if (p.wh_metric !== 'teo' && p.wh_M_lens  !== undefined) args.push('--wh-lensing', String(p.wh_M_lens));
+    if (p.wh_metric !== 'teo' && p.wh_a_tunnel !== undefined) args.push('--wh-tunnel',  String(p.wh_a_tunnel));
     if (typeof p.bg_b === 'string' && p.bg_b.trim().length > 0) {
       const bgBPath = path.join(ASSETS_DIR, p.bg_b.trim());
       if (fs.existsSync(bgBPath)) {

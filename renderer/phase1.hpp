@@ -36,7 +36,7 @@ static std::vector<GeoPixel> trace_geodesics(
         if (ctl.kokkos_rays) {
             if (only_pixels || solver_mode != RaySolverMode::STANDARD || use_bundles)
                 throw std::invalid_argument("Unsupported Kokkos wormhole configuration");
-            auto pixels = kt::trace_tiles(W, H, "DNEG wormhole rays", wormhole);
+            auto pixels = kt::trace_tiles(W, H, fp.wh_teo ? "Teo wormhole rays" : "DNEG wormhole rays", wormhole);
             report_trace_failures(pixels);
             return pixels;
         }

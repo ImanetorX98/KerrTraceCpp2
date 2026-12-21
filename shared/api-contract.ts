@@ -93,6 +93,9 @@ export interface RenderParams {
   scene_mode: 'black_hole' | 'wormhole';
   // Wormhole (DNEG metric)
   wormhole: boolean;
+  wh_metric: 'dneg' | 'teo';
+  wh_spin: number;
+  wh_profile: 'spherical' | 'original';
   wh_rho: number;
   wh_M_lens: number;
   wh_a_tunnel: number;
