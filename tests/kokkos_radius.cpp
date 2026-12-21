@@ -186,6 +186,13 @@ int main() {
         const kt::KSState from{6,0,1,0,0,-1,-1}, to{6,0,-1,0,0,-1,-1};
         if (!kt::disk_crossing(from,to,{0,0,0,0},2,4,8,hit) || hit.alpha!=.5 ||
             hit.r!=6 || kt::disk_crossing(from,to,{0,0,0,0},2,7,8,hit)) ++failures;
+
+        // Flat space: Z reaches zero at 1/3 of the step, X = 7.
+        const kt::KSState a0{6,0,1,1,0,-1,-1.4142135623730951};
+        const kt::KSState a1{9,0,-2,1,0,-1,-1.4142135623730951};
+        if (!kt::disk_crossing(a0,a1,{0,0,0,0},3,4,7+1e-9,hit) ||
+            ::fabs(hit.r-7)>1e-10 ||
+            kt::disk_crossing(a0,a1,{0,0,0,0},3,4,7-1e-9,hit)) ++failures;
     }, errors);
     if (errors) {
         std::cerr << "Invalid KS transforms or crossings: " << errors << '\n';

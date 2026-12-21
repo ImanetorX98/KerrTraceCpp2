@@ -19,8 +19,10 @@ KT_RAY_INLINE bool disk_crossing(const KSState& s_prev, const KSState& s,
     start.rhs(s_prev.X,s_prev.Y,s_prev.Z,dX0,dY0,dZ0,dpX0,dpY0,dpZ0);
     end.rhs(s.X,s.Y,s.Z,dX1,dY1,dZ1,dpX1,dpY1,dpZ1);
     double alpha = 0.0;
+    // Resolve the crossing before testing sharp radial and opacity cutoffs.
+    // Eight bins and 32 bisections bound the bracket width to 2^-35 of a step.
     bool has_equator_hit = first_event_alpha_hermite(
-        s_prev.Z, s.Z, dZ0, dZ1, step_used, 0.0, alpha, 8, 8);
+        s_prev.Z, s.Z, dZ0, dZ1, step_used, 0.0, alpha, 8, 32);
     if (!has_equator_hit && sign_change(s_prev.Z, s.Z)) {
         // Fallback: if Hermite misses a genuine sign-crossing,
         // recover with linear interpolation instead of losing the event.
