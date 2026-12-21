@@ -15,6 +15,8 @@ def render(folder, args, kernel):
     log = run.stdout + run.stderr
     if run.returncode or ('Kokkos phase 2:' in log) != kernel:
         raise RuntimeError(log)
+    if '--elliptic-closed' in args and 'elliptic-closed fallback summary:' not in log:
+        raise RuntimeError(log)
     image, = folder.glob('*.png')
     return image.read_bytes()
 
@@ -30,3 +32,17 @@ for chart in (['--ks'], ['--bl'], ['--gks', '--charge', '.2'],
                 if cpu != kernel:
                     raise RuntimeError(f'Host frame mismatch: {args}')
             print('PASS', *args, flush=True)
+
+# Opaque Blackbody exercises direct elliptic hits; translucent disks require
+# the same numerical continuation and chart as the reference tracer.
+for solver in (['--bl', '--semi-analytic'], ['--bl', '--elliptic-closed'],
+               ['--ks', '--elliptic-closed']):
+    for palette in (['--disk-blackbody'], ['--disk-interstellar'],
+                    ['--disk-interstellar', '--disk-opacity', '.55', '--disk-layers', '2']):
+        args = [*solver, '--dopri5', *palette]
+        with tempfile.TemporaryDirectory() as tmp:
+            cpu = render(Path(tmp)/'cpu', args, False)
+            kernel = render(Path(tmp)/'kernel', args, True)
+            if cpu != kernel:
+                raise RuntimeError(f'Solver mismatch: {args}')
+        print('PASS', *args, flush=True)

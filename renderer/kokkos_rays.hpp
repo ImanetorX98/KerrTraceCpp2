@@ -126,7 +126,36 @@ struct KerrRayKernel {
         } else out._pad[1] = GEO_STEP_LIMIT;
     }
 
+    template<RaySolverMode Mode>
     KOKKOS_INLINE_FUNCTION GeoPixel trace(int px, int py) const {
+        if constexpr (Mode == RaySolverMode::STANDARD) return numerical(px,py);
+        const auto ray = frame.initial_ray(px,py);
+        const auto& g = frame.metric;
+        const double frequency = -ray.pt*observer_ut;
+        if constexpr (Mode == RaySolverMode::SEMI_ANALYTIC) {
+            bool retry;
+            double theta = 0.;
+            auto result = try_separable(ray,g,frame.r_disk_in,frame.r_disk_out,frame.r_escape,
+                frame.controls,&colors,frequency,orbit_sign,horizon_cut,retry,theta);
+            if (retry) return numerical(px,py);
+            GeoPixel pixel{};
+            store_single_ray(result,pixel);
+            return pixel;
+        }
+        double r = 0.;
+        auto reason = elliptic_candidate(ray,g,horizon_cut,frame.r_disk_in,frame.r_disk_out,
+                                          frame.r_escape,r);
+        auto pixel = numerical(px,py);
+        if (reason == EllipticFallbackReason::NONE && (pixel.outcome == 0 || pixel.outcome == 1)) {
+            if (colors.palette == DiskPalette::BLACKBODY && colors.disk_opacity >= 1.-1e-9) {
+                store_single_ray({Outcome::DISK_HIT,r,shift(r,ray.pt,ray.pphi,frequency)},pixel);
+            } else reason = EllipticFallbackReason::DIRECT_OUTSIDE_DISK;
+        }
+        pixel._pad[0] = static_cast<uint8_t>(reason);
+        return pixel;
+    }
+
+    KOKKOS_INLINE_FUNCTION GeoPixel numerical(int px, int py) const {
         const auto ray = frame.initial_ray(px, py);
         const auto& g = frame.metric;
         GeoPixel out{};
@@ -209,6 +238,7 @@ struct KerrRayKernel {
     }
 };
 
+template<RaySolverMode Mode>
 inline std::vector<GeoPixel> launch_rays(KerrRayKernel kernel) {
     using Exec = Kokkos::DefaultExecutionSpace;
     const int width = kernel.frame.camera.width, height = kernel.frame.camera.height;
@@ -222,7 +252,7 @@ inline std::vector<GeoPixel> launch_rays(KerrRayKernel kernel) {
         const size_t count = size_t(nrows)*width;
         Kokkos::parallel_for(kernel.use_bl ? "KNdS BL rays" : "KNdS KS rays", Kokkos::RangePolicy<Exec>(exec,0,count),
             KOKKOS_LAMBDA(int i) {
-                tile(i) = kernel.trace(i%width, y+i/width);
+                tile(i) = kernel.trace<Mode>(i%width, y+i/width);
             });
         auto target = host_view(output.data()+size_t(y)*width, count);
         Kokkos::deep_copy(exec,target,Kokkos::subview(tile,std::make_pair(size_t(0),count)));
@@ -231,5 +261,13 @@ inline std::vector<GeoPixel> launch_rays(KerrRayKernel kernel) {
     }
     std::cerr << "\n";
     return output;
+}
+
+inline std::vector<GeoPixel> launch_rays(KerrRayKernel kernel, RaySolverMode mode) {
+    switch (mode) {
+        case RaySolverMode::SEMI_ANALYTIC: return launch_rays<RaySolverMode::SEMI_ANALYTIC>(kernel);
+        case RaySolverMode::ELLIPTIC_CLOSED: return launch_rays<RaySolverMode::ELLIPTIC_CLOSED>(kernel);
+        default: return launch_rays<RaySolverMode::STANDARD>(kernel);
+    }
 }
 } // namespace kt

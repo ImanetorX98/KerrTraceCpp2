@@ -132,14 +132,23 @@ static std::vector<GeoPixel> trace_geodesics(
         if (eff_chart == CoordinateChart::KS && std::abs(Lam) > 1e-15)
             throw std::invalid_argument("Kokkos KS requires Lambda=0; use --gks or --bl");
         if (only_pixels || eff_use_bundles || (eff_chart != CoordinateChart::KS && eff_chart != CoordinateChart::BL) ||
-            solver_mode != RaySolverMode::STANDARD ||
+            solver_sel.fallback ||
             (cp_ptr && (cp_ptr->white_hole || cp_ptr->ring_refine > 1)))
             throw std::invalid_argument("Unsupported experimental Kokkos ray configuration");
-        const KsPixelTracer tracer{setup, intg};
+        // The separable reference always retries in BL with RK4.
+        const KsPixelTracer tracer{setup, solver_mode == RaySolverMode::SEMI_ANALYTIC
+            ? Integrator::RK4_DOUBLING : intg};
         const kt::KerrRayKernel kernel{tracer.frame, g.r_horizon()*1.03,
             g.static_observer_ut(cam.r_obs,cam.theta_obs),g.orbit_sign(), cp_ptr ? *cp_ptr : ColorParams{},
             eff_chart == CoordinateChart::BL};
-        auto pixels = kt::launch_rays(kernel);
+        auto pixels = kt::launch_rays(kernel, solver_mode);
+        if (track_elliptic_fallbacks) {
+            for (auto& pixel : pixels) {
+                elliptic_stats.record(static_cast<EllipticFallbackReason>(pixel._pad[0]));
+                finish_knds_pixel(pixel, debug_elliptic);
+            }
+            elliptic_stats.report();
+        }
         report_trace_failures(pixels);
         return pixels;
     }

@@ -41,11 +41,11 @@ static inline void finish_knds_pixel(GeoPixel& pix, bool debug_elliptic) {
     if (!debug_elliptic) pix._pad[0] = 0;
 }
 
-static inline uint8_t ring_order_byte(int n) {
+static KT_RAY_INLINE uint8_t ring_order_byte(int n) {
     return uint8_t(n < 0 ? 0 : n > 255 ? 255 : n);
 }
 
-static inline void store_single_ray(const TraceResult& res, GeoPixel& pix) {
+static KT_RAY_INLINE void store_single_ray(const TraceResult& res, GeoPixel& pix) {
     pix.outcome = static_cast<uint8_t>(res.out);
     pix.r         = (float)res.r;
     pix.redshift  = (float)res.redshift;

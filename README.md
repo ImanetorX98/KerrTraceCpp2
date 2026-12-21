@@ -447,6 +447,14 @@ Use --bl for numerical Boyer-Lindquist or --ks for Cartesian KS (Lambda=0).
 As on CPU, --gks selects KS for charge alone and BL when |Lambda| > 1e-15.
 For example: --kokkos-rays --gks --charge 0.2 --lambda 1e-6 --dopri5.
 This is not a Cartesian KS implementation of nonzero Lambda.
-Use the standard solver, Hermite intersections and single rays
+For uncharged Kerr with Lambda=0, --bl --semi-analytic integrates in Mino
+time and retries in numerical BL RK4 for translucent disks or failed steps.
+--elliptic-closed works with BL or KS: each candidate is checked numerically
+for horizon precedence. Only opaque Blackbody uses the direct disk radius;
+other palettes and translucent disks retain the numerical result. The
+fallback summary counts reasons, not the cost of numerical verification.
+These solver extensions have been tested on OpenMP, not NVIDIA hardware.
+
+Use Hermite intersections and single rays
 without ring refinement or white hole. Unsupported CLI combinations
 are rejected. Omit --kokkos-rays for the usual tracer.
