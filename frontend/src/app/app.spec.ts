@@ -65,6 +65,18 @@ describe('App', () => {
     expect(app.params.camera_spp).toBe(1);
   });
 
+  it('the final quality lowers the integrator tolerance to 1e-7, the preview restores it', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    app.params.integrator_tol = 2e-5;
+    app.setQuality('final');
+    expect(app.params.integrator_tol).toBe(1e-7);
+    app.setQuality('preview');
+    expect(app.params.integrator_tol).toBe(2e-5);
+    app.params.integrator_tol = 1e-9;   // already finer: never raised
+    app.setQuality('final');
+    expect(app.params.integrator_tol).toBe(1e-9);
+  });
+
   it('the final quality runs on the CPU (FP64), the preview goes back to the GPU', () => {
     const app = TestBed.createComponent(App).componentInstance;
     app.setBackend('metal');

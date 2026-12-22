@@ -529,6 +529,10 @@ export class App implements OnInit, OnDestroy {
   // Final quality: 16 rays per pixel, traced on the CPU in FP64 (the GPU is
   // FP32). The preview goes back to the backend in use before it.
   private backendBeforeFinal: string | null = null;
+  // The final quality also integrates at 1e-7 or finer: at the preview's 2e-5
+  // a Teo ray near the throat lands up to 1.8 px off on the sky, 0.05 px at
+  // 1e-7 (docs/FISICA.md). Standard KS on the CPU keeps its own DOPRI5 at 1e-9.
+  private tolBeforeFinal: number | null = null;
   setQuality(level: 'preview' | 'final') {
     this.params.camera_spp = level === 'final' ? 16 : 1;
     if (level === 'final' && this.params.backend !== 'cpu') {
@@ -537,6 +541,13 @@ export class App implements OnInit, OnDestroy {
     } else if (level === 'preview' && this.backendBeforeFinal) {
       this.setBackend(this.backendBeforeFinal);
       this.backendBeforeFinal = null;
+    }
+    if (level === 'final' && this.params.integrator_tol > 1e-7) {
+      this.tolBeforeFinal = this.params.integrator_tol;
+      this.params.integrator_tol = 1e-7;
+    } else if (level === 'preview' && this.tolBeforeFinal !== null) {
+      this.params.integrator_tol = this.tolBeforeFinal;
+      this.tolBeforeFinal = null;
     }
   }
 
