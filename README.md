@@ -50,6 +50,16 @@ needs it); on Linux the CPU one. Images go to the current directory, or to
 [ImanetorX98/homebrew-kerrtracecpp2](https://github.com/ImanetorX98/homebrew-kerrtracecpp2).
 From a checkout, `cmake --install build --prefix <dir>` installs the same files.
 
+## Install (Ubuntu / Debian)
+
+Each release has `.deb` packages for amd64 and arm64 (Ubuntu 22.04 and newer):
+
+```bash
+sudo apt install ./kerrtracecpp2_0.4.1_amd64.deb   # downloaded from the release page
+```
+
+CPU build (OpenMP); images go to the current directory, or `--out-dir`.
+
 ## Build
 
 Requirements:
@@ -144,6 +154,19 @@ cmake -S . -B build -DUSE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89
 cmake -S . -B build -DUSE_CUDA=ON -DCUDA_ENABLE_FAST_MATH=ON
 ```
 
+## Local web UI
+
+Build the renderer with CMake first. From the repository root, use Node 22.12+ and npm:
+
+```bash
+npm run setup  # first install or after lockfile changes
+npm start
+```
+
+Open http://localhost:3001. One Node process serves Angular, /api and /ws.
+Set PORT to change the port. For development, the separate Angular dev server
+and its proxy remain available with npm start --prefix frontend.
+
 ## CLI Quick Start
 
 ### Single frame (KS chart)
@@ -170,7 +193,7 @@ Useful flags:
 
 - `--ks` / `--bl` (or `--chart ks|bl`)
 - `--bundles`
-- `--dopri5`
+- `--dopri5` selects adaptive Dormand-Prince 5(4) for standard CPU BL and KS tracing. Standard single-ray CPU Kerr KS defaults to DOPRI5 at 1e-9. Use `--rk4` for the previous RK4 step-doubling default (1e-7). An explicit `--tol` overrides either tolerance. Other charts and GPU defaults are unchanged.
 - `--gpu-fp64` / `--cuda-fp64` (strict FP64 mode on GPU: on CUDA this enforces
   device FP64 capability checks; on Metal currently falls back to CPU)
 - `--no-gpu-fp64` / `--no-cuda-fp64`
@@ -195,7 +218,7 @@ Useful flags:
   0 direct image orange, 1 cyan, 2 magenta, 3+ white; prints the pixel counts)
 - `--ring-tint` (CPU and Metal, diagnostic: shade normally, then recolour the photon-ring
   images, n=1 icy blue and n>=2 violet, at the same luminance)
-- `--ring-refine K` (CPU and Metal: pixels on a boundary between ring orders,
+- `--ring-refine K` (CPU, Kokkos and Metal: pixels on a boundary between ring orders,
   ~0.5% of a 720p frame, are traced again with KxK rays and their colours
   averaged; the sub-pixel n>=2 rings come out continuous instead of dotted.
   4 is a good default: ~+25% on the CPU, 0.3 s -> 1.1 s on Metal at 720p;
@@ -292,3 +315,204 @@ GitHub Actions workflow: `.github/workflows/ci.yml`
 
 This project is licensed under the MIT License.
 See [LICENSE](LICENSE).
+
+### Kokkos CUDA compile check (Ubuntu)
+
+The Kokkos NVCC workflow builds the renderer, core tests and portable kernel
+tests with nvcc_wrapper, CUDA 12.6.3, Kokkos 4.7.01 and an explicit Ampere
+SM 80 target. It checks the binary with cuobjdump; it does not run CUDA.
+The independent OpenMP job runs core, kernel, audit, golden and CLI tests.
+The audit includes a host simulation of native CUDA, not a GPU execution.
+The CUDA build rejects NVCC #20011-D and #20013-D host/device warnings.
+The kernel test exercises the adaptive RK4 callbacks for both wormhole and
+separable Kerr. It does not imply full GPU tracing for either chart.
+
+From the repository root on Ubuntu 22.04 with Git, CMake, Make, g++,
+Python 3 and the CUDA development toolkit on PATH:
+
+```bash
+git clone --branch 4.7.01 --depth 1 https://github.com/kokkos/kokkos.git ../kt-kokkos-src
+export KOKKOS_SRC="$(cd ../kt-kokkos-src && pwd)"
+bash tools/check_kokkos.sh cuda
+cuobjdump --list-elf build-kokkos-cuda/app/kerr_tracer | grep sm_80
+OMP_NUM_THREADS=4 OMP_PROC_BIND=false bash tools/check_kokkos.sh openmp
+```
+
+This is separate from USE_CUDA (native renderer). On compatible NVIDIA
+hardware, run these additional checks; require CUDA in both the experimental
+ray and phase 2 log lines, not merely a successful exit:
+
+```bash
+ctest --test-dir build-kokkos-cuda/app --output-on-failure -R '^kerrtrace\.(core|kokkos_radius)$'
+build-kokkos-cuda/app/kerr_tracer --kokkos-rays --ks --dopri5 --disk-interstellar --disk-opacity 0.55 --disk-layers 2 --custom-res 256 144
+```
+
+For a same-binary comparison on NVIDIA hardware (Python 3 and Pillow):
+
+    OMP_NUM_THREADS=4 OMP_PROC_BIND=false python3 tools/benchmark_kokkos.py build-kokkos-cuda/app/kerr_tracer
+
+The baseline uses CPU tracing with Kokkos host scheduling. The other run
+requires CUDA in both phases. Each RK4/DOPRI5 and opaque/two-layer scene
+uses one warm-up pair and three measured pairs, alternating order. Results
+include PNGs, logs and results.csv in a new kt-benchmark-* directory. Times
+are renderer seconds excluding PNG export. RGB differences are reported,
+not automatically accepted. For a host-only smoke test use the OpenMP
+binary with --backend OpenMP --size 64 36 --runs 1.
+
+### Optional Kokkos CPU build
+
+With a C++17 Kokkos 4.7.01 installation built with OpenMP, use a separate
+build tree outside the server's build discovery directories:
+
+```bash
+cmake -S . -B ../kt-host -DKERRTRACE_KOKKOS=ON -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_PREFIX_PATH=/path/to/kokkos/install
+cmake --build ../kt-host --target kerr_tracer kerrtrace_kokkos_radius -j4
+ctest --test-dir ../kt-host -R '^kerrtrace\.(kokkos_radius|cli)$' --output-on-failure
+OMP_NUM_THREADS=4 ../kt-host/kerr_tracer --cpu --ks --custom-res 256 144
+```
+
+On macOS add `-DOpenMP_ROOT=/opt/homebrew/opt/libomp` if needed.
+Kokkos schedules CPU rows in tracing and shading. Unmanaged HostSpace views
+borrow geometry, RGB and radiance vectors until the row fence. Managed views
+own supersampling and edge scratch buffers. CPU geometry export transfers
+the traced vector after shading instead of copying it. The radius test runs a
+portable kernel in the default execution space. Full tracing still uses host
+memory and progress callbacks. Build native Metal and CUDA separately.
+
+### Incomplete rays
+
+CPU single-ray tracing and native CUDA distinguish step exhaustion (GeoPixel
+code 4, magenta) from numerical failure (5, red). For a visible disk hit the
+primary code stays 1; the continuation code is stored in _pad[1]. The CPU
+colorizer marks these samples before filtering. The renderer logs nonzero
+counts per trace pass, including refinement batches, not unique frame pixels.
+These codes do not change the record size. Metal and Jacobi bundles have
+separate tracing paths and do not yet provide these diagnostics.
+
+### Portable ray inputs
+
+`renderer/ray_frame.hpp` isolates the single-ray KS inputs from host objects.
+`kt::KsFrame` is copied by value; angles are radians and offsets are in pixels.
+Its initial ray is in BL coordinates. Cartesian KS dynamics assume Lambda = 0.
+The CPU tracer uses the portable BL-to-KS initialization and covector transforms
+in `renderer/ks_transform.hpp`. The disk crossing and first-event selection
+in `renderer/ks_events.hpp` are separate from host palette visibility and
+shading. The Kokkos math test exercises these helpers in the
+configured execution space; it is not a full device renderer.
+
+### Experimental Kokkos BL, KS and GKS rays
+
+With the optional build above, run:
+
+```sh
+../kt-host/kerr_tracer --kokkos-rays --ks --dopri5 --disk-blackbody --custom-res 256 145
+```
+
+This opt-in path traces one complete KNdS geodesic per work item in
+Kokkos, from camera initialization to disk, capture,
+escape or a diagnostic outcome. Geometry returns to the host in tiles of
+up to 64 rows. Use --rk4 instead for adaptive
+step doubling. Tested on OpenMP, not validated on a GPU.
+
+At any disk opacity all four palettes use Kokkos::DefaultExecutionSpace.
+Visibility tests run inside the ray kernel. The allocation-free functions
+in renderer/palette_math.hpp also compute linear HDR emission; the Kokkos
+math test runs them in a parallel_for. No GPU parity claim is made for the
+sine-based cell hash.
+
+With --kokkos-rays, phase 2 also uses Kokkos::DefaultExecutionSpace for
+single-ray BL and KS images. The kernel samples the sky directly for escaping rays and
+visible backgrounds behind transparent disks. RGB and HDR use the same
+bilinear taps as the CPU, including pole reflection and --bg-mirror.
+HDR exposure is applied in linear light. The kernel borrows accessible host
+storage or copies the active texture once per shading pass (3 bytes per
+RGB texel or 12 per HDR texel), not once per 64-row tile.
+It evaluates both disk hits, composites opacity,
+and converts to display RGB. With --radiance it blends linear light and
+can return the samples for host-side supersampling. Ring tint uses the
+RGB path. Debug and ring-order views keep the reference colourizer.
+The log line "Kokkos phase 2" identifies the actual execution space.
+
+Empty tiles and faded edges let rays continue. With partial opacity the
+kernel continues in BL coordinates as in the CPU reference. With two layers
+it restarts before the first crossing, skips that crossing and looks for
+a second disk hit before tracing to the sky or horizon. Neither leg requires
+a host callback.
+For example, replace --disk-blackbody above with
+--disk-interstellar --disk-opacity 0.4 --disk-layers 2 or
+--disk-stratified --disk-sigma 0.15 --disk-opacity 0.4.
+
+Use --bl for numerical Boyer-Lindquist or --ks for Cartesian KS (Lambda=0).
+As on CPU, --gks selects KS for charge alone and BL when |Lambda| > 1e-15.
+For example: --kokkos-rays --gks --charge 0.2 --lambda 1e-6 --dopri5.
+This is not a Cartesian KS implementation of nonzero Lambda.
+For uncharged Kerr with Lambda=0, --bl --semi-analytic integrates in Mino
+time and retries in numerical BL RK4 for translucent disks or failed steps.
+--elliptic-closed works with BL or KS: each candidate is checked numerically
+for horizon precedence. Only opaque Blackbody uses the direct disk radius;
+other palettes and translucent disks retain the numerical result. The
+fallback summary counts reasons, not the cost of numerical verification.
+These solver extensions have been tested on OpenMP, not NVIDIA hardware.
+
+Use Hermite intersections. For Kerr (Q = Lambda = 0), --white-hole enables
+emission from the past horizon in both RGB and radiance modes. Use
+--white-hole-temp and --white-hole-glow to control the source. Unsupported CLI combinations
+are rejected. Omit --kokkos-rays for the usual tracer.
+
+### Experimental Kokkos DNEG wormhole
+
+The single-ray wormhole path shares the CPU adaptive RK4 integrator and
+selects the sky from the sign of the exit coordinate. Omit --bg-b to
+reuse Universe A without a second texture upload. Example:
+
+```sh
+../kt-host/kerr_tracer --kokkos-rays --wormhole --r-obs 6 --theta 90 --fov 60 \
+  --bg assets/backgrounds/sfondo5.jpg --bg-b assets/backgrounds/sfondo3.jpg \
+  --radiance --custom-res 1280 720
+```
+
+### Experimental Kokkos Jacobi beams
+
+Use `--kokkos-rays --bl --bundles --rk4` with the standard solver.
+Both the full frame and the default colour-edge grid trace Jacobi beams
+in the Kokkos execution space. Kokkos also filters the disk and sky over the beam footprint and
+composites partially covered pixels. The host selects boundary pixels.
+Kokkos averages the subpixel samples on the device. Beam edges and ring
+refinement reuse the sky texture and filter weights from the main shading
+pass; neither grid downloads intermediate sub-ray geometry. KS, DOPRI5, white holes, wormholes
+and the optional geometry-edge mode are not supported with Kokkos beams.
+
+### Kokkos photon-ring refinement
+
+For example, use `--kokkos-rays --ks --dopri5 --ring-refine 2` or
+`--kokkos-rays --bl --bundles --rk4 --ring-refine 3`. The host selects the
+same eight-neighbour boundaries as the CPU. Kokkos traces, shades and
+averages each selected pixel's grid after any beam-edge resampling. RGB
+uses gamma-decoded colours; radiance averages light before tone mapping.
+The geometry export retains the central ray. The DNEG wormhole does not
+have disk ring orders and does not support this option.
+
+### Benchmark esteso RTX 3060 (Ubuntu, 720p)
+
+Dal checkout di KerrTraceCpp2, con CUDA Toolkit (nvcc), driver NVIDIA,
+CMake, compilatore C++17 e Python 3 con Pillow. Se non hai la build
+build-kokkos-cuda/app, imposta KOKKOS_SRC al percorso assoluto dei sorgenti
+Kokkos 4.7.01 (default: kokkos-src nella root del repository).
+
+```bash
+git switch codex/kokkos-nvcc
+git pull --ff-only origin codex/kokkos-nvcc
+bash tools/fede_720p.sh
+```
+
+Lo script ricompila, esegue i test core e kokkos_radius e confronta CPU e
+Kokkos CUDA su 13 scene a 1280x720, con riscaldamento e tre misure per backend.
+Invia il file Fede-720p-*.tar.gz indicato alla fine: contiene commit, GPU,
+driver, immagini, log e CSV. Controlla max_rgb_delta e pixels_gt10: il
+completamento del benchmark non implica che le immagini siano identiche.
+
+Per il solo benchmark dei wormhole rotanti, usa invece
+`bash tools/fede_720p.sh --teo`. Confronta CPU e Kokkos CUDA a 720p:
+profili sferico e originale, spin -0.1, 0, 0.1 e 0.5, 64 render inclusi
+i riscaldamenti. Invia lo stesso tipo di archivio Fede-720p-*.tar.gz.

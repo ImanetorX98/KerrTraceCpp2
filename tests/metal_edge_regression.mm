@@ -33,9 +33,11 @@ int main() {
         const auto chart = CoordinateChart::KS;
 
         auto gpu_render = [&](const ColorParams& c) {
-            return render_image(W, H, frame, background, false, RaySolverMode::STANDARD, chart,
-                                Integrator::RK4_DOUBLING, controls, 1, 1, 0, 0,
-                                IntersectionMode::HERMITE, 0, false, false, false, c);
+            RenderOptions renderOptions1;
+            renderOptions1.chart = chart;
+            renderOptions1.ctl = controls;
+            renderOptions1.cp = c;
+            return render_image(W, H, frame, background, renderOptions1);
         };
         const auto gpu = gpu_render(colors);
         if (std::string(last_render_backend) != "gpu-metal") {

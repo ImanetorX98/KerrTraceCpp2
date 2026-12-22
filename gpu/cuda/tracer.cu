@@ -7,7 +7,11 @@
 //  Compile (manual): nvcc -O3 -std=c++17 tracer.cu -o tracer_cuda.o
 //  (recommended: let CMake handle CUDA architectures/toolchain)
 // ============================================================
+#include "../../renderer/rk4.hpp"
+#include "../../renderer/rk4_adaptive.hpp"
 #include "tracer.cuh"
+#include "../../renderer/metric_math.hpp"
+#include "../../renderer/ks_spatial.hpp"
 #ifndef KERRTRACE_CUDA_HOST_TEST
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
@@ -32,17 +36,6 @@ inline double rsqrt(double x) { return 1.0/std::sqrt(x); }
 } while(0)
 
 // ── Device-side KNdS metric ───────────────────────────────────
-__device__ double d_Sigma(double r, double theta, double a) {
-    double ct = cos(theta); return r*r + a*a*ct*ct;
-}
-__device__ double d_Delta_r(double r, double M, double a, double Q, double L) {
-    return (r*r+a*a)*(1.0-L*r*r/3.0) - 2.0*M*r + Q*Q;
-}
-__device__ double d_Delta_th(double theta, double a, double L) {
-    double ct = cos(theta); return 1.0 + L*a*a*ct*ct/3.0;
-}
-__device__ double d_Xi(double a, double L) { return 1.0 + L*a*a/3.0; }
-
 // Omega_K of the disk's orbit, which turns towards +phi (+1) or -phi (-1);
 // sense 0 is the legacy corotating disk, the sign of a (KNdSMetric::orbit_sign).
 __device__ double d_keplerian_omega(double r, double M, double a, double Q, double L, int sense = 0) {
@@ -76,110 +69,42 @@ __device__ double d_robust_disk_redshift(double r_hit,
     return fmax(0.0, fmin(kRedMax, g_factor));
 }
 
-__device__ void d_gUU(double r, double theta,
-                      double M, double a, double Q, double L,
-                      double gu[4][4]) {
-    double sig  = d_Sigma(r, theta, a);
-    double dr   = d_Delta_r(r, M, a, Q, L);
-    double dth  = d_Delta_th(theta, a, L);
-    double xi2  = d_Xi(a,L)*d_Xi(a,L);
-    double st2  = sin(theta); st2 *= st2;
-    double r2a2 = r*r + a*a;
-    double pre  = sig*dr*dth;
-    for(int i=0;i<4;i++) for(int j=0;j<4;j++) gu[i][j]=0.0;
-    gu[0][0] = -xi2*(dth*r2a2*r2a2 - dr*a*a*st2) / pre;
-    gu[0][3] = gu[3][0] = a*xi2*(dr - dth*r2a2) / pre;
-    gu[1][1] = dr/sig;
-    gu[2][2] = dth/sig;
-    if(st2 > 1e-14) gu[3][3] = xi2*(dr - dth*a*a*st2)/(pre*st2);
-}
-
-__device__ double d_H(double r, double theta,
-                      double pr, double pth,
-                      double pt, double pphi,
-                      double M, double a, double Q, double L) {
-    double gu[4][4]; d_gUU(r, theta, M, a, Q, L, gu);
-    return 0.5*(gu[0][0]*pt*pt + 2.0*gu[0][3]*pt*pphi
-              + gu[1][1]*pr*pr + gu[2][2]*pth*pth + gu[3][3]*pphi*pphi);
-}
-
 __device__ void d_rhs(double r, double theta, double pr, double pth,
                       double pt, double pphi, double M, double a, double Q, double L,
                       double& dr, double& dth, double& dpr, double& dpth) {
-    double gu[4][4]; d_gUU(r, theta, M, a, Q, L, gu);
-    dr  = gu[1][1]*pr;
-    dth = gu[2][2]*pth;
-    double er  = 1e-5*fmax(fabs(r),0.01);
-    double eth = 1e-6;
-    dpr  = -(d_H(r+er,theta,pr,pth,pt,pphi,M,a,Q,L)
-           - d_H(r-er,theta,pr,pth,pt,pphi,M,a,Q,L))/(2.0*er);
-    dpth = -(d_H(r,theta+eth,pr,pth,pt,pphi,M,a,Q,L)
-           - d_H(r,theta-eth,pr,pth,pt,pphi,M,a,Q,L))/(2.0*eth);
+    kt::MetricMath{M, a, Q, L}.rhs_BL(r, theta, pr, pth, pt, pphi, dr, dth, dpr, dpth);
 }
 
 __device__ double d_phi_velocity(double r, double th, double pt, double pp,
                                         double M, double a, double Q, double L) {
-    double gu[4][4]; d_gUU(r,th,M,a,Q,L,gu);
-    return gu[3][0]*pt + gu[3][3]*pp;
+    return kt::MetricMath{M, a, Q, L}.phi_velocity(r, th, pt, pp);
 }
 
 __device__ void d_rk4(double& r, double& theta, double& phi, double& pr, double& pth,
                       double pt, double pphi, double M, double a, double Q, double L,
                       double dlam) {
-    double dr1,dth1,dpr1,dpth1, dr2,dth2,dpr2,dpth2;
-    double dr3,dth3,dpr3,dpth3, dr4,dth4,dpr4,dpth4;
-    d_rhs(r,           theta,           pr,           pth,           pt,pphi,M,a,Q,L,dr1,dth1,dpr1,dpth1);
-    d_rhs(r+.5*dlam*dr1,theta+.5*dlam*dth1,pr+.5*dlam*dpr1,pth+.5*dlam*dpth1,pt,pphi,M,a,Q,L,dr2,dth2,dpr2,dpth2);
-    d_rhs(r+.5*dlam*dr2,theta+.5*dlam*dth2,pr+.5*dlam*dpr2,pth+.5*dlam*dpth2,pt,pphi,M,a,Q,L,dr3,dth3,dpr3,dpth3);
-    d_rhs(r+   dlam*dr3,theta+   dlam*dth3,pr+   dlam*dpr3,pth+   dlam*dpth3,pt,pphi,M,a,Q,L,dr4,dth4,dpr4,dpth4);
-    phi += dlam/6.0 * (
-        d_phi_velocity(r,theta,pt,pphi,M,a,Q,L)
-        + 2.0*d_phi_velocity(r+.5*dlam*dr1,theta+.5*dlam*dth1,pt,pphi,M,a,Q,L)
-        + 2.0*d_phi_velocity(r+.5*dlam*dr2,theta+.5*dlam*dth2,pt,pphi,M,a,Q,L)
-        + d_phi_velocity(r+dlam*dr3,theta+dlam*dth3,pt,pphi,M,a,Q,L));
-    r    +=dlam/6.0*(dr1  +2*dr2  +2*dr3  +dr4);
-    theta+=dlam/6.0*(dth1 +2*dth2 +2*dth3 +dth4);
-    pr   +=dlam/6.0*(dpr1 +2*dpr2 +2*dpr3 +dpr4);
-    pth  +=dlam/6.0*(dpth1+2*dpth2+2*dpth3+dpth4);
+    double y[] = {r, theta, phi, pr, pth};
+    kt::rk4_advance(y, dlam, [=](const double* x, double* k) {
+        d_rhs(x[0], x[1], x[3], x[4], pt, pphi, M, a, Q, L, k[0], k[1], k[3], k[4]);
+        k[2] = d_phi_velocity(x[0], x[1], pt, pphi, M, a, Q, L);
+    });
+    r = y[0];
+    theta = y[1];
+    phi = y[2];
+    pr = y[3];
+    pth = y[4];
 }
 
 __device__ void d_gLL(double r, double theta,
                       double M, double a, double Q, double L,
                       double gl[4][4]) {
-    double sig  = d_Sigma(r, theta, a);
-    double dr   = d_Delta_r(r, M, a, Q, L);
-    double dth  = d_Delta_th(theta, a, L);
-    double xi2  = d_Xi(a,L)*d_Xi(a,L);
-    double st   = sin(theta), st2 = st*st;
-    double r2a2 = r*r + a*a;
-    double pre  = sig*xi2;
-    for(int i=0;i<4;i++) for(int j=0;j<4;j++) gl[i][j]=0.0;
-    gl[0][0] = (-dr + dth*a*a*st2)/pre;
-    gl[0][3] = gl[3][0] = a*st2*(dr - dth*r2a2)/pre;
-    gl[1][1] = sig/dr; gl[2][2] = sig/dth;
-    gl[3][3] = st2*(dth*r2a2*r2a2 - dr*a*a*st2)/pre;
+    kt::MetricMath{M, a, Q, L}.covariant_BL(r, theta, gl);
 }
 
 // ── Kerr-Schild (Lambda=0) helpers ───────────────────────────
-__device__ double d_r_KS(double X, double Y, double Z, double a) {
-    const double R2 = X*X + Y*Y + Z*Z;
-    const double a2 = a*a;
-    const double b  = R2 - a2;
-    return sqrt(0.5*(b + sqrt(b*b + 4.0*a2*Z*Z)));
-}
-
-__device__ void d_BL_to_KS_spatial(double r, double theta, double phi, double a,
-                                   double& X, double& Y, double& Z) {
-    const double st = sin(theta), ct = cos(theta);
-    const double sf = sin(phi),   cf = cos(phi);
-    X = st * (r*cf - a*sf);
-    Y = st * (r*sf + a*cf);
-    Z = r * ct;
-}
-
 __device__ void d_KS_to_BL_spatial(double X, double Y, double Z, double a,
                                    double& r, double& theta, double& phi) {
-    r = d_r_KS(X, Y, Z, a);
+    r = kt::ks_radius(X, Y, Z, a);
     const double Zr = (fabs(r) > 1e-12) ? (Z / r) : 1.0;
     theta = acos(fmax(-1.0, fmin(1.0, Zr)));
     const double r2 = fmax(r*r, 1e-16);
@@ -215,42 +140,6 @@ __device__ void d_jacobian_BL_to_KS(double r, double theta, double phi, double a
     J[2][2] = 0.0;
 }
 
-__device__ bool d_solve3x3(double A[3][3], double b[3], double x[3]) {
-    for (int col = 0; col < 3; ++col) {
-        int piv = col;
-        double best = fabs(A[piv][col]);
-        for (int r = col + 1; r < 3; ++r) {
-            const double v = fabs(A[r][col]);
-            if (v > best) { best = v; piv = r; }
-        }
-        if (best < 1e-16) return false;
-
-        if (piv != col) {
-            for (int k = col; k < 3; ++k) {
-                const double tmp = A[col][k];
-                A[col][k] = A[piv][k];
-                A[piv][k] = tmp;
-            }
-            const double tb = b[col];
-            b[col] = b[piv];
-            b[piv] = tb;
-        }
-
-        const double inv = 1.0 / A[col][col];
-        for (int k = col; k < 3; ++k) A[col][k] *= inv;
-        b[col] *= inv;
-
-        for (int r = 0; r < 3; ++r) {
-            if (r == col) continue;
-            const double f = A[r][col];
-            for (int k = col; k < 3; ++k) A[r][k] -= f * A[col][k];
-            b[r] -= f * b[col];
-        }
-    }
-    x[0] = b[0]; x[1] = b[1]; x[2] = b[2];
-    return true;
-}
-
 __device__ bool d_BL_covector_to_KS(double r, double theta, double phi, double a,
                                     double pr, double ptheta, double pphi,
                                     double pt, double M, double Q,
@@ -268,7 +157,8 @@ __device__ bool d_BL_covector_to_KS(double r, double theta, double phi, double a
     const double shifted_pr = pr - ((2.0*M*r-Q*Q)*pt + a*pphi)/delta;
     double b[3] = {shifted_pr, ptheta, pphi};
     double x[3];
-    if (!d_solve3x3(A, b, x)) return false;
+    // Preserve the native CUDA pivot threshold near the polar axis.
+    if (!kt::solve_3x3(A, b, x, 1e-16)) return false;
     pX = x[0]; pY = x[1]; pZ = x[2];
     return true;
 }
@@ -294,7 +184,7 @@ __device__ void d_KS_covector_to_BL(double r, double theta, double phi, double a
 
 __device__ void d_gUU_KS(double X, double Y, double Z, double M, double a, double Q,
                          double guu[4][4]) {
-    const double r = d_r_KS(X, Y, Z, a);
+    const double r = kt::ks_radius(X, Y, Z, a);
     const double rr = fmax(r*r, 1e-16);
     const double rho2 = rr + a*a*Z*Z/rr;
     const double H = (2.0*M*r - Q*Q) / rho2;
@@ -333,45 +223,26 @@ __device__ void d_rhs_KS(double X, double Y, double Z,
                          double& dpX, double& dpY, double& dpZ) {
     double guu[4][4];
     d_gUU_KS(X, Y, Z, M, a, Q, guu);
-    dX = guu[1][0]*pT + guu[1][1]*pX + guu[1][2]*pY + guu[1][3]*pZ;
-    dY = guu[2][0]*pT + guu[2][1]*pX + guu[2][2]*pY + guu[2][3]*pZ;
-    dZ = guu[3][0]*pT + guu[3][1]*pX + guu[3][2]*pY + guu[3][3]*pZ;
-
-    const double eX = 1e-5*(fabs(X)+0.1);
-    const double eY = 1e-5*(fabs(Y)+0.1);
-    const double eZ = 1e-5*(fabs(Z)+0.1);
-    dpX = -(d_H_KS(X+eX, Y, Z, pT, pX, pY, pZ, M, a, Q)
-          - d_H_KS(X-eX, Y, Z, pT, pX, pY, pZ, M, a, Q)) / (2.0*eX);
-    dpY = -(d_H_KS(X, Y+eY, Z, pT, pX, pY, pZ, M, a, Q)
-          - d_H_KS(X, Y-eY, Z, pT, pX, pY, pZ, M, a, Q)) / (2.0*eY);
-    dpZ = -(d_H_KS(X, Y, Z+eZ, pT, pX, pY, pZ, M, a, Q)
-          - d_H_KS(X, Y, Z-eZ, pT, pX, pY, pZ, M, a, Q)) / (2.0*eZ);
+    const auto H = [=](double x, double y, double z) {
+        return d_H_KS(x, y, z, pT, pX, pY, pZ, M, a, Q);
+    };
+    kt::rhs_KS(guu, X, Y, Z, pT, pX, pY, pZ, H, dX, dY, dZ, dpX, dpY, dpZ);
 }
 
 __device__ void d_rk4_KS(double& X, double& Y, double& Z,
                          double& pX, double& pY, double& pZ,
                          double pT, double M, double a, double Q, double dlam) {
-    double dX1,dY1,dZ1,dpX1,dpY1,dpZ1;
-    double dX2,dY2,dZ2,dpX2,dpY2,dpZ2;
-    double dX3,dY3,dZ3,dpX3,dpY3,dpZ3;
-    double dX4,dY4,dZ4,dpX4,dpY4,dpZ4;
-    d_rhs_KS(X, Y, Z, pT, pX, pY, pZ, M, a, Q, dX1,dY1,dZ1,dpX1,dpY1,dpZ1);
-    d_rhs_KS(X+0.5*dlam*dX1, Y+0.5*dlam*dY1, Z+0.5*dlam*dZ1,
-             pT, pX+0.5*dlam*dpX1, pY+0.5*dlam*dpY1, pZ+0.5*dlam*dpZ1,
-             M, a, Q, dX2,dY2,dZ2,dpX2,dpY2,dpZ2);
-    d_rhs_KS(X+0.5*dlam*dX2, Y+0.5*dlam*dY2, Z+0.5*dlam*dZ2,
-             pT, pX+0.5*dlam*dpX2, pY+0.5*dlam*dpY2, pZ+0.5*dlam*dpZ2,
-             M, a, Q, dX3,dY3,dZ3,dpX3,dpY3,dpZ3);
-    d_rhs_KS(X+dlam*dX3, Y+dlam*dY3, Z+dlam*dZ3,
-             pT, pX+dlam*dpX3, pY+dlam*dpY3, pZ+dlam*dpZ3,
-             M, a, Q, dX4,dY4,dZ4,dpX4,dpY4,dpZ4);
-
-    X  += dlam/6.0*(dX1  +2.0*dX2  +2.0*dX3  +dX4);
-    Y  += dlam/6.0*(dY1  +2.0*dY2  +2.0*dY3  +dY4);
-    Z  += dlam/6.0*(dZ1  +2.0*dZ2  +2.0*dZ3  +dZ4);
-    pX += dlam/6.0*(dpX1 +2.0*dpX2 +2.0*dpX3 +dpX4);
-    pY += dlam/6.0*(dpY1 +2.0*dpY2 +2.0*dpY3 +dpY4);
-    pZ += dlam/6.0*(dpZ1 +2.0*dpZ2 +2.0*dpZ3 +dpZ4);
+    double y[] = {X, Y, Z, pX, pY, pZ};
+    kt::rk4_advance(y, dlam, [=](const double* x, double* k) {
+        d_rhs_KS(x[0], x[1], x[2], pT, x[3], x[4], x[5], M, a, Q,
+                 k[0], k[1], k[2], k[3], k[4], k[5]);
+    });
+    X = y[0];
+    Y = y[1];
+    Z = y[2];
+    pX = y[3];
+    pY = y[4];
+    pZ = y[5];
 }
 
 // The same function is exercised by CPU CI and called by the CUDA kernel.
@@ -430,6 +301,7 @@ __device__ void d_sky_direction_KS(double X,double Y,double Z,double pT,double p
 
 __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CUDA cp) {
     GeoPixel result{};
+    result.outcome = GEO_STEP_LIMIT;
     result.redshift=1.0f; result.magnif=1.0f; result.coverage=1.0f;result._pad[1]=2;
     const double M=kp.M,a=kp.a,Q=kp.Q,L=kp.Lambda;
     const double span=cp.width>1?cp.width-1:1;
@@ -451,11 +323,15 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
     if(cp.chart==1) {
         double X,Y,Z,pX,pY,pZ;
         const double phi_ks=ph+d_twist(r,a,M,Q);
-        d_BL_to_KS_spatial(r,th,phi_ks,a,X,Y,Z);
-        if(!d_BL_covector_to_KS(r,th,phi_ks,a,pr,pth,pp,pt,M,Q,pX,pY,pZ)) return result;
+        kt::BL_to_KS_spatial(r,th,phi_ks,a,X,Y,Z);
+        if(!d_BL_covector_to_KS(r,th,phi_ks,a,pr,pth,pp,pt,M,Q,pX,pY,pZ)) {
+            result.outcome = GEO_NUMERIC_FAILURE;
+            result.redshift = 0;
+            return result;
+        }
         int rejects=0;
         for(int step=0;step<cp.max_steps;++step) {
-            const double x0=X,y0=Y,z0=Z,px0=pX,py0=pY,pz0=pZ,r0=d_r_KS(X,Y,Z,a),used=h;
+            const double x0=X,y0=Y,z0=Z,px0=pX,py0=pY,pz0=pZ,r0=kt::ks_radius(X,Y,Z,a),used=h;
             double xh=X,yh=Y,zh=Z,pxh=pX,pyh=pY,pzh=pZ;
             d_rk4_KS(xh,yh,zh,pxh,pyh,pzh,pt,M,a,Q,h);
             double xf=X,yf=Y,zf=Z,pxf=pX,pyf=pY,pzf=pZ;
@@ -463,13 +339,12 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
             d_rk4_KS(xf,yf,zf,pxf,pyf,pzf,pt,M,a,Q,h*.5);
             const double err=sqrt((xh-xf)*(xh-xf)+(yh-yf)*(yh-yf)+(zh-zf)*(zh-zf)
                 +(pxh-pxf)*(pxh-pxf)+(pyh-pyf)*(pyh-pyf)+(pzh-pzf)*(pzh-pzf))/15.0;
-            if(!isfinite(err) || !(err<tol || h<1e-10)) {
-                h=fmax(1e-10,isfinite(err)?fmin(h*.5,h*.9*pow(tol/err,.25)):h*.5);
-                if(++rejects>64) break; --step;continue;
+            if (!kt::rk4_adjust<kt::StepPolicy::CudaAffine>(h, err, tol)) {
+                if (++rejects > 64) { result.outcome = GEO_NUMERIC_FAILURE; break; }
+                --step; continue;
             }
             rejects=0;X=xf;Y=yf;Z=zf;pX=pxf;pY=pyf;pZ=pzf;
-            h=fmax(1e-10,fmin(100.0,h*(err>1e-14?.9*pow(tol/err,.2):4.0)));
-            double rnow=d_r_KS(X,Y,Z,a),event=2.0;int outcome=-1;
+            double rnow=kt::ks_radius(X,Y,Z,a),event=2.0;int outcome=-1;
             if(rnow<=rh) {event=fmax(0.0,fmin(1.0,(r0-rh)/(r0-rnow)));outcome=2;}
             if(rnow>=re) {double t=fmax(0.0,fmin(1.0,(re-r0)/(rnow-r0)));if(t<event){event=t;outcome=0;}}
             if(z0*Z<=0.0 || fmin(fabs(z0),fabs(Z))<.35) {
@@ -504,12 +379,11 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
             d_rk4(rb,tb,fb,prb,ptb,pt,pp,M,a,Q,L,h*.5);
             d_rk4(rb,tb,fb,prb,ptb,pt,pp,M,a,Q,L,h*.5);
             double err=sqrt((ra-rb)*(ra-rb)+(ta-tb)*(ta-tb)+(pra-prb)*(pra-prb)+(pta-ptb)*(pta-ptb))/15.0;
-            if(!isfinite(err) || !(err<tol || h<1e-10)) {
-                h=fmax(1e-10,isfinite(err)?fmin(h*.5,h*.9*pow(tol/err,.25)):h*.5);
-                if(++rejects>64) break;--step;continue;
+            if (!kt::rk4_adjust<kt::StepPolicy::CudaAffine>(h, err, tol)) {
+                if (++rejects > 64) { result.outcome = GEO_NUMERIC_FAILURE; break; }
+                --step; continue;
             }
             rejects=0;r=rb;th=tb;ph=fb;pr=prb;pth=ptb;
-            h=fmax(1e-10,fmin(100.0,h*(err>1e-14?.9*pow(tol/err,.2):4.0)));
             double event=2.0;int outcome=-1;
             if(r<=rh){event=fmax(0.0,fmin(1.0,(r0-rh)/(r0-r)));outcome=2;}
             if(r>=re){double t=fmax(0.0,fmin(1.0,(re-r0)/(r-r0)));if(t<event){event=t;outcome=0;}}
@@ -533,7 +407,7 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
     }
     if(have_sky){th=sky_th;ph=sky_ph;}
     result.r=float(r);result.theta_esc=float(th);result.phi_esc=float(ph);
-    if(result.outcome==2)result.redshift=0.0f;
+    if(result.outcome==2 || result.outcome>=GEO_STEP_LIMIT)result.redshift=0.0f;
     return result;
 }
 

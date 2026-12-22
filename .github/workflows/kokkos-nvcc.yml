@@ -1,0 +1,72 @@
+name: Kokkos NVCC
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/kokkos-nvcc]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kokkos-nvcc-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KOKKOS_REF: b601b82d0f4b4491aeafb7b19cde557e92aa761d
+
+jobs:
+  nvcc:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container: nvidia/cuda:12.6.3-devel-ubuntu22.04
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends git ca-certificates cmake make g++
+          nvcc --version
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: kokkos/kokkos
+          ref: ${{ env.KOKKOS_REF }}
+          path: kokkos-src
+          persist-credentials: false
+      - name: Compile native CUDA tracer
+        run: nvcc -std=c++17 -arch=sm_86 -O3 -c gpu/cuda/tracer.cu -o /tmp/tracer.o
+      - name: Compile CUDA renderer and tests without a GPU
+        run: |
+          set -o pipefail
+          bash tools/check_kokkos.sh cuda 2>&1 | tee nvcc.log
+          if grep -E 'warning #200(11|13)-D' nvcc.log; then
+            echo "::error::NVCC detected a host/device call mismatch"
+            exit 1
+          fi
+      - name: Verify embedded Ampere device code
+        run: |
+          cuobjdump --list-elf build-kokkos-cuda/app/kerr_tracer | tee cuda-images.txt
+          grep -F sm_80 cuda-images.txt
+
+  openmp:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      OMP_NUM_THREADS: 4
+      OMP_PROC_BIND: 'false'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: kokkos/kokkos
+          ref: ${{ env.KOKKOS_REF }}
+          path: kokkos-src
+          persist-credentials: false
+      - name: Build and run host regression tests
+        run: bash tools/check_kokkos.sh openmp

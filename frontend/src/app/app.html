@@ -56,19 +56,11 @@
       <!-- Scene mode -->
       <div class="panel" style="margin-bottom:14px">
         <h2>Scene</h2>
-        <div style="display:flex;gap:6px;margin-bottom:14px">
-          <button class="backend-btn"
-                  [class.active]="params.scene_mode === 'black_hole'"
-                  (click)="setSceneMode('black_hole')">
-            <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px">blur_on</mat-icon>
-            Black Hole
-          </button>
-          <button class="backend-btn"
-                  [class.active]="params.scene_mode === 'wormhole'"
-                  (click)="setSceneMode('wormhole')">
-            <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px">lens_blur</mat-icon>
-            Wormhole
-          </button>
+        <div class="scene-picker" role="group" aria-label="Scene">
+          <button *ngFor="let scene of scenes" class="backend-btn"
+                  [class.active]="selectedScene === scene.id"
+                  [attr.aria-pressed]="selectedScene === scene.id"
+                  (click)="setSceneMode(scene.id)">{{ scene.label }}</button>
         </div>
 
         <!-- Black hole params -->
@@ -116,16 +108,9 @@
             <label>Disco di accrescimento</label>
             <button class="switch" type="button" tabindex="-1" [class.on]="params.disk_visible"></button>
           </div>
-          <div class="switch-row"
-               matTooltip="Buco bianco: lo stesso spaziotempo del buco nero, ma dall'orizzonte la luce esce invece di entrare. L'ombra diventa luminosa: bianco-azzurra al centro, rossa al bordo. Gira sulla CPU."
-               tabindex="0" role="switch" [attr.aria-checked]="params.white_hole"
-               (click)="setWhiteHole(!params.white_hole)"
-               (keydown.enter)="setWhiteHole(!params.white_hole)"
-               (keydown.space)="$event.preventDefault(); setWhiteHole(!params.white_hole)">
-            <label>Buco bianco{{ params.white_hole ? ' — usa la CPU' : '' }}</label>
-            <button class="switch" type="button" tabindex="-1" [class.on]="params.white_hole"></button>
-          </div>
+
           <ng-container *ngIf="params.white_hole">
+            <small>White Hole · CPU</small>
             <div class="param-row"
                  matTooltip="Temperatura della materia che esce dal buco bianco. Al centro si vede circa il doppio (più azzurra), al bordo un quarto (rossa).">
               <label>Temperatura</label>
@@ -144,19 +129,40 @@
 
         <!-- Wormhole params -->
         <div *ngIf="params.scene_mode === 'wormhole'">
+          <div class="scene-picker" role="group" aria-label="Wormhole metric">
+            <button class="backend-btn" [class.active]="!teoActive" [attr.aria-pressed]="!teoActive"
+                    (click)="selectWormholeMetric('dneg')">DNEG</button>
+            <button class="backend-btn" [class.active]="teoActive" [attr.aria-pressed]="teoActive"
+                    (click)="selectWormholeMetric('teo')">Teo</button>
+          </div>
+          <button type="button" class="backend-btn" (click)="restoreWormholeView()"
+                  title="ρ=1, osservatore a 15, θ=80°, φ=0°, FOV 30°, sfondi 3 e 5">
+            Vista classica · 15 M
+          </button>
+          <div class="param-row" *ngIf="teoActive">
+            <label>Profilo</label>
+            <mat-select [(ngModel)]="params.wh_profile" aria-label="Profilo Teo" style="width:125px">
+              <mat-option value="spherical">Sferico</mat-option>
+              <mat-option value="original">Originale (26)</mat-option>
+            </mat-select>
+          </div>
+          <div class="param-row" *ngIf="teoActive">
+            <label>Spin <i>J/ρ²</i></label>
+            <num-input [(value)]="params.wh_spin" [min]="-1" [max]="1" [step]="0.05" [decimals]="3"></num-input>
+          </div>
           <div class="param-row">
             <label>Throat ρ</label>
             <num-input [(value)]="params.wh_rho"
                        [min]="0.1" [max]="10" [step]="0.1" [decimals]="2" unit="M">
             </num-input>
           </div>
-          <div class="param-row">
+          <div class="param-row" *ngIf="!teoActive">
             <label>Lensing M</label>
             <num-input [(value)]="params.wh_M_lens"
                        [min]="0.1" [max]="10" [step]="0.1" [decimals]="2" unit="M">
             </num-input>
           </div>
-          <div class="param-row">
+          <div class="param-row" *ngIf="!teoActive">
             <label>Tunnel <i>a</i></label>
             <num-input [(value)]="params.wh_a_tunnel"
                        [min]="0" [max]="5" [step]="0.01" [decimals]="3" unit="M">
@@ -164,9 +170,12 @@
           </div>
           <div style="margin-top:8px">
             <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:6px">Universe B background</div>
+            <div *ngIf="!params.bg_b && params.background === 'black.png'" style="color:#e5b459;font-size:12px">
+              Entrambi i cieli sono neri. Scegli uno sfondo per l’universo A o B.
+            </div>
             <mat-select [(ngModel)]="params.bg_b" placeholder="Same as A"
                         style="width:100%;font-size:13px">
-              <mat-option value="">Same as Universe A</mat-option>
+              <mat-option value="">Same as Universe A ({{ params.background === 'black.png' ? 'Black' : params.background }})</mat-option>
               <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg"><span [innerHTML]="bg"></span></mat-option>
             </mat-select>
           </div>
@@ -175,6 +184,74 @@
           </div>
         </div>
       </div>
+
+        <div *ngIf="params.wormhole" class="panel" style="margin-bottom:14px">
+          <h2>Dischi di accrescimento</h2>
+          <mat-select aria-label="Dischi wormhole" [ngModel]="params.wh_disks"
+                      (ngModelChange)="selectDisks($event)">
+            <mat-option value="none">Nessuno</mat-option>
+            <mat-option value="a">Solo A · ℓ &gt; 0</mat-option>
+            <mat-option value="b">Solo B · ℓ &lt; 0</mat-option>
+            <mat-option value="both">Entrambi</mat-option>
+          </mat-select>
+          <p *ngIf="disksActive" style="color:#aaa;font-size:12px">
+            CPU · senza .kgeo. Il segno di v/c indica il verso di rotazione al bordo interno.
+          </p>
+          <ng-container *ngFor="let side of diskSides">
+            <ng-container *ngIf="activeDisk(side) as disk">
+              <hr class="divider">
+              <h2>Disco {{side.toUpperCase()}} · {{(params.r_obs >= 0) === (side === 'a') ? 'locale' : 'remoto'}}</h2>
+              <mat-select [(ngModel)]="disk.palette" [attr.aria-label]="'Palette '+side">
+                <mat-option value="blackbody">Blackbody</mat-option>
+                <mat-option value="stratified">Stratificata</mat-option>
+                <mat-option value="interstellar">Interstellar</mat-option>
+              </mat-select>
+              <div class="param-row">
+                <label>Raggio interno</label>
+                <num-input [(value)]="disk.inner" [min]="0.1" [max]="999" [step]="0.1" [decimals]="2"></num-input>
+              </div>
+              <div class="param-row">
+                <label>Raggio esterno</label>
+                <num-input [(value)]="disk.outer" [min]="0.2" [max]="1000" [step]="0.1" [decimals]="2"></num-input>
+              </div>
+              <div class="param-row">
+                <label>Luminosità ×</label>
+                <num-input [(value)]="disk.brightness" [min]="0" [max]="100" [step]="0.1" [decimals]="2"></num-input>
+              </div>
+              <div class="param-row">
+                <label>Opacità</label>
+                <num-input [(value)]="disk.opacity" [min]="0" [max]="1" [step]="0.05" [decimals]="2"></num-input>
+              </div>
+              <div class="param-row">
+                <label>Temperatura (K)</label>
+                <num-input [(value)]="disk.temperature" [min]="800" [max]="40000" [step]="100" [decimals]="0"></num-input>
+              </div>
+              <div class="param-row">
+                <label>Velocità v/c</label>
+                <num-input [(value)]="disk.speed" [min]="-0.95" [max]="0.95" [step]="0.05" [decimals]="2"></num-input>
+              </div>
+              <div class="param-row" *ngIf="disk.palette === 'stratified'">
+                <label>Corone</label>
+                <num-input [(value)]="disk.rings" [min]="1" [max]="512" [step]="1" [decimals]="0"></num-input>
+              </div>
+              <div class="param-row" *ngIf="disk.palette === 'stratified'">
+                <label>Settori</label>
+                <num-input [(value)]="disk.sectors" [min]="1" [max]="2048" [step]="1" [decimals]="0"></num-input>
+              </div>
+              <div class="param-row" *ngIf="disk.palette === 'stratified'">
+                <label>Sigma</label>
+                <num-input [(value)]="disk.sigma" [min]="0.05" [max]="3" [step]="0.05" [decimals]="2"></num-input>
+              </div>
+              <div class="param-row" *ngIf="disk.palette === 'interstellar'">
+                <label>Turbolenza</label>
+                <num-input [(value)]="disk.turbulence" [min]="0" [max]="5" [step]="0.1" [decimals]="1"></num-input>
+              </div>
+              <p *ngIf="disk.inner <= params.wh_rho || disk.outer <= disk.inner" role="alert" style="color:#edbd76">
+                Serve ρ &lt; raggio interno &lt; raggio esterno.
+              </p>
+            </ng-container>
+          </ng-container>
+        </div>
 
       <!-- Camera -->
       <div class="panel" style="margin-bottom:14px">
@@ -220,6 +297,7 @@
             <button *ngFor="let b of (info?.backends ?? ['cpu'])"
                     class="backend-btn"
                     [class.active]="params.backend === b"
+                    [disabled]="(params.white_hole || teoActive || disksActive) && b !== 'cpu'"
                     (click)="setBackend(b)">
               <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px"
                         [fontIcon]="b === 'metal' ? 'memory' : b === 'cuda' ? 'developer_board' : 'computer'">
@@ -319,13 +397,13 @@
         <div class="switch-row"
              tabindex="0"
              role="switch"
-             [attr.aria-checked]="params.dopri5"
+             [attr.aria-checked]="integrationSettings.dopri5"
              [attr.aria-disabled]="false"
-             (click)="params.dopri5 = !params.dopri5"
-             (keydown.enter)="params.dopri5 = !params.dopri5"
-             (keydown.space)="$event.preventDefault(); params.dopri5 = !params.dopri5">
+             (click)="toggleIntegrator()"
+             (keydown.enter)="toggleIntegrator()"
+             (keydown.space)="$event.preventDefault(); toggleIntegrator()">
           <label>DOPRI5 integrator</label>
-          <button class="switch" type="button" tabindex="-1" [class.on]="params.dopri5"></button>
+          <button class="switch" type="button" tabindex="-1" [class.on]="integrationSettings.dopri5"></button>
         </div>
         <div class="switch-row"
              tabindex="0"
@@ -350,10 +428,20 @@
                      [min]="0.0001" [max]="10" [step]="0.05" [decimals]="4">
           </num-input>
         </div>
+        <div class="param-row" *ngIf="standardCpuKs && integrationSettings.dopri5">
+          <label>Precisione DOPRI5</label>
+          <mat-select aria-label="Precisione DOPRI5" style="width: 120px"
+                      [(ngModel)]="integrationSettings.integrator_tol" placeholder="Personalizzata">
+            <mat-option [value]="1e-7">Preview</mat-option>
+            <mat-option [value]="1e-8">Fast</mat-option>
+            <mat-option [value]="1e-9">Standard</mat-option>
+            <mat-option [value]="1e-10">High Precision</mat-option>
+          </mat-select>
+        </div>
         <div class="param-row">
           <label>Integrator tol</label>
-          <num-input [(value)]="params.integrator_tol"
-                     [min]="0.00000001" [max]="0.01" [step]="0.0000001" [decimals]="8">
+          <num-input [(value)]="integrationSettings.integrator_tol" [scientific]="true"
+                     [min]="1e-10" [max]="0.01" [step]="1e-10" [decimals]="10">
           </num-input>
         </div>
         <div style="margin:4px 0 8px">
@@ -424,7 +512,7 @@
 
         <hr class="divider">
 
-        <h2>Background HDRI</h2>
+        <h2>{{ params.wormhole ? 'Universe A background' : 'Background HDRI' }}</h2>
         <mat-select [(ngModel)]="params.background" placeholder="Black"
                     style="width:100%;font-size:13px">
           <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg">
@@ -447,7 +535,7 @@
                      [min]="0.05" [max]="50" [step]="0.25" [decimals]="2">
           </num-input>
         </div>
-        <div class="switch-row"
+        <div class="switch-row" *ngIf="!disksActive"
              [matTooltip]="params.backend === 'cpu' ? 'Salva la geometria (.kgeo) per ricolorare senza ritracciare.' : 'Salvare la geometria richiede la CPU: con questa opzione il frame non gira sulla GPU.'"
              tabindex="0" role="switch" [attr.aria-checked]="params.save_geo"
              (click)="params.save_geo = !params.save_geo"
@@ -910,7 +998,7 @@
       <!-- Actions -->
       <div class="actions">
         <button class="action-btn primary"
-                [disabled]="status()==='running'"
+                [disabled]="status()==='running' || invalidDisks"
                 (click)="startRender()">
           <mat-icon>play_arrow</mat-icon>Render
         </button>

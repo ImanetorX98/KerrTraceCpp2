@@ -35,6 +35,15 @@ interface SavedPreset {
   params: RenderParams;
 }
 
+function diskDefaults(remote: boolean): RenderParams['wh_a'] {
+  return {
+    palette: remote ? 'blackbody' : 'interstellar', inner: 1.5, outer: 6,
+    temperature: remote ? 14000 : 5000, speed: remote ? -0.35 : 0.35,
+    brightness: 2, opacity: remote ? 1 : 0.7,
+    rings: 32, sectors: 128, sigma: 0.5, turbulence: 1
+  };
+}
+
 @Component({
   selector: 'app-root',
   standalone: true,
@@ -137,6 +146,12 @@ export class App implements OnInit, OnDestroy {
     interstellar_outer_g: 0.045,
     interstellar_outer_b: 0.018,
     wormhole: false,
+    wh_disks: 'none',
+    wh_a: diskDefaults(false),
+    wh_b: diskDefaults(true),
+    wh_metric: 'dneg',
+    wh_spin: 0.1,
+    wh_profile: 'spherical',
     wh_rho: 1.0,
     wh_M_lens: 1.0,
     wh_a_tunnel: 0.01,
@@ -287,6 +302,7 @@ export class App implements OnInit, OnDestroy {
     this.loadPresets();
     this.svc.getInfo().subscribe(info => {
       this.info = info;
+      if (this.params.wormhole) this.selectWormholeSky();
       if (info.backgrounds?.length && !info.backgrounds.includes(this.params.background)) {
         this.params.background = info.backgrounds[0];
       }
@@ -415,14 +431,45 @@ export class App implements OnInit, OnDestroy {
     });
   }
 
-  setSceneMode(mode: 'black_hole' | 'wormhole') {
-    this.params.scene_mode = mode;
+  private holeBackground = 'black.png';
+  private wormholeBackground?: string;
+
+  private selectWormholeSky() {
+    const skies = this.info?.backgrounds ?? [];
+    this.params.background = this.wormholeBackground ??
+      skies.find(name => name !== 'black.png') ?? this.params.background;
+  }
+
+  readonly scenes = [
+    { id: 'black_hole', label: 'Black Hole' },
+    { id: 'white_hole', label: 'White Hole' },
+    { id: 'wormhole', label: 'Wormhole' },
+  ] as const;
+
+  get selectedScene() {
+    return this.params.white_hole ? 'white_hole' : this.params.scene_mode;
+  }
+
+  setSceneMode(mode: 'black_hole' | 'white_hole' | 'wormhole') {
+    if (mode === 'wormhole' && !this.params.wormhole) {
+      this.holeBackground = this.params.background;
+      if (this.params.background !== 'black.png' && this.wormholeBackground === undefined) {
+        this.wormholeBackground = this.params.background;
+      }
+      this.selectWormholeSky();
+    } else if (mode !== 'wormhole' && this.params.wormhole) {
+      this.wormholeBackground = this.params.background;
+      this.params.background = this.holeBackground;
+    }
+    this.params.scene_mode = mode === 'wormhole' ? 'wormhole' : 'black_hole';
+    this.setWhiteHole(mode === 'white_hole');
     this.params.wormhole = (mode === 'wormhole');
+    if (this.teoActive || this.disksActive) this.setBackend('cpu');
     // The throat shows the whole local sky in a ring and the whole remote sky
     // inside, so a mirrored background puts its fold in view and doubles every
     // feature left and right. Off on entering the wormhole; still selectable.
     if (mode === 'wormhole') this.params.bg_mirror = false;
-    if (mode === 'black_hole') {
+    if (mode !== 'wormhole') {
       this.syncIntegrationChartForMetric(true);
     }
   }
@@ -507,7 +554,81 @@ export class App implements OnInit, OnDestroy {
 
   // Saving the .kgeo needs the CPU geometry pipeline, so on a GPU backend it
   // would silently send the whole frame to the CPU: off by default there.
+  private ksSettings = { dopri5: true, integrator_tol: 1e-9 };
+
+  get standardCpuKs(): boolean {
+    const p = this.params;
+    return p.backend === 'cpu' && p.scene_mode === 'black_hole' && !p.wormhole &&
+      p.integration_chart === 'ks' && p.solver_mode === 'standard' && !p.bundles &&
+      Math.abs(p.q) <= 1e-15 && Math.abs(p.lambda) <= 1e-15;
+  }
+
+  get integrationSettings(): Pick<RenderParams, 'dopri5' | 'integrator_tol'> {
+    return this.standardCpuKs ? this.ksSettings : this.params;
+  }
+
+  toggleIntegrator() {
+    const settings = this.integrationSettings;
+    settings.dopri5 = !settings.dopri5;
+    if (this.standardCpuKs && settings.integrator_tol === (settings.dopri5 ? 1e-7 : 1e-9)) {
+      settings.integrator_tol = settings.dopri5 ? 1e-9 : 1e-7;
+    }
+  }
+
+  private renderSnapshot(): RenderParams {
+    const snapshot = this.cloneParams(this.params);
+    if (this.disksActive) {
+      snapshot.save_geo = false;
+      snapshot.gpu_geometry = false;
+    }
+    snapshot.dopri5 = this.integrationSettings.dopri5;
+    snapshot.integrator_tol = this.integrationSettings.integrator_tol;
+    return snapshot;
+  }
+
+  readonly diskSides = ['a','b'] as const;
+
+  get disksActive() {
+    return this.params.wormhole && this.params.wh_disks !== 'none';
+  }
+
+  selectDisks(mode: RenderParams['wh_disks']) {
+    this.params.wh_disks = mode;
+    if (this.disksActive) this.setBackend('cpu');
+  }
+
+  activeDisk(side: 'a' | 'b') {
+    if (!this.disksActive || !['both',side].includes(this.params.wh_disks)) return null;
+    return side === 'a' ? this.params.wh_a : this.params.wh_b;
+  }
+
+  get invalidDisks() {
+    return this.diskSides.some(side => {
+      const d = this.activeDisk(side);
+      return d && !(d.inner > this.params.wh_rho && d.outer > d.inner);
+    });
+  }
+
+  get teoActive() {
+    return this.params.wormhole && this.params.wh_metric === 'teo';
+  }
+
+  restoreWormholeView() {
+    Object.assign(this.params, {
+      r_obs: 15, theta: 80, phi: 0, fov: 30, wh_rho: 1,
+      background: 'sfondo3.jpg', bg_b: 'sfondo5.jpg', bg_mirror: false
+    });
+  }
+
+  selectWormholeMetric(metric: 'dneg' | 'teo') {
+    this.params.wh_metric = metric;
+    this.params.wh_spin ??= 0.1;
+    this.params.wh_profile ??= 'spherical';
+    if (this.teoActive || this.disksActive) this.setBackend('cpu');
+  }
+
   setBackend(b: string) {
+    if ((this.params.white_hole || this.teoActive || this.disksActive) && b !== 'cpu') return;
     this.params.backend = b;
     this.params.save_geo = b === 'cpu';
   }
@@ -594,7 +715,7 @@ export class App implements OnInit, OnDestroy {
     if (!this.params.bundles) {
       this.params.anti_fireflies = false;
     }
-    this.svc.startRender(this.params).subscribe({
+    this.svc.startRender(this.renderSnapshot()).subscribe({
       next: rsp => {
         if (rsp.status === 'started') {
           this.status.set('running');
@@ -882,7 +1003,7 @@ export class App implements OnInit, OnDestroy {
     if (type === 'all') return 'Tipo: tutti';
     if (type === 'single_ray') return 'Tipo: single-ray';
     if (type === 'ray_bundle') return 'Tipo: ray-bundle';
-    if (type === 'standard_rk4') return 'Tipo: standard RK4';
+    if (type === 'standard_rk4') return 'Tipo: standard (RK4 o DOPRI5)';
     if (type === 'semi_analytic') return 'Tipo: semi-analytic';
     if (type === 'elliptic_closed') return 'Tipo: elliptic-closed';
     return `Tipo: ${type}`;
@@ -935,7 +1056,7 @@ export class App implements OnInit, OnDestroy {
   saveCurrentPreset() {
     const name = this.presetDraftName.trim();
     if (!name) return;
-    const snapshot = this.cloneParams(this.params);
+    const snapshot = this.renderSnapshot();
     const existingIdx = this.presets.findIndex(p => p.name.toLowerCase() === name.toLowerCase());
     const next: SavedPreset = {
       name,
@@ -980,8 +1101,25 @@ export class App implements OnInit, OnDestroy {
     if (typeof (next as any).ring_refine !== 'number') next.ring_refine = 1;
     if (typeof (next as any).disk_temp_exponent !== 'number') next.disk_temp_exponent = 0.5;
     if (typeof (next as any).interstellar_ramp_exponent !== 'number') next.interstellar_ramp_exponent = 0;
+    next.wh_disks ??= 'none';
+    next.wh_a ??= diskDefaults(false);
+    next.wh_b ??= diskDefaults(true);
+    next.wh_profile ??= next.wh_metric === 'teo' ? 'original' : 'spherical';
+    next.wh_metric ??= 'dneg';
+    next.wh_spin ??= 0.1;
+    if (next.wormhole) {
+      if (!this.params.wormhole) this.holeBackground = this.params.background;
+      this.wormholeBackground = next.background;
+    }
     this.params = next;
+    if (this.disksActive) this.setBackend('cpu');
+    this.setWhiteHole(next.scene_mode !== 'wormhole' && next.white_hole);
     this.enforceSolverConstraints();
+    if (this.standardCpuKs) {
+      this.ksSettings = { dopri5: next.dopri5 ?? true, integrator_tol: next.integrator_tol ?? 1e-9 };
+      this.params.dopri5 = false;
+      this.params.integrator_tol = 2e-5;
+    }
     if (!this.params.bundles) this.params.anti_fireflies = false;
   }
 

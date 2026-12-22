@@ -6,6 +6,7 @@
 
 #include "color_params.hpp"
 #include "util.hpp"
+#include "sky_math.hpp"
 
 // One sample of the pixel's footprint, in footprint coordinates (s, t) inside
 // [-1,1]^2 with a truncated-Gaussian weight. Declared here because both the
@@ -59,33 +60,15 @@ struct BackgroundImage {
         }
     }
 
-    // Bilinear taps for a direction: corners (u0, u1) x (v0, v1) and weights.
-    struct Taps { int u0, u1, v0, v1; double fu, fv; };
-    Taps taps(double theta, double phi) const {
-        sphere_wrap(theta, phi);
-        double pw = std::fmod(phi, 2.0*M_PI);
-        if (pw < 0) pw += 2.0*M_PI;
-        double u = pw / (2.0*M_PI);
-        if (mirror) u = (u < 0.5) ? 2.0*u : 2.0 - 2.0*u;
-        const double uf = u * w - 0.5;
-        const double vf = clamp(theta / M_PI, 0.0, 1.0) * h - 0.5;
-        const double uf0 = std::floor(uf), vf0 = std::floor(vf);
-        int u0 = int(uf0), u1 = u0 + 1;
-        if (mirror) { u0 = clamp(u0, 0, w - 1); u1 = clamp(u1, 0, w - 1); }
-        else { u0 %= w; if (u0 < 0) u0 += w; u1 = (w > 1) ? ((u0 + 1) % w) : 0; }
-        return {u0, u1, int(vf0), int(vf0) + 1, uf - uf0, vf - vf0};
-    }
+    kt::SkyGrid grid() const { return {w,h,mirror}; }
+    using Taps = kt::SkyGrid::Taps;
+    Taps taps(double theta, double phi) const { return grid().taps(theta,phi); }
 
-    // HDR sky: linear radiance times sky_exposure, bilinear like sample().
     void sample_light(double theta, double phi, double out[3]) const {
         out[0] = out[1] = out[2] = 0.0;
         if (light.empty()) return;
-        const Taps t = taps(theta, phi);
-        auto at = [&](int u, int v) { return light.data() + 3*(size_t(clamp(v,0,h-1))*w + clamp(u,0,w-1)); };
-        auto lp = [](double a, double b, double f) { return a + f*(b-a); };
-        for (int k = 0; k < 3; ++k)
-            out[k] = sky_exposure * lp(lp(at(t.u0,t.v0)[k], at(t.u1,t.v0)[k], t.fu),
-                                       lp(at(t.u0,t.v1)[k], at(t.u1,t.v1)[k], t.fu), t.fv);
+        grid().sample(light.data(),theta,phi,out);
+        for (int k=0; k<3; ++k) out[k] *= sky_exposure;
     }
     void sample_light_footprint(double theta, double phi, double dth_a, double dph_a,
                                 double dth_b, double dph_b,
@@ -104,11 +87,7 @@ struct BackgroundImage {
     // theta -> -theta, across the south theta -> 2 pi - theta, and in both
     // cases the longitude turns by pi. Clamping theta instead smeared the
     // image's top or bottom row over it.
-    static void sphere_wrap(double& theta, double& phi) {
-        theta = std::fmod(theta, 2.0*M_PI);
-        if (theta < 0.0) theta += 2.0*M_PI;
-        if (theta > M_PI) { theta = 2.0*M_PI - theta; phi += M_PI; }
-    }
+    static void sphere_wrap(double& theta, double& phi) { kt::SkyGrid::wrap(theta,phi); }
 
     // Averages the lookup over the beam's footprint on the celestial sphere.
     // The background is a resolved texture, so what the bundle gives it is a
@@ -138,34 +117,8 @@ struct BackgroundImage {
 
     RGB sample(double theta, double phi) const {
         if (px.empty()) return {0,0,0};
-        sphere_wrap(theta, phi);
-        double pw = std::fmod(phi, 2.0*M_PI);
-        if (pw < 0) pw += 2.0*M_PI;
-        // Texel i covers [i, i+1)/w with its centre at (i + 0.5)/w: the convention
-        // of the Metal sampler (repeat in u, clamp in v). Scaling by (w-1) instead
-        // put CPU and GPU up to half a texel apart across the sky and left a
-        // one-texel jump at phi = 2pi.
-        double u = pw / (2.0*M_PI);
-        if (mirror) u = (u < 0.5) ? 2.0*u : 2.0 - 2.0*u;   // 0 -> 1 -> 0 around the sky
-        const double uf = u * w - 0.5;
-        const double vf = clamp(theta / M_PI, 0.0, 1.0) * h - 0.5;
-        const double uf0 = std::floor(uf), vf0 = std::floor(vf);
-        int u0 = int(uf0), u1 = u0 + 1;
-        if (mirror) {   // the turning points meet themselves, not the other edge
-            u0 = clamp(u0, 0, w - 1); u1 = clamp(u1, 0, w - 1);
-        } else {
-            u0 %= w; if (u0 < 0) u0 += w;
-            u1 = (w > 1) ? ((u0 + 1) % w) : 0;
-        }
-        const int v0 = int(vf0), v1 = v0 + 1;   // at() clamps v to the edge rows
-        const double fu = uf - uf0, fv = vf - vf0;
-        auto at=[&](int u,int v)->const uint8_t*{
-            return px.data()+3*(clamp(v,0,h-1)*w+clamp(u,0,w-1));
-        };
-        auto lp=[](double a,double b,double t){return a+t*(b-a);};
-        double R=lp(lp(at(u0,v0)[0],at(u1,v0)[0],fu),lp(at(u0,v1)[0],at(u1,v1)[0],fu),fv);
-        double G=lp(lp(at(u0,v0)[1],at(u1,v0)[1],fu),lp(at(u0,v1)[1],at(u1,v1)[1],fu),fv);
-        double B=lp(lp(at(u0,v0)[2],at(u1,v0)[2],fu),lp(at(u0,v1)[2],at(u1,v1)[2],fu),fv);
-        return {(uint8_t)R,(uint8_t)G,(uint8_t)B};
+        double out[3];
+        grid().sample(px.data(),theta,phi,out);
+        return {uint8_t(out[0]),uint8_t(out[1]),uint8_t(out[2])};
     }
 };

@@ -153,9 +153,12 @@ void ring_refinement() {
     auto render = [&](int k) {
         ColorParams cp; cp.palette = DiskPalette::INTERSTELLAR; cp.ring_refine = k;
         std::vector<GeoPixel> geo;
-        auto img = render_image(W, H, fp, bg, false, RaySolverMode::STANDARD, CoordinateChart::BL,
-                                Integrator::RK4_DOUBLING, ctl, 1, 1.0, 0, 0, IntersectionMode::HERMITE,
-                                0, false, false, false, cp, &geo);
+        RenderOptions options;
+        options.ctl = ctl;
+        options.chart = CoordinateChart::BL;
+        options.cp = cp;
+        options.geo_out = &geo;
+        auto img = render_image(W, H, fp, bg, options);
         return std::make_pair(img, geo);
     };
     const auto [i1, g1] = render(1);

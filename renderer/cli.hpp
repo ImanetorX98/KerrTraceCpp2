@@ -36,6 +36,7 @@ static int run_cli(int argc, char** argv) {
     bool debug_elliptic=false;
     int  custom_w=0, custom_h=0;
     Integrator intg=Integrator::RK4_DOUBLING;
+    bool explicit_integrator = false, explicit_tol = false;
     IntegratorControls int_ctl{};
     int camera_spp = 1;
     bool gpu_fp64 = false;
@@ -55,6 +56,9 @@ static int run_cli(int argc, char** argv) {
 
     // ── Wormhole params ───────────────────────────────────────
     Spacetime arg_spacetime = Spacetime::KNDS;
+    WormholeDisk wh_disks[2];
+    bool wh_teo = false, wh_spherical = false, spin_given = false;
+    double wh_spin = 0;
     double arg_wh_rho    = 1.0;   // throat areal radius ρ
     double arg_wh_a      = 0.01;  // half tunnel length a
     double arg_wh_M      = 1.0;   // lensing parameter M
@@ -129,10 +133,17 @@ static int run_cli(int argc, char** argv) {
 
         // Resolution
         if (arg=="--bundles")  use_bundles=true;
-        if (arg=="--dopri5")   intg=Integrator::DOPRI5;
+        if (arg=="--dopri5" || arg=="--rk4") {
+            explicit_integrator = true;
+            intg = arg=="--dopri5" ? Integrator::DOPRI5 : Integrator::RK4_DOUBLING;
+        }
+        if (arg=="--kokkos-rays") int_ctl.kokkos_rays = true;
         if (arg=="--max-steps" && i+1<argc) int_ctl.max_steps = std::max(1, std::stoi(argv[++i]));
         if ((arg=="--step-init" || arg=="--step-size") && i+1<argc) int_ctl.step_init = std::stod(argv[++i]);
-        if ((arg=="--integrator-tol" || arg=="--tol") && i+1<argc) int_ctl.tol = std::stod(argv[++i]);
+        if ((arg=="--integrator-tol" || arg=="--tol") && i+1<argc) {
+            explicit_tol = true;
+            int_ctl.tol = std::stod(argv[++i]);
+        }
         if ((arg=="--camera-spp" || arg=="--spp") && i+1<argc) camera_spp = std::max(1, std::stoi(argv[++i]));
         if (arg=="--semi-analytic" || arg=="--elliptic") solver_mode=RaySolverMode::SEMI_ANALYTIC;
         if (arg=="--elliptic-closed") solver_mode=RaySolverMode::ELLIPTIC_CLOSED;
@@ -361,6 +372,46 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--ring-taper-sigma" && i+1<argc) cp.radial_ring_taper_sigma = std::max(1e-6, std::stod(argv[++i]));
 
         // Wormhole
+        if (arg=="--wh-disk-a" || arg=="--wh-disk-b") {
+            if (i+11>=argc) throw std::invalid_argument("Expected palette rin rout gain opacity K speed rings sectors sigma turbulence");
+            auto& d=wh_disks[arg=="--wh-disk-b"];
+            d.enabled=true;
+            const std::string palette=argv[++i];
+            if (palette=="blackbody") d.palette=DiskPalette::BLACKBODY;
+            else if (palette=="stratified") d.palette=DiskPalette::STRATIFIED;
+            else if (palette=="interstellar") d.palette=DiskPalette::INTERSTELLAR;
+            else throw std::invalid_argument("Invalid wormhole palette");
+            auto number=[&](double low,double high) {
+                std::string token=argv[++i];
+                size_t used=0;
+                double v=std::stod(token,&used);
+                if (used!=token.size() || !std::isfinite(v) || v<low || v>high)
+                    throw std::invalid_argument("Invalid wormhole disk value: "+token);
+                return v;
+            };
+            d.inner=number(.01,1000); d.outer=number(.01,1000);
+            d.brightness=number(0,100); d.opacity=number(0,1);
+            d.temperature=number(800,40000); d.speed=number(-.95,.95);
+            double rings=number(1,512), sectors=number(1,2048);
+            if (rings!=std::floor(rings) || sectors!=std::floor(sectors))
+                throw std::invalid_argument("Expected integral rings and sectors");
+            d.rings=int(rings); d.sectors=int(sectors);
+            d.sigma=number(.05,3); d.turbulence=number(0,5);
+            continue;
+        }
+        if (arg=="--wh-metric") {
+            if (++i>=argc || (std::string(argv[i])!="teo-spherical" && std::string(argv[i])!="teo" && std::string(argv[i])!="dneg"))
+                throw std::invalid_argument("Expected --wh-metric dneg, teo-spherical or teo");
+            wh_spherical = std::string(argv[i])=="teo-spherical";
+            wh_teo = wh_spherical || std::string(argv[i])=="teo";
+            continue;
+        }
+        if (arg=="--wh-spin") {
+            if (++i>=argc) throw std::invalid_argument("Missing --wh-spin");
+            wh_spin = std::stod(argv[i]);
+            spin_given = true;
+            continue;
+        }
         if (arg=="--wormhole")                   arg_spacetime = Spacetime::DNEG_WORMHOLE;
         if (arg=="--wh-throat" && i+1<argc)      arg_wh_rho   = std::stod(argv[++i]);
         if (arg=="--wh-lensing"&& i+1<argc)      arg_wh_M     = std::stod(argv[++i]);
@@ -476,9 +527,24 @@ static int run_cli(int argc, char** argv) {
     }
     const BackgroundImage* bg_b = bg_b_img.px.empty() ? nullptr : &bg_b_img;
 
+    for (const auto& disk:wh_disks) if (disk.enabled) {
+        if (arg_spacetime!=Spacetime::DNEG_WORMHOLE || int_ctl.kokkos_rays ||
+            geo_only || !geo_file.empty() || !npy_prefix.empty() || cp.gpu_geometry)
+            throw std::invalid_argument("Wormhole disks require --wormhole on CPU without geometry export");
+        if (!(arg_wh_rho>0 && disk.inner>arg_wh_rho && disk.outer>disk.inner))
+            throw std::invalid_argument("Expected throat < inner radius < outer radius");
+    }
+    if ((spin_given && !wh_teo) || (wh_teo && arg_spacetime != Spacetime::DNEG_WORMHOLE)
+        || !std::isfinite(wh_spin) || std::abs(wh_spin)>1
+        || (wh_teo && (!std::isfinite(arg_wh_rho) || arg_wh_rho<=0)))
+        throw std::invalid_argument("Teo requires --wormhole --wh-metric teo, positive throat and spin in [-1,1]");
     // ── Derived constants ────────────────────────────────────
     const double M_bh=1.0;
     const double Q_bh=arg_Q, Lam=arg_Lam;
+    if (int_ctl.kokkos_rays && use_bundles &&
+        (chart != CoordinateChart::BL || arg_spacetime != Spacetime::KNDS ||
+         cp.white_hole || cp.bundle_edge_geometry || intg == Integrator::DOPRI5))
+        throw std::runtime_error("Kokkos bundles require --bl --rk4, no white hole or --bundle-edge-geometry");
     if (cp.white_hole) {
         if (arg_spacetime != Spacetime::KNDS || std::abs(Q_bh) > 1e-15 || std::abs(Lam) > 1e-15) {
             std::cerr << "Error: --white-hole needs a Kerr hole (no --wormhole, --charge or --lambda)\n";
@@ -520,6 +586,23 @@ static int run_cli(int argc, char** argv) {
                         : use_bundles ? "bundles" : "trace";
 
     // ── COLOR-ONLY mode ──────────────────────────────────────
+    if (int_ctl.kokkos_rays) {
+#ifndef KT_USE_KOKKOS
+        throw std::runtime_error("--kokkos-rays requires -DKERRTRACE_KOKKOS=ON");
+#else
+        if (chart == CoordinateChart::KS && std::abs(Lam) > 1e-15)
+            throw std::runtime_error("Kokkos KS requires Lambda=0; use --gks or --bl");
+        if (arg_spacetime == Spacetime::DNEG_WORMHOLE &&
+            (solver_mode != RaySolverMode::STANDARD || Q_bh != 0 || Lam != 0))
+            throw std::runtime_error("Kokkos wormhole requires standard wormhole integration without charge or Lambda");
+        if (color_only ||
+            select_solver_mode(solver_mode, use_bundles, resolve_runtime_chart_cpu(chart, Lam, use_bundles),
+                               Q_bh, Lam).fallback ||
+            (arg_spacetime == Spacetime::DNEG_WORMHOLE && cp.ring_refine > 1) || intersection_mode != IntersectionMode::HERMITE)
+            throw std::runtime_error("--kokkos-rays requires a compatible solver/chart, Hermite, no wormhole ring refinement");
+        std::cerr << "Experimental Kokkos rays: " << Kokkos::DefaultExecutionSpace::name() << "\n";
+#endif
+    }
     if (color_only) {
         if (geo_file.empty()) {
             std::cerr << "Error: --color-only requires a .kgeo file path\n";
@@ -594,8 +677,17 @@ static int run_cli(int argc, char** argv) {
             eff = CoordinateChart::BL;
         return eff;
     };
-    const BackendRequest backend_request{arg_spacetime, chart, solver_mode, intg, use_bundles,
+    BackendRequest backend_request{arg_spacetime, chart, solver_mode, intg, use_bundles,
                                          Q_bh, Lam, gpu_fp64, geo_only || !geo_file.empty() || !npy_prefix.empty()};
+    // Plan first: a CPU default must never disqualify an eligible GPU.
+    if (arg_spacetime == Spacetime::KNDS && chart == CoordinateChart::KS &&
+        solver_mode == RaySolverMode::STANDARD && !use_bundles &&
+        std::abs(Q_bh) <= 1e-15 && std::abs(Lam) <= 1e-15 &&
+        std::string(planned_backend(backend_request, cp, geo_only)) == "cpu") {
+        if (!explicit_integrator) intg = Integrator::DOPRI5;
+        if (!explicit_tol && intg == Integrator::DOPRI5) int_ctl.tol = 1e-9;
+        backend_request.intg = intg;
+    }
     auto integration_mode_tag = [&]()->std::string {
         const CoordinateChart eff_chart = effective_chart_for_naming(chart);
         const char* out_chart_tag = (chart == CoordinateChart::GKS)
@@ -615,29 +707,46 @@ static int run_cli(int argc, char** argv) {
             return tag;
         }
 
-        // Standard solver: CPU KS is RK4-only; GPU KS can expose DOPRI5.
-        bool ks_uses_rk4 = (eff_chart == CoordinateChart::KS);
-#if defined(USE_METAL)
-        if (plan_metal(backend_request, cp).can_use_gpu) ks_uses_rk4 = false;
-#endif
-        const char* intg_tag = (ks_uses_rk4 || intg == Integrator::RK4_DOUBLING)
-            ? "rk4"
-            : "dopri5";
+        const char* intg_tag = intg == Integrator::RK4_DOUBLING ? "rk4" : "dopri5";
         return std::string(out_chart_tag) + "-standard-" + intg_tag;
     };
     const std::string mode_tag = integration_mode_tag();
-    const std::string backend_tag = planned_backend(backend_request, cp, geo_only);
+    const std::string backend_tag = int_ctl.kokkos_rays ? ray_backend_label(int_ctl)
+        : planned_backend(backend_request, cp, geo_only);
     const std::string fp64_tag = gpu_fp64 ? "_gpufp64req" : "";
     const std::string spp_tag = (camera_spp > 1) ? ("_spp" + std::to_string(camera_spp)) : "";
     const std::string mode_backend_tag = mode_tag + "_" + backend_tag + fp64_tag + spp_tag;
 
     // ── SINGLE FRAME mode / BAKE mode ───────────────────────────
+    RenderOptions options;
+    options.use_bundles = use_bundles;
+    options.solver_mode = solver_mode;
+    options.chart = chart;
+    options.intg = intg;
+    options.ctl = int_ctl;
+    options.camera_spp = camera_spp;
+    options.M_bh = M_bh;
+    options.Q_bh = Q_bh;
+    options.Lam = Lam;
+    options.intersection_mode = intersection_mode;
+    options.metal_kernel_mode = metal_kernel_mode;
+    options.gpu_fp64 = gpu_fp64;
+    options.elliptic_fallback_black = elliptic_fallback_black;
+    options.anti_fireflies = anti_fireflies;
+    options.cp = cp;
+    options.debug_elliptic = debug_elliptic;
+    options.bg_b = bg_b;
+
     if (!anim_mode) {
         FrameParams fp;
         fp.a=arg_a; fp.theta=arg_theta; fp.phi=arg_phi; fp.disk_sense=arg_disk_sense;
         fp.r_obs=base_r_obs*M_bh; fp.disk_out=arg_disk_out*M_bh;
         fp.fov=arg_fov;
         fp.spacetime   = arg_spacetime;
+        std::copy_n(wh_disks,2,fp.wh_disks);
+        fp.wh_teo = wh_teo;
+        fp.wh_spherical = wh_spherical;
+        fp.wh_spin = wh_spin;
         fp.wh_rho      = arg_wh_rho;
         fp.wh_a_tunnel = arg_wh_a;
         fp.wh_M_lens   = arg_wh_M;
@@ -657,12 +766,7 @@ static int run_cli(int argc, char** argv) {
                 fp.theta = bake_theta;
                 fp.phi   = bake_phi;
 
-                auto image = render_image(W, H, fp, bg, use_bundles, solver_mode, chart, intg,
-                                          int_ctl, camera_spp, M_bh, Q_bh, Lam,
-                                          intersection_mode, metal_kernel_mode, gpu_fp64,
-                                          elliptic_fallback_black, anti_fireflies, cp,
-                                          nullptr, debug_elliptic,
-                                          0.0, 0.0, bg_b);
+                auto image = render_image(W, H, fp, bg, options);
 
                 std::cout << "Backend used: " << last_render_backend << "\n";
                 const std::string actual_mode_backend = mode_tag + "_" + last_render_backend + fp64_tag + spp_tag;
@@ -680,7 +784,8 @@ static int run_cli(int argc, char** argv) {
 
         const bool is_wormhole = (fp.spacetime == Spacetime::DNEG_WORMHOLE);
         if (is_wormhole) {
-            std::cout << "DNEG Wormhole  ρ=" << fp.wh_rho
+            if (wh_teo) std::cout << (wh_spherical ? "Teo spherical" : "Teo original") << " Wormhole spin=" << wh_spin << " rho=" << fp.wh_rho << " l_obs=" << fp.r_obs << "\n";
+            else std::cout << "DNEG Wormhole  ρ=" << fp.wh_rho
                       << " a=" << fp.wh_a_tunnel
                       << " M_lens=" << fp.wh_M_lens << "\n"
                       << "  throat_r=" << fp.wh_rho
@@ -734,11 +839,14 @@ static int run_cli(int argc, char** argv) {
             // traces it; the colour it also makes is dropped.
             KGeoMeta meta;
             std::vector<GeoPixel> geo;
-            const char* geo_backend = "cpu";
+            const char* geo_backend = ray_backend_label(int_ctl);
             if (backend_tag == "gpu-metal-geo") {
-                render_image(W, H, fp, bg, use_bundles, solver_mode, chart, intg, int_ctl, 1,
-                             M_bh, Q_bh, Lam, intersection_mode, metal_kernel_mode, gpu_fp64,
-                             elliptic_fallback_black, anti_fireflies, cp, &geo);
+                auto geometry = options;
+                geometry.camera_spp = 1;
+                geometry.geo_out = &geo;
+                geometry.debug_elliptic = false;
+                geometry.bg_b = nullptr;
+                render_image(W, H, fp, bg, geometry);
                 geo_backend = last_render_backend;
                 KNdSMetric g_tmp(M_bh, fp.a, Q_bh, Lam, fp.disk_sense);
                 meta = KGeoMeta{(uint32_t)W, (uint32_t)H, M_bh, fp.a, Q_bh, Lam,
@@ -773,13 +881,8 @@ static int run_cli(int argc, char** argv) {
         } else {
             // Full render (Phase 1 + Phase 2, optionally save .kgeo)
             std::vector<GeoPixel> geo;
-            auto image = render_image(W, H, fp, bg, use_bundles, solver_mode, chart, intg,
-                                      int_ctl, camera_spp, M_bh, Q_bh, Lam,
-                                      intersection_mode, metal_kernel_mode, gpu_fp64,
-                                      elliptic_fallback_black, anti_fireflies, cp,
-                                      (geo_file.empty() && npy_prefix.empty()) ? nullptr : &geo,
-                                      debug_elliptic,
-                                      0.0, 0.0, bg_b);
+            if (!geo_file.empty() || !npy_prefix.empty()) options.geo_out = &geo;
+            auto image = render_image(W, H, fp, bg, options);
             double elapsed=get_time()-t0;
             std::cout << "Time: " << elapsed << "s  ("
                       << std::fixed << std::setprecision(1)
@@ -887,12 +990,17 @@ static int run_cli(int argc, char** argv) {
                     ? phi_start+360.0*anim_orbits*phase
                     : lerp_angle(phi_start,phi_end,t);
         fp.spacetime   = arg_spacetime;
+        std::copy_n(wh_disks,2,fp.wh_disks);
+        fp.wh_teo = wh_teo;
+        fp.wh_spherical = wh_spherical;
+        fp.wh_spin = wh_spin;
         fp.wh_rho      = arg_wh_rho;
         fp.wh_a_tunnel = arg_wh_a;
         fp.wh_M_lens   = arg_wh_M;
         fp.wh_look_deg = arg_wh_look;
         fp.wh_sky_dist = arg_wh_sky;
 
+        fp.wh_time = double(frame)/std::max(1,anim_fps);
         double t_frame=get_time();
         std::cout<<"Frame "<<(frame+1)<<"/"<<anim_frames
                  <<"  θ="<<std::fixed<<std::setprecision(1)<<fp.theta
@@ -900,11 +1008,7 @@ static int run_cli(int argc, char** argv) {
                  <<"°  r="<<std::setprecision(2)<<fp.r_obs
                  <<"  a="<<std::setprecision(4)<<fp.a<<" ...\n"<<std::flush;
 
-        auto image=render_image(W,H,fp,bg,use_bundles,solver_mode,chart,intg,
-                                int_ctl, camera_spp, M_bh,Q_bh,Lam,
-                                intersection_mode,metal_kernel_mode,gpu_fp64,
-                                elliptic_fallback_black,anti_fireflies,cp,nullptr,debug_elliptic,
-                                0.0, 0.0, bg_b);
+        auto image=render_image(W, H, fp, bg, options);
         std::cout << "Backend used: " << last_render_backend << "\n";
         write_png(fname,image,W,H);
 

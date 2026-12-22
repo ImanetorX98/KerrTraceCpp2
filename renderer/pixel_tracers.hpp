@@ -41,14 +41,12 @@ static inline void finish_knds_pixel(GeoPixel& pix, bool debug_elliptic) {
     if (!debug_elliptic) pix._pad[0] = 0;
 }
 
-static inline uint8_t ring_order_byte(int n) {
+static KT_RAY_INLINE uint8_t ring_order_byte(int n) {
     return uint8_t(n < 0 ? 0 : n > 255 ? 255 : n);
 }
 
-static inline void store_single_ray(const TraceResult& res, GeoPixel& pix) {
-    pix.outcome   = (res.out==Outcome::DISK_HIT)  ? 1
-                  : (res.out==Outcome::HORIZON)    ? 2
-                  : (res.out==Outcome::ESCAPED_B)  ? 3 : 0;
+static KT_RAY_INLINE void store_single_ray(const TraceResult& res, GeoPixel& pix) {
+    pix.outcome = static_cast<uint8_t>(res.out);
     pix.r         = (float)res.r;
     pix.redshift  = (float)res.redshift;
     pix.magnif    = 1.0f;
@@ -60,8 +58,7 @@ static inline void store_single_ray(const TraceResult& res, GeoPixel& pix) {
     pix.phi_esc   = (float)res.phi_esc;
     pix.ring_order = (res.out == Outcome::DISK_HIT) ? ring_order_byte(res.ring_order) : 0;
     if (res.out == Outcome::DISK_HIT) {
-        pix._pad[1] = (res.behind_out == Outcome::ESCAPED_B) ? 3
-                    : (res.behind_out == Outcome::HORIZON)   ? 2 : 0;
+        pix._pad[1] = static_cast<uint8_t>(res.behind_out);
     } else {
         pix._pad[1] = 0;
     }
@@ -75,13 +72,22 @@ static inline void store_single_ray(const TraceResult& res, GeoPixel& pix) {
 
 // ── Ray bundle (Jacobi field + footprint) ────────────────────
 struct BundlePixelTracer {
-    const KndsFrameSetup& f;
+    kt::RayCamera camera;
+    kt::MetricMath metric;
+    double observer_ut, horizon, sense, rin, rout, escape, ox, oy;
+    IntegratorControls controls;
     DiskTransparency disk_transp;
 
-    void operator()(int px, int py, GeoPixel& pix) const {
-        auto res = trace_bundle(px, py, f.cam, f.g, f.r_disk_in, f.r_disk_out, f.r_escape,
-                                f.ctl.max_steps, f.ctl.step_init, f.ctl.tol,
-                                f.pixel_offset_x, f.pixel_offset_y, disk_transp);
+    BundlePixelTracer(const KndsFrameSetup& f, const DiskTransparency& transparency)
+        : camera(f.cam.ray_camera()), metric{f.g.M,f.g.a,f.g.Q,f.g.Lambda},
+          observer_ut(f.g.static_observer_ut(camera.r_obs,camera.theta_obs)),
+          horizon(f.g.r_horizon()), sense(f.g.orbit_sign()), rin(f.r_disk_in),
+          rout(f.r_disk_out), escape(f.r_escape), ox(f.pixel_offset_x), oy(f.pixel_offset_y),
+          controls(f.ctl), disk_transp(transparency) {}
+
+    KT_RAY_INLINE void operator()(int px, int py, GeoPixel& pix) const {
+        const auto res = trace_bundle_core(px, py, observer_ut, horizon, sense, camera, metric,
+            rin, rout, escape, controls.max_steps, controls.step_init, controls.tol, ox, oy, disk_transp);
         pix.outcome   = res.disk_hit ? 1 : res.horizon ? 2 : 0;
         pix.r         = res.disk_hit ? (float)res.r_hit : 0.0f;
         pix.redshift  = (float)res.redshift;
@@ -106,7 +112,7 @@ struct BundlePixelTracer {
             pix.theta_esc = (float)res.behind_theta;
             pix.phi_esc   = (float)res.behind_phi;
         }
-        finish_knds_pixel(pix, f.debug_elliptic);
+        pix._pad[0] = 0;
     }
 };
 
@@ -168,14 +174,21 @@ struct EllipticPixelTracer {
 
 // ── Kerr-Schild Cartesian, numerical ─────────────────────────
 struct KsPixelTracer {
-    const KndsFrameSetup& f;
-    Integrator intg;
+    kt::KsFrame frame;
+    const KNdSMetric& metric;
+    const ColorParams* palette;
+    bool debug;
+
+    KsPixelTracer(const KndsFrameSetup& f, Integrator method)
+        : frame{f.cam.ray_camera(), {f.g.M, f.g.a, f.g.Q, f.g.Lambda},
+                f.r_disk_in, f.r_disk_out, f.r_escape, f.pixel_offset_x, f.pixel_offset_y,
+                f.ctl, method}, metric(f.g), palette(f.cp_ptr), debug(f.debug_elliptic) {}
 
     void operator()(int px, int py, GeoPixel& pix) const {
-        auto s = f.cam.pixel_ray(px, py, f.g, f.pixel_offset_x, f.pixel_offset_y);
-        store_single_ray(trace_single_ks(s, f.g, f.r_disk_in, f.r_disk_out, f.r_escape,
-                                         intg, f.ctl, f.cp_ptr), pix);
-        finish_knds_pixel(pix, f.debug_elliptic);
+        const auto s = frame.initial_ray(px, py);
+        store_single_ray(trace_single_ks(s, metric, frame.r_disk_in, frame.r_disk_out, frame.r_escape,
+                                         frame.integrator, frame.controls, palette), pix);
+        finish_knds_pixel(pix, debug);
     }
 };
 
@@ -209,23 +222,15 @@ struct WormholePixelTracer {
     WormholeCamera cam;
     DnegParams dp;
     double escape_radius;
-    const IntegratorControls& ctl;
+    IntegratorControls ctl;
     double pixel_offset_x, pixel_offset_y;
 
-    void operator()(int px, int py, GeoPixel& pix) const {
+    KT_RAY_INLINE void operator()(int px, int py, GeoPixel& pix) const {
         WormholeState s = cam.pixel_ray(px, py, dp, pixel_offset_x, pixel_offset_y);
         TraceResult res = trace_single_wormhole(s, dp, escape_radius, ctl);
 
-        pix.outcome   = (res.out == Outcome::ESCAPED_B) ? 3 : 0;
-        pix.r         = (float)res.r;
-        pix.redshift  = 1.0f;
-        pix.magnif    = 1.0f;
-        pix.coverage  = 1.0f;
-        pix.sky_dth_a = pix.sky_dph_a = pix.sky_dth_b = pix.sky_dph_b = 0.0f;
-        pix.phi_disk  = 0.0f;
-        pix.theta_esc = (float)res.theta_esc;
-        pix.phi_esc   = (float)res.phi_esc;
-        pix._pad[0]   = pix._pad[1] = pix.ring_order = 0;
+        store_single_ray(res, pix);
+        pix._pad[0] = 0;
     }
 };
 
@@ -253,7 +258,7 @@ static WormholePixelTracer make_wormhole_tracer(
     }
     return WormholePixelTracer{
         WormholeCamera(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H, fp.wh_look_deg),
-        DnegParams{fp.wh_rho, fp.wh_a_tunnel, fp.wh_M_lens},
+        DnegParams{fp.wh_rho, fp.wh_a_tunnel, fp.wh_M_lens, fp.wh_teo, fp.wh_spin, fp.wh_spherical},
         escape_radius, ctl, pixel_offset_x, pixel_offset_y};
 }
 
@@ -263,13 +268,14 @@ using PixelTracer = std::variant<BundlePixelTracer, EllipticPixelTracer, KsPixel
 // The hot loop, instantiated once per tracer type.
 template<class Tracer>
 static std::vector<GeoPixel> trace_rows(int W, int H, const Tracer& tracer) {
-    std::vector<GeoPixel> geo(W*H);
+    std::vector<GeoPixel> geo(size_t(W)*size_t(H));
+    const auto pixels = kt::host_view(geo.data(), geo.size());
     std::atomic<int> rows_done{0};
     const double t0 = get_time();
     std::mutex progress_mu;
 
     parallel_rows(H, [&](int py) {
-        for (int px = 0; px < W; ++px) tracer(px, py, geo[py*W+px]);
+        for (int px = 0; px < W; ++px) tracer(px, py, pixels[py*W+px]);
         int done = ++rows_done;
         if (done%4==0 || done==H) {
             std::lock_guard<std::mutex> lk(progress_mu);
@@ -280,20 +286,38 @@ static std::vector<GeoPixel> trace_rows(int W, int H, const Tracer& tracer) {
     return geo;
 }
 
+// Count after the worker fence, including failed continuations through the disk.
+static void report_trace_failures(const std::vector<GeoPixel>& pixels) {
+    size_t exhausted = 0, failed = 0;
+    for (const auto& p : pixels) {
+        const auto code = trace_status(p);
+        exhausted += code == GEO_STEP_LIMIT;
+        failed += code == GEO_NUMERIC_FAILURE;
+    }
+    if (exhausted || failed)
+        std::cerr << "Trace diagnostics: rays=" << pixels.size()
+                  << " max_steps=" << exhausted << " numerical_failure=" << failed << "\n";
+}
+
 // The one runtime dispatch of phase 1: picks the instantiation for this frame.
 static std::vector<GeoPixel> trace_frame(int W, int H, const PixelTracer& tracer) {
-    return std::visit([&](const auto& t) { return trace_rows(W, H, t); }, tracer);
+    auto pixels = std::visit([&](const auto& t) { return trace_rows(W, H, t); }, tracer);
+    report_trace_failures(pixels);
+    return pixels;
 }
 
 // Only the listed pixels (flat indices into a W-wide frame), in list order.
 static std::vector<GeoPixel> trace_pixel_list(int W, const PixelTracer& tracer,
                                               const std::vector<uint32_t>& pixels) {
     std::vector<GeoPixel> out(pixels.size());
+    const auto indices = kt::host_view(pixels.data(), pixels.size());
+    const auto result = kt::host_view(out.data(), out.size());
     std::visit([&](const auto& t) {
         parallel_rows(int(pixels.size()), [&](int i) {
-            const uint32_t flat = pixels[size_t(i)];
-            t(int(flat % uint32_t(W)), int(flat / uint32_t(W)), out[size_t(i)]);
+            const uint32_t flat = indices[size_t(i)];
+            t(int(flat % uint32_t(W)), int(flat / uint32_t(W)), result[size_t(i)]);
         });
     }, tracer);
+    report_trace_failures(out);
     return out;
 }

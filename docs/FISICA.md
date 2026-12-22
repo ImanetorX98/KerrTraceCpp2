@@ -252,3 +252,73 @@ equation (`kerrtrace.ring_order`).
 - Luminet (2019) — History of BH imaging
 - Chan et al. (2013) — GRay: GPU ray-tracing
 - James, von Tunzelmann, Franklin & Thorne (2015) — wormhole DNEG (non in `sources/`: arXiv:1502.03809)
+
+### Wormhole rotante: Teo
+
+Con `--wormhole` il default resta DNEG. Aggiungere `--wh-metric teo`
+per l'esempio di Teo (1998), eq. 26 e 28, oppure `--wh-metric teo-spherical`
+per la variante con N=K=1. In entrambi i casi b=ρ, ω=2J/r³ e
+`--wh-spin` indica J/ρ² (intervallo applicativo [-1,1]). A spin zero
+le varianti coincidono fra loro, non con DNEG. La camera Teo integra
+verso il passato con energia locale unitaria in un riferimento non rotante.
+
+Il passo RK4 adattivo può superare 50 solo per Teo in uscita, oltre 40ρ.
+La stima di errore per raddoppio di passo resta attiva. Il tratto finale
+viene limitato in base alla distanza residua dalla sfera celeste.
+
+**Limitazioni numeriche** (misurate il 22 dicembre 2026 con `tools/audit_teo.py`,
+riferimento SciPy DOP853 a rtol 1e-11, varianti `teo` e `teo-spherical`, J/ρ²
+fino a 0,9, camere a 15, 1,5 e −0,7 ρ e 57°–100°):
+
+- **Esito** (universo A o B): uguale al riferimento in tutti i raggi controllati,
+  anche alla tolleranza di anteprima. Il bordo della cattura si sposta al più di
+  0,0012 px.
+- **Direzione del cielo**, scarto massimo dal riferimento sui raggi critici
+  vicino alla gola: 1,5e-5 px a `--tol 1e-11`, 0,05 px a 1e-7 (default della
+  CLI), **1,8 px a 2e-5** (default dell'interfaccia e delle anteprime). Per
+  un'immagine finale di Teo dall'interfaccia conviene abbassare la tolleranza a
+  1e-7.
+- **Campo debole**: deflessione media e separazione progrado/retrogrado seguono
+  Ono et al. (2018, eq. 21–22) entro il 3–4% a b = 20 ρ e l'1% da b = 50 ρ;
+  lo scarto residuo è l'ordine successivo dello sviluppo.
+- **Modello**: b = ρ e ω = 2J/r³ sono fissati (l'esempio di Teo, non una
+  famiglia); lo spin è limitato a [−1, 1] per scelta applicativa. Non è derivato
+  da una sorgente di materia né studiato per stabilità.
+- **Backend**: CPU e Kokkos. Metal e CUDA standard non hanno il wormhole e
+  ripiegano sulla CPU.
+
+Confronto CPU/Kokkos con Pillow, sfondi 3 e 5 e camera a 15:
+
+```sh
+OMP_NUM_THREADS=4 python3 tools/benchmark_kokkos.py ./build-kokkos-openmp/app/kerr_tracer --teo --backend OpenMP --size 1280 720 --runs 3
+```
+
+### Dischi del wormhole (CPU)
+
+In Scene > Wormhole, "Dischi di accrescimento" offre Nessuno, Solo A
+(ℓ positivo), Solo B (ℓ negativo), Entrambi. Le etichette A/B non seguono
+l'osservatore. Il default senza dischi mantiene il tracciamento precedente.
+Esempio per DNEG o, aggiungendo --wh-metric teo-spherical --wh-spin 0.1, Teo:
+
+```sh
+build_rcpu/kerr_tracer --wormhole --720p --theta 80 --r-obs 15 --fov 30 \
+  --bg assets/backgrounds/sfondo3.jpg --bg-b assets/backgrounds/sfondo5.jpg \
+  --wh-disk-a interstellar 1.5 6 2 0.7 5000 0.35 32 128 0.5 1 \
+  --wh-disk-b blackbody 1.5 6 2 1 14000 -0.35 32 128 0.5 1
+```
+
+Ordine: palette (blackbody, stratified, interstellar), r_in, r_out,
+luminosità, opacità, temperatura in K, velocità locale firmata in unità di c,
+corone, settori, sigma e turbolenza. Vale ρ < r_in < r_out in raggio
+areale, non in distanza propria. Per le palette artistiche la temperatura
+modula la tinta. Corone, settori e sigma valgono per Stratificata;
+turbolenza per Interstellar. Il modello prescrive v=v_in sqrt(r_in/r)
+nel riferimento localmente non rotante. Sul piano equatoriale N=K=1,
+Ω=ω+v/r e g=sqrt(1-v²)/(-E+ΩL) per un raggio diretto nel passato
+normalizzato alla camera. Per DNEG si usa -E=1 e ω=0.
+Non è una soluzione idrodinamica né una derivazione dell'ISCO.
+La fase delle texture usa il tempo del frame, non ritardi di propagazione.
+
+Ogni attraversamento del piano equatoriale viene composto in ordine
+di profondità. Il rendering è CPU senza esportazione .kgeo/NPY né
+ricolorazione: il buffer geometrico storico non registra questa sequenza.

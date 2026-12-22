@@ -66,10 +66,12 @@ int main() {
     ColorParams cp; cp.palette = DiskPalette::INTERSTELLAR;
     const auto chart = CoordinateChart::KS;
 
-    const auto ref = render_reference_grid(8, W, H, fp, bg, RaySolverMode::STANDARD, chart,
-                                           Integrator::RK4_DOUBLING, ctl, 1, 0, 0, cp);
-    const auto ref6 = render_reference_grid(6, W, H, fp, bg, RaySolverMode::STANDARD, chart,
-                                            Integrator::RK4_DOUBLING, ctl, 1, 0, 0, cp);
+    RenderOptions reference;
+    reference.chart = chart;
+    reference.ctl = ctl;
+    reference.cp = cp;
+    const auto ref = render_reference_grid(8, W, H, fp, bg, reference);
+    const auto ref6 = render_reference_grid(6, W, H, fp, bg, reference);
     std::vector<char> edges(size_t(W) * H);
     const Error conv = error(ref6, ref, W, H, &edges);
     int n_edges = 0;
@@ -80,9 +82,13 @@ int main() {
 
     auto render = [&](bool bundles, int spp, bool filter, bool geometry_edges = false) {
         ColorParams c = cp; c.bundle_filter = filter; c.bundle_edge_geometry = geometry_edges;
-        return render_image(W, H, fp, bg, bundles, RaySolverMode::STANDARD,
-                            bundles ? CoordinateChart::BL : chart, Integrator::RK4_DOUBLING, ctl,
-                            spp, 1, 0, 0, IntersectionMode::HERMITE, 0, false, false, false, c);
+        RenderOptions options;
+        options.ctl = ctl;
+        options.chart = bundles ? CoordinateChart::BL : chart;
+        options.use_bundles = bundles;
+        options.cp = c;
+        options.camera_spp = spp;
+        return render_image(W, H, fp, bg, options);
     };
     const Error one = error(render(false, 1, false), ref, W, H);
     const Error spp4 = error(render(false, 4, false), ref, W, H);

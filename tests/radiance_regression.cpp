@@ -54,9 +54,12 @@ int main() {
     IntegratorControls ctl;
     auto render = [&](bool radiance, int spp, int refine) {
         ColorParams c = cp; c.radiance = radiance; c.ring_refine = refine;
-        return render_image(W, H, fp, bg, false, RaySolverMode::STANDARD, CoordinateChart::KS,
-                            Integrator::RK4_DOUBLING, ctl, spp, 1, 0, 0, IntersectionMode::HERMITE,
-                            0, false, false, false, c);
+        RenderOptions options;
+        options.ctl = ctl;
+        options.chart = CoordinateChart::KS;
+        options.cp = c;
+        options.camera_spp = spp;
+        return render_image(W, H, fp, bg, options);
     };
     // 1. no averaging: identical.
     {
@@ -67,8 +70,11 @@ int main() {
     }
     // 3. against the radiance reference.
     ColorParams cr = cp; cr.radiance = true;
-    const auto ref = render_reference_grid(8, W, H, fp, bg, RaySolverMode::STANDARD, CoordinateChart::KS,
-                                           Integrator::RK4_DOUBLING, ctl, 1, 0, 0, cr);
+    RenderOptions reference;
+    reference.chart = CoordinateChart::KS;
+    reference.ctl = ctl;
+    reference.cp = cr;
+    const auto ref = render_reference_grid(8, W, H, fp, bg, reference);
     auto err = [&](const std::vector<RGB>& img) {
         double e = 0;
         for (size_t i = 0; i < img.size(); ++i)

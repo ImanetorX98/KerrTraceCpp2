@@ -16,6 +16,26 @@ def check(ok, message):
 
 with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
     root = Path(directory)
+    for index, (args, method, tol) in enumerate([
+        (['--ks'], 'DOPRI5', 1e-9),
+        (['--ks', '--rk4'], 'RK4-doubling', 1e-7),
+        (['--ks', '--tol', '1e-8'], 'DOPRI5', 1e-8),
+        (['--ks', '--rk4', '--integrator-tol', '2e-5'], 'RK4-doubling', 2e-5),
+        (['--bl'], 'RK4-doubling', 1e-7),
+        (['--wormhole'], 'RK4-doubling', 1e-7),
+    ]):
+        run = subprocess.run([binary, '--custom-res', '32', '18', '--out-dir',
+                              str(root / str(index)), *args], capture_output=True, text=True, timeout=60)
+        mode = next((line for line in run.stdout.splitlines() if line.startswith('Mode:')), '')
+        match = re.search(r'\btol=(\S+)', mode)
+        # DOPRI5 at 1e-9 is the default only for a frame planned on the CPU; a
+        # GPU build tracing on Metal or CUDA keeps RK4 step doubling at 1e-7
+        # (or the --tol given).
+        backend = re.search(r'\bbackend=(\S+)', mode)
+        if method == 'DOPRI5' and backend and backend[1] != 'cpu':
+            method, tol = 'RK4-doubling', (1e-7 if tol == 1e-9 else tol)
+        check(run.returncode == 0 and method in mode and match and float(match[1]) == tol,
+              f'integrator and tolerance: {args} ({backend[1] if backend else "?"})')
     frames = root / 'frames'
     base = [binary, '--anim', '--frames', '1', '--custom-res', '32', '18',
             '--a', '0.5', '--theta', '80', '--phi', '15', '--r-obs', '40', '--fov', '45',

@@ -1,3 +1,4 @@
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { App } from './app';
 
@@ -5,7 +6,23 @@ describe('App', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
+      providers: [provideHttpClientTesting()],
     }).compileComponents();
+  });
+
+  it('uses a visible shared sky and remembers explicit black separately', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    app.info = { backgrounds: ['black.png', 'sfondo5.jpg'], resolutions: [], backends: [] };
+    app.setSceneMode('wormhole');
+    expect(app.params.background).toBe('sfondo5.jpg');
+    expect(app.params.bg_b).toBe('');
+    app.setSceneMode('black_hole');
+    expect(app.params.background).toBe('black.png');
+    app.setSceneMode('wormhole');
+    app.params.background = 'black.png';
+    app.setSceneMode('black_hole');
+    app.setSceneMode('wormhole');
+    expect(app.params.background).toBe('black.png');
   });
 
   it('should create the app', () => {
@@ -104,6 +121,6 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('Hello, frontend');
+    expect(compiled.querySelector('h1')?.textContent).toContain('KNdS Ray Tracer');
   });
 });

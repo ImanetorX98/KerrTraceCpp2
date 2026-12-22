@@ -5,6 +5,7 @@
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
 #include "util.hpp"
+#include "palette_params.hpp"
 
 // ── Progress bar ──────────────────────────────────────────────
 static void print_progress(int done, int total, double elapsed) {
@@ -42,12 +43,25 @@ static constexpr SpacetimeTraits spacetime_traits(Spacetime s) {
 }
 
 // ── Per-frame camera/physics parameters ───────────────────────
+struct WormholeDisk {
+    bool enabled=false;
+    DiskPalette palette=DiskPalette::INTERSTELLAR;
+    double inner=1.5, outer=6, brightness=1, opacity=1, temperature=6500, speed=0.3;
+    int rings=32, sectors=128;
+    double sigma=0.5, turbulence=1;
+};
+
 struct FrameParams {
     double a=0.7, theta=80.0, phi=0.0, r_obs=60.0, disk_out=12.0, fov=30.0;
     // Disk's orbit: +1 towards +phi, -1 towards -phi, 0 = corotating (legacy).
     int disk_sense = 0;
     Spacetime spacetime = Spacetime::KNDS;
     // DNEG wormhole parameters (used when spacetime == DNEG_WORMHOLE)
+    WormholeDisk wh_disks[2]{};
+    double wh_time=0;
+    bool wh_teo = false;
+    bool wh_spherical = false;
+    double wh_spin = 0;
     double wh_rho        = 1.0;   ///< throat areal radius ρ  [geometric units]
     double wh_a_tunnel   = 0.01;  ///< half-length of cylindrical tunnel a  (Interstellar default)
     double wh_M_lens     = 1.0;   ///< lensing parameter M

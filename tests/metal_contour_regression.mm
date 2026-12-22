@@ -105,9 +105,14 @@ int main(int argc,char** argv) {
                         ref.meta.r_isco,ref.meta.r_disk_in,ref.meta.r_disk_out);
                 };
                 const auto cpu=colorize(ref.normal), tight=colorize(ref.tight);
-                const auto gpu=render_image(scene.width,scene.height,frame,background,false,RaySolverMode::STANDARD,
-                    scene.chart,scene.integrator,controls,1,1,0,0,IntersectionMode::HERMITE,
-                    0,false,false,false,colors,nullptr,false,scene.offset_x,scene.offset_y);
+                RenderOptions renderOptions1;
+                renderOptions1.chart = scene.chart;
+                renderOptions1.intg = scene.integrator;
+                renderOptions1.ctl = controls;
+                renderOptions1.cp = colors;
+                renderOptions1.pixel_offset_x = scene.offset_x;
+                renderOptions1.pixel_offset_y = scene.offset_y;
+                const auto gpu=render_image(scene.width, scene.height, frame, background, renderOptions1);
                 if(std::string(last_render_backend)!="gpu-metal")
                     throw std::runtime_error("Contour test requires actual GPU execution; CPU fallback is a failure");
                 write_png((output/(scene.name+"-cpu.png")).string().c_str(),cpu,scene.width,scene.height);

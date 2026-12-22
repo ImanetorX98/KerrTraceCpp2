@@ -208,21 +208,24 @@ html, body {
   user-select: none;
 }
 
-.param-row num-input {
-  flex: 0 0 97px;
-  width: 97px;
-  max-width: 97px;
-  margin-left: auto;
-  margin-right: 6px;
+.scene-picker {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-bottom: 14px;
+
+  button.backend-btn {
+    justify-content: center;
+    padding: 6px 2px;
+    white-space: normal;
+  }
 }
 
-@media (max-width: 480px) {
-  .param-row num-input {
-    flex-basis: 85px;
-    width: 85px;
-    max-width: 85px;
-    margin-right: 4px;
-  }
+.param-row num-input {
+  flex: 0 0 128px;
+  width: 128px;
+  margin-left: auto;
+  margin-right: 6px;
 }
 
 // ── Angular Material overrides ─────────────────────────────────

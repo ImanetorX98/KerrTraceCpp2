@@ -111,7 +111,7 @@ sotto-campioni, ma noi mediamo la *geometria* e ombreggiamo una volta.
 l'intestazione dichiara ordine dei byte, dimensione del record e di `KGeoMeta`,
 e un blocco JSON di provenienza con lo schema dei campi (`nome:tipo:offset:byte`)
 e come è stato fatto il buffer:
-- metrica: `spacetime` è `knds` o `dneg-wormhole`, perché il wormhole riusa i
+- metrica: `spacetime` è `knds`, `teo-wormhole` o `dneg-wormhole`, perché il wormhole riusa i
   campi di `KGeoMeta` con altro significato;
 - camera e FOV, solver, carta, integratore e tolleranze, bundle;
 - versione e revisione git del codice (`source_rev_at_configure`: letta al
@@ -167,7 +167,7 @@ Selezionati da spaziotempo, `--solver-mode` e carta.
 | `SeparablePixelTracer` | `trace_single_separable_kerr` | tracer_separable.hpp | Kerr puro, potenziali separati in tempo di Mino, ~4× più veloce di BL |
 | `EllipticPixelTracer` | `trace_single_elliptic_closed` | tracer_elliptic.hpp | forma chiusa con integrali ellittici |
 | `BundlePixelTracer` | `trace_bundle` | ray_bundle.hpp | modalità `--bundles` |
-| `WormholePixelTracer` | `trace_single_wormhole` | tracer_wormhole.hpp | metrica DNEG |
+| `WormholePixelTracer` | `trace_single_wormhole` | tracer_wormhole.hpp | DNEG o Teo (originale/sferico) |
 
 ### Come si sceglie, e perché non con `virtual`
 

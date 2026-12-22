@@ -24,9 +24,12 @@ int main() {
 
         auto render = [&](RaySolverMode mode, double& seconds) {
             const auto t0 = std::chrono::steady_clock::now();
-            auto img = render_image(width, height, frame, background, false, mode,
-                CoordinateChart::BL, Integrator::RK4_DOUBLING, controls, 1, 1, 0, 0,
-                IntersectionMode::HERMITE, 0, false, false, false, colors);
+            RenderOptions renderOptions1;
+            renderOptions1.solver_mode = mode;
+            renderOptions1.chart = CoordinateChart::BL;
+            renderOptions1.ctl = controls;
+            renderOptions1.cp = colors;
+            auto img = render_image(width, height, frame, background, renderOptions1);
             seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
             return img;
         };

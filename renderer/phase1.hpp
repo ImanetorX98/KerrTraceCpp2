@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 // Phase 1: trace every pixel into a GeoPixel buffer.
 //
 // Part of the single-translation-unit renderer included by main.cpp;
@@ -6,6 +7,9 @@
 
 #include "pixel_tracers.hpp"
 #include "palettes.hpp"
+#ifdef KT_USE_KOKKOS
+#include "kokkos_rays.hpp"
+#endif
 
 // ── Phase 1: trace all geodesics → GeoPixel buffer ───────────
 static std::vector<GeoPixel> trace_geodesics(
@@ -26,17 +30,26 @@ static std::vector<GeoPixel> trace_geodesics(
 {
     // Wormhole: a different spacetime, with its own camera and integrator.
     if (fp.spacetime == Spacetime::DNEG_WORMHOLE) {
-        const PixelTracer wt{make_wormhole_tracer(W, H, fp, ctl,
-                                                  pixel_offset_x, pixel_offset_y, meta_out)};
+        const auto wormhole = make_wormhole_tracer(W, H, fp, ctl,
+                                                  pixel_offset_x, pixel_offset_y, meta_out);
+#ifdef KT_USE_KOKKOS
+        if (ctl.kokkos_rays) {
+            if (only_pixels || solver_mode != RaySolverMode::STANDARD || use_bundles)
+                throw std::invalid_argument("Unsupported Kokkos wormhole configuration");
+            auto pixels = kt::trace_tiles(W, H, fp.wh_teo ? "Teo wormhole rays" : "DNEG wormhole rays", wormhole);
+            report_trace_failures(pixels);
+            return pixels;
+        }
+#endif
+        const PixelTracer wt{wormhole};
         return only_pixels ? trace_pixel_list(W, wt, *only_pixels) : trace_frame(W, H, wt);
     }
 
     bool eff_use_bundles = use_bundles;
     if (chart == CoordinateChart::GKS && eff_use_bundles && std::abs(Lam) > 1e-15) {
-        static bool warned_gks_disable_bundles = false;
-        if (!warned_gks_disable_bundles) {
+        static std::atomic<bool> warned_gks_disable_bundles{false};
+        if (!warned_gks_disable_bundles.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: GKS + Lambda != 0 currently disables ray bundles; using single-ray core.\n";
-            warned_gks_disable_bundles = true;
         }
         eff_use_bundles = false;
     }
@@ -45,50 +58,44 @@ static std::vector<GeoPixel> trace_geodesics(
     CoordinateChart eff_chart = resolve_runtime_chart_cpu(chart, Lam, eff_use_bundles);
     if (chart == CoordinateChart::GKS) {
         if (eff_use_bundles) {
-            static bool warned_gks_bundle = false;
-            if (!warned_gks_bundle) {
+            static std::atomic<bool> warned_gks_bundle{false};
+            if (!warned_gks_bundle.exchange(true, std::memory_order_relaxed)) {
                 std::cerr << "Info: GKS + ray bundles currently use BL core on CPU.\n";
-                warned_gks_bundle = true;
             }
         } else if (std::abs(Lam) > 1e-15) {
-            static bool warned_gks_lambda = false;
-            if (!warned_gks_lambda) {
+            static std::atomic<bool> warned_gks_lambda{false};
+            if (!warned_gks_lambda.exchange(true, std::memory_order_relaxed)) {
                 std::cerr << "Info: GKS selected BL core for Lambda != 0.\n";
-                warned_gks_lambda = true;
             }
         }
     }
     if (chart == CoordinateChart::KS && eff_chart == CoordinateChart::BL && std::abs(Lam) > 1e-15) {
-        static bool warned_lam_ks = false;
-        if (!warned_lam_ks) {
+        static std::atomic<bool> warned_lam_ks{false};
+        if (!warned_lam_ks.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: KS chart currently supports Lambda=0 only; falling back to BL.\n";
-            warned_lam_ks = true;
         }
     }
     if (chart == CoordinateChart::KS && eff_use_bundles && eff_chart == CoordinateChart::BL) {
-        static bool warned_bundle_ks = false;
-        if (!warned_bundle_ks) {
+        static std::atomic<bool> warned_bundle_ks{false};
+        if (!warned_bundle_ks.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: Ray bundles currently run in BL chart; falling back to BL for --bundles.\n";
-            warned_bundle_ks = true;
         }
     }
 
     const SolverSelection solver_sel = select_solver_mode(
         solver_mode, eff_use_bundles, eff_chart, Q_bh, Lam);
     if (solver_sel.fallback) {
-        static bool warned_solver_fallback = false;
-        if (!warned_solver_fallback) {
+        static std::atomic<bool> warned_solver_fallback{false};
+        if (!warned_solver_fallback.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: requested solver '" << solver_mode_name(solver_mode)
                       << "' not available here (" << solver_sel.reason
                       << "); using standard integrator.\n";
-            warned_solver_fallback = true;
         }
     }
     if (solver_sel.effective == RaySolverMode::ELLIPTIC_CLOSED) {
-        static bool warned_elliptic_mode = false;
-        if (!warned_elliptic_mode) {
+        static std::atomic<bool> warned_elliptic_mode{false};
+        if (!warned_elliptic_mode.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: elliptic-closed enabled (per-ray fallback to chart-native standard path when constraints are not met).\n";
-            warned_elliptic_mode = true;
         }
     }
     const bool track_elliptic_fallbacks =
@@ -112,30 +119,48 @@ static std::vector<GeoPixel> trace_geodesics(
         };
     }
 
-    // Same predicate the single-ray tracers apply, handed to the bundle tracer so
-    // both agree on what counts as a hit. Without it the bundle stopped on the
-    // faded rim of the Interstellar disk and rendered it black.
-    struct BundleTranspCtx { const ColorParams* cp; double r_in, r_out; };
-    const BundleTranspCtx transp_ctx{cp_ptr, r_disk_in, r_disk_out};
-    DiskTransparency disk_transp{};
-    if (cp_ptr) {
-        disk_transp.ctx = &transp_ctx;
-        disk_transp.fn = [](double rr, double pp, const void* vctx) -> bool {
-            const BundleTranspCtx* c = static_cast<const BundleTranspCtx*>(vctx);
-            if (!c || !c->cp) return false;
-            if (c->cp->palette == DiskPalette::STRATIFIED)
-                return stratified_disk_tile_transparent(rr, pp, c->r_in, c->r_out, *c->cp);
-            if (c->cp->palette == DiskPalette::INTERSTELLAR ||
-                c->cp->palette == DiskPalette::INTERSTELLAR_NASA)
-                return interstellar_disk_soft_mask(rr, pp, c->r_in, c->r_out, *c->cp)
-                       < std::max(0.0, c->cp->interstellar_edge_transparency);
-            return false;
-        };
-    }
+    const DiskTransparency disk_transp = cp_ptr
+        ? DiskTransparency{*cp_ptr, r_disk_in, r_disk_out} : DiskTransparency{};
 
     // Pick the tracer once for the frame; trace_frame runs a loop specialised for it.
     const KndsFrameSetup setup{cam, g, r_disk_in, r_disk_out, r_escape, ctl,
                                pixel_offset_x, pixel_offset_y, cp_ptr, debug_elliptic};
+#ifdef KT_USE_KOKKOS
+    if (ctl.kokkos_rays) {
+        if (eff_use_bundles) {
+            if (chart != CoordinateChart::BL || solver_sel.fallback ||
+                (cp_ptr && (cp_ptr->bundle_edge_geometry || cp_ptr->white_hole)))
+                throw std::invalid_argument("Unsupported Kokkos bundle configuration");
+            const BundlePixelTracer beam{setup, disk_transp};
+            if (only_pixels) return kt::trace_selected(W, *only_pixels, beam);
+            std::cerr << "Kokkos Jacobi BL: " << Kokkos::DefaultExecutionSpace::name()
+                      << "\n";
+            return kt::trace_tiles(W, H, "Jacobi BL beams", beam);
+        }
+        if (eff_chart == CoordinateChart::KS && std::abs(Lam) > 1e-15)
+            throw std::invalid_argument("Kokkos KS requires Lambda=0; use --gks or --bl");
+        if (only_pixels || eff_use_bundles || (eff_chart != CoordinateChart::KS && eff_chart != CoordinateChart::BL) ||
+            solver_sel.fallback ||
+            (cp_ptr && cp_ptr->white_hole && (std::abs(Q_bh) > 1e-15 || std::abs(Lam) > 1e-15)))
+            throw std::invalid_argument("Unsupported experimental Kokkos ray configuration");
+        // The separable reference always retries in BL with RK4.
+        const KsPixelTracer tracer{setup, solver_mode == RaySolverMode::SEMI_ANALYTIC
+            ? Integrator::RK4_DOUBLING : intg};
+        const kt::KerrRayKernel kernel{tracer.frame, g.r_horizon()*1.03,
+            g.static_observer_ut(cam.r_obs,cam.theta_obs),g.orbit_sign(), cp_ptr ? *cp_ptr : ColorParams{},
+            eff_chart == CoordinateChart::BL};
+        auto pixels = kt::launch_rays(kernel, solver_mode);
+        if (track_elliptic_fallbacks) {
+            for (auto& pixel : pixels) {
+                elliptic_stats.record(static_cast<EllipticFallbackReason>(pixel._pad[0]));
+                finish_knds_pixel(pixel, debug_elliptic);
+            }
+            elliptic_stats.report();
+        }
+        report_trace_failures(pixels);
+        return pixels;
+    }
+#endif
     const PixelTracer tracer =
           eff_use_bundles
             ? PixelTracer{BundlePixelTracer{setup, disk_transp}}
@@ -192,7 +217,7 @@ static std::vector<GeoPixel> trace_geodesics(
                   << (100.0 * double(edge.size()) / double(W*H)) << "% of frame), "
                   << n << "x" << n << " beams each\n";
 
-        std::vector<GeoPixel> resolved(edge.size());
+        auto resolved = kt::host_scratch<GeoPixel>("Resolved edges", edge.size());
         auto resample_one = [&](size_t idx) {
             const uint32_t flat = edge[idx];
             const int py = int(flat / uint32_t(W));

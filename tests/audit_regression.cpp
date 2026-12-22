@@ -20,6 +20,82 @@ bool near(double x, double y, double tol=1e-10) {
     return std::isfinite(x) && std::isfinite(y) && std::abs(x-y)<tol;
 }
 void physics_tests() {
+    {
+        KNdSMetric g(1,.998);
+        Camera cam(40,80,15,45,48,27);
+        auto ray = cam.pixel_ray(20,12,g,0,0);
+        IntegratorControls ctl;
+        ctl.max_steps = 1;
+        for (auto method : {Integrator::RK4_DOUBLING, Integrator::DOPRI5}) {
+            auto bl = trace_single(ray,g,g.r_isco(),12,42,method,ctl,nullptr);
+            auto ks = trace_single_ks(ray,g,g.r_isco(),12,42,method,ctl,nullptr);
+            check(bl.out == Outcome::MAX_STEPS_REACHED && ks.out == bl.out,
+                  "step budget is not an escape in BL or KS");
+        }
+        KNdSParams_CUDA kp{1,.998,0,0,g.r_horizon(),g.r_isco(),12,0};
+        for (int chart : {0,1}) {
+            CameraParams_CUDA cp{40,cam.theta_obs,cam.phi_obs,cam.fov_h,48,27,chart,1,1,1,1e-9,0,0};
+            check(d_trace_one(20,12,kp,cp).outcome == GEO_STEP_LIMIT,
+                  "CUDA host step budget is not an escape");
+        }
+        ray.pr = NAN;
+        auto invalid = trace_single(ray,g,g.r_isco(),12,42,Integrator::RK4_DOUBLING,ctl,nullptr);
+        GeoPixel pixel{};
+        store_single_ray(invalid, pixel);
+        check(pixel.outcome == GEO_NUMERIC_FAILURE, "invalid ray is not a sky pixel");
+        std::vector<GeoPixel> edge(3);
+        edge[0].outcome = 1;
+        edge[2].outcome = GEO_NUMERIC_FAILURE;
+        check(ring_boundary_pixels(edge,3,1).empty(), "direct hits and diagnostics are not photon rings");
+        edge[0].ring_order = 1;
+        check(ring_boundary_pixels(edge,3,1).size() == 2, "first ring still triggers refinement");
+        TraceResult disk{Outcome::DISK_HIT, 6, 1};
+        disk.behind_out = Outcome::MAX_STEPS_REACHED;
+        store_single_ray(disk, pixel);
+        check(pixel.outcome == 1 && trace_status(pixel) == GEO_STEP_LIMIT,
+              "disk hit retains failed continuation");
+    }
+    {
+        const KNdSMetric flat(0, 0);
+        double dr, dt, dpr, dpt;
+        geodesic_rhs(flat, 4, M_PI/4, 0.5, 2, -1, 1, dr, dt, dpr, dpt);
+        check(near(dr, .5) && near(dt, .125) && near(dpr, 6.0/64) && near(dpt, .125),
+              "flat spherical Hamilton equations including angular forces");
+        double dx, dy, dz, dpx, dpy, dpz;
+        geodesic_rhs_ks(flat, {4, 2, 1, .6, 0, .8, -1}, dx, dy, dz, dpx, dpy, dpz);
+        check(near(dx, .6) && near(dy, 0) && near(dz, .8)
+              && near(dpx, 0) && near(dpy, 0) && near(dpz, 0),
+              "flat Cartesian ray moves at constant momentum");
+    }
+    using kt::StepPolicy;
+    double h = 20;
+    check(kt::rk4_adjust<StepPolicy::Wormhole>(h, 0, 1e-7) && h == 50,
+          "wormhole step cap");
+    check(kt::rk4_adjust<StepPolicy::Affine>(h, 0, 1e-7) && h == 100,
+          "affine step cap");
+    h = 1e-10;
+    check(!kt::rk4_adjust<StepPolicy::CudaAffine>(h, NAN, 1e-7) && h == 1e-10,
+          "CUDA retains step floor on invalid error");
+    check(!kt::rk4_adjust<StepPolicy::Affine>(h, NAN, 1e-7) && h == 1e-6,
+          "CPU recovers from invalid error at step floor");
+    h = 1;
+    double state = 0;
+    check(!kt::rk4_doubling<StepPolicy::Affine>(state, h, 1e-7,
+              [](double& x, double dt) { x += dt*dt; return true; },
+              [](double x, double y) { return std::abs(x-y); })
+          && state == 0 && h > 0 && h <= 0.5, "rejected step leaves state unchanged");
+    h = 1;
+    check(!kt::rk4_adjust<StepPolicy::Mino>(h, 1e8, 1e-8) && h == 0.1,
+          "Mino rejection shrink limit");
+    WormholeState wh{0.1, 1.2, 0.0, -1.0, 0.1, 1.25, 0.3};
+    for (int i = 0; i < 30; ++i) rk4_step_wormhole(DnegParams{}, wh, 0.01);
+    check(wh.l < 0 && wh.E == 1.25 && wh.L == 0.3, "wormhole throat crossing preserves E and L");
+
+    // Finite first derivative, overflowing radial potential at the midpoint.
+    SeparableState sep{6, 1, 0, 1e150, 0};
+    check(!rk4_step_separable_kerr({1, .5, 1, 2, 1}, sep, .1)
+          && sep.r == 6 && sep.theta == 1 && sep.phi == 0 && sep.ur == 1e150 && sep.uth == 0,
+          "invalid Kerr midpoint rejects the step without modifying state");
     for (double q : {0.0, 0.1}) for (double lambda : {0.0, 1e-4, -1e-4}) {
         KNdSMetric positive(1,.5,q,lambda), negative(1,-.5,q,lambda);
         const double rp=positive.r_isco(), rn=negative.r_isco();
@@ -53,7 +129,7 @@ void physics_tests() {
         auto s=cam.angle_ray(.03,-.02,k);
         double x,y,z,r,th,ph,px,py,pz;
         const double phi=s.phi+d_twist(s.r,spin,1,0);
-        d_BL_to_KS_spatial(s.r,s.theta,phi,spin,x,y,z);
+        kt::BL_to_KS_spatial(s.r,s.theta,phi,spin,x,y,z);
         d_KS_to_BL_spatial(x,y,z,spin,r,th,ph);
         check(near(r,s.r) && near(th,s.theta) && near(ph,phi),"CUDA spatial embedding round-trip");
         bool converted=d_BL_covector_to_KS(s.r,s.theta,phi,spin,s.pr,s.ptheta,s.pphi,s.pt,1,0,px,py,pz);
@@ -247,7 +323,54 @@ void backend_tests() {
     check(!cuda_cpu_reason(c,false,RaySolverMode::STANDARD,Integrator::RK4_DOUBLING),"CUDA accepts geometry with shared CPU shading");
     check(cuda_cpu_reason(c,false,RaySolverMode::STANDARD,Integrator::DOPRI5)!=nullptr,"CUDA does not silently ignore DOPRI5");
 }
+void ks_dopri_tests() {
+    const KNdSMetric g(1, .8);
+    Camera camera(40, 80, 15, 45, 24, 14);
+    IntegratorControls ctl;
+    ctl.tol = 1e-10;
+    KSState s{};
+    check(init_ks_state(camera.pixel_ray(10, 5, g, 0, 0), g, s), "KS DOPRI initial ray");
+    const KSState initial = s;
+    KSRate cache{};
+    double h = 30;
+    check(!dopri5_step(g, s, h, cache, 1e-13) && h < 30 && cache.valid &&
+          s.X == initial.X && s.Y == initial.Y && s.Z == initial.Z &&
+          s.pX == initial.pX && s.pY == initial.pY && s.pZ == initial.pZ,
+          "KS DOPRI rejects without moving the ray");
+    h = .1;
+    check(dopri5_step(g, s, h, cache, ctl.tol) && cache.valid && s.pT == initial.pT,
+          "KS DOPRI retry preserves pT");
+    KSRate fresh{};
+    eval_rhs(g, s, fresh);
+    check(std::equal(cache.v, cache.v+6, fresh.v), "KS FSAL matches endpoint derivative");
+    int hits = 0, differences = 0;
+    double max_dr = 0, max_dg = 0;
+    for (int y=0; y<14; ++y) for (int x=0; x<24; ++x) {
+        const auto ray = camera.pixel_ray(x,y,g,.25,-.25);
+        auto trace = [&](Integrator method) {
+            return trace_single_ks(ray,g,g.r_isco(),12,42,method,ctl,nullptr);
+        };
+        const auto a = trace(Integrator::RK4_DOUBLING), b = trace(Integrator::DOPRI5);
+        differences += a.out != b.out;
+        if (a.out == Outcome::DISK_HIT && b.out == a.out) {
+            ++hits;
+            max_dr = std::max(max_dr,std::abs(a.r-b.r));
+            max_dg = std::max(max_dg,std::abs(a.redshift-b.redshift));
+        }
+    }
+    std::cout << "KS DOPRI differences=" << differences << " hits=" << hits
+              << " max dr=" << max_dr << " max dg=" << max_dg << '\n';
+    check(!differences && hits > 30 && max_dr < .002 && max_dg < .001,
+          "KS DOPRI agrees with tight RK4 reference");
+}
+
 void cuda_trace_tests() {
+    const double diagonal[3][3] = {{1,0,0},{0,1e-15,0},{0,0,1}};
+    const double rhs[3] = {1,2e-15,3};
+    double solution[3];
+    check(!kt::solve_3x3(diagonal,rhs,solution) &&
+          kt::solve_3x3(diagonal,rhs,solution,1e-16) && near(solution[1],2.),
+          "Shared solver preserves the native CUDA pivot threshold");
     constexpr int width=48,height=27;
     IntegratorControls controls;controls.max_steps=60000;controls.tol=1e-9;
     for(double spin : {0.,.5,-.5}) for(int chart : {0,1}) {
@@ -282,7 +405,186 @@ void cuda_trace_tests() {
     }
 }
 }
+#ifdef KT_USE_KOKKOS
+static void kokkos_sky_tests() {
+    // Red channel: 10, 30 / 50, 70. At the seam the two columns mix equally.
+    BackgroundImage bg;
+    bg.w = bg.h = 2;
+    bg.px = {10,0,0,30,0,0,50,0,0,70,0,0};
+    bg.light.assign(bg.px.begin(),bg.px.end());
+    bg.sky_exposure = .25;
+    double v[3];
+    bg.sample_light(M_PI/2,0,v);
+    check(near(v[0],10.) && bg.sample(M_PI/2,0).r == 40, "Four taps and HDR exposure");
+    check(bg.sample(0,0).r == 20 && bg.sample(M_PI,0).r == 60 &&
+          bg.sample(-M_PI/4,M_PI/2).r == 30 &&
+          bg.sample(5*M_PI/4,M_PI/2).r == 70, "Sky poles reflect longitude");
+    bg.mirror = true;
+    check(bg.sample(0,0).r == 10 && bg.sample(0,M_PI).r == 30,
+          "Mirrored endpoints clamp instead of repeating");
+
+    const KGeoMeta meta{2,1,1,.7,0,0,3.4,3.4,12,80,0,40};
+    ColorParams cp;
+    cp.radiance = true;
+    std::vector<GeoPixel> rays(2);
+    rays[1].phi_esc = -4.5f;
+    std::vector<LightSample> light;
+    for (bool mirror : {false,true}) {
+        bg.mirror = mirror;
+        bg.hdr = false;
+        auto rgb = kt::colorize_ks(rays,2,1,cp,bg,meta,nullptr);
+        bg.hdr = true;
+        kt::colorize_ks(rays,2,1,cp,bg,meta,&light);
+        check(rgb[0].r == (mirror ? 10 : 20) &&
+              near(light.at(0).disk.r,mirror ? 2.5 : 5.), "Kernel seam and mirror");
+    }
+    bg.w = bg.h = 1;
+    bg.light = {2,4,8};
+    kt::colorize_ks(rays,2,1,cp,bg,meta,&light);
+    check(near(light.at(1).disk.b,2.), "Single texel HDR sky");
+    auto empty = kt::colorize_ks(rays,2,1,cp,BackgroundImage{},meta,nullptr);
+    check(empty[0].r == 0 && empty[1].b == 0, "Empty sky");
+}
+
+static void kokkos_shading_tests() {
+    const KGeoMeta meta{3,65,1,.7,0,0,3.4,3.4,12,80,0,40};
+    std::vector<GeoPixel> rays(3*65);
+    for (size_t i=0; i<rays.size(); ++i) {
+        auto& p = rays[i];
+        p.outcome = i%7 == 0 ? 0 : i%7 == 1 ? 2 : 1;
+        p.r = 4 + .1f*(i%70);
+        p.phi_disk = -.1f*i;
+        p.magnif = p.coverage = 1;
+        p.redshift = .85f;
+        p.ring_order = i%3;
+        p.second_hit = i%2;
+        p.second_r = 7;
+        p.second_redshift = 1.4f;
+        p.second_phi = .3f;
+        p.second_ring_order = 2;
+        p.theta_esc = 1.2f;
+        p.phi_esc = .7f;
+        p._pad[1] = i%3 ? 0 : 2;
+    }
+    rays[4].outcome = GEO_STEP_LIMIT;
+    rays[5]._pad[1] = GEO_NUMERIC_FAILURE;
+    BackgroundImage bg;
+    bg.w = bg.h = 2;
+    bg.px = {20,50,90,120,40,65,70,100,150,30,55,80};
+    bg.light = {.1f,.2f,.3f,1.f,2.f,3.f,4.f,5.f,6.f,.5f,.8f,1.3f};
+    bg.sky_exposure = .7;
+    int errors = 0;
+    for (bool beams : {false,true})
+    for (auto palette : {DiskPalette::BLACKBODY, DiskPalette::STRATIFIED,
+                         DiskPalette::INTERSTELLAR, DiskPalette::INTERSTELLAR_NASA})
+    for (bool hdr : {false,true})
+    for (int mode : {0,1,2}) {
+        bg.hdr = hdr;
+        ColorParams cp;
+        cp.palette = palette;
+        cp.disk_opacity = .4;
+        cp.radiance = mode == 1;
+        cp.ring_tint = mode == 2;
+        std::vector<LightSample> light;
+        if (beams) {
+            for (auto& p : rays) {
+                p.coverage = .375f;
+                p.fp_dr_a = .12f;
+                p.fp_dphi_b = -.07f;
+                p.sky_dth_a = .3f;
+                p.sky_dph_b = -.4f;
+            }
+        }
+        auto got = kt::colorize_ks(rays,3,65,cp,bg,meta,&light,nullptr,beams);
+        auto ref = colorize_buffer(rays,3,65,cp,bg,1,.7,3.4,3.4,12);
+        if (cp.radiance) {
+            auto expected = colorize_light(rays,3,65,cp,bg,1,.7,3.4,3.4,12);
+            for (size_t i=0; i<ref.size(); ++i) {
+                ref[i] = display_light(expected[i],cp);
+                const auto& a = light.at(i);
+                const auto& b = expected[i];
+                errors += !near(a.disk.r,b.disk.r) || !near(a.disk.g,b.disk.g) || !near(a.disk.b,b.disk.b);
+                for (int j=0;j<3;++j) errors += !near(a.sky[j],b.sky[j]);
+            }
+        }
+        for (size_t i=0; i<ref.size(); ++i)
+            errors += got.at(i).r != ref[i].r || got[i].g != ref[i].g || got[i].b != ref[i].b;
+    }
+    check(!errors,"Kokkos phase 2: RGB, tint, radiance, HDR sky, diagnostics and partial tile");
+}
+#endif
+
 int main() {
-    physics_tests();colour_law_tests();ring_tint_tests();bundle_horizon_tests();io_tests();backend_tests();cuda_trace_tests();
+#ifdef KT_USE_KOKKOS
+    Kokkos::ScopeGuard guard;
+#endif
+#ifdef KT_USE_KOKKOS
+    kokkos_sky_tests();
+    kokkos_shading_tests();
+    for (auto method : {Integrator::RK4_DOUBLING, Integrator::DOPRI5})
+    for (double spin : {0., .998}) {
+        FrameParams fp;
+        fp.a = spin;
+        fp.r_obs = 40;
+        fp.fov = 45;
+        ColorParams cp;
+        cp.palette = DiskPalette::BLACKBODY;
+        IntegratorControls ctl;
+        ctl.tol = 1e-9;
+        auto run = [&](bool kernel) {
+            ctl.kokkos_rays = kernel;
+            return trace_geodesics(80,67,fp,false,RaySolverMode::STANDARD,
+                CoordinateChart::KS,method,ctl,.25,-.25,1,0,0,&cp);
+        };
+        auto ref = run(false), got = run(true);
+        int differences = 0, hits = 0, sky = 0;
+        for (size_t i=0; i<ref.size(); ++i) {
+            const auto& a = ref[i];
+            const auto& b = got.at(i);
+            hits += a.outcome == 1;
+            sky += a.outcome == 0;
+            differences += a.outcome != b.outcome || a.ring_order != b.ring_order ||
+                !(std::abs(a.r-b.r)<.001 && std::abs(a.redshift-b.redshift)<.001 &&
+                  std::abs(a.phi_disk-b.phi_disk)<.001 &&
+                  std::abs(a.theta_esc-b.theta_esc)<.001 && std::abs(a.phi_esc-b.phi_esc)<.001);
+        }
+        check(!differences && hits && sky, "Kokkos KS parity including partial tile");
+        if (spin == .998) {
+            for (int layers : {1,2})
+            for (auto palette : {DiskPalette::INTERSTELLAR, DiskPalette::STRATIFIED}) {
+                cp.palette = palette;
+                cp.disk_sigma = .15;
+                cp.interstellar_edge_transparency = .35;
+                cp.disk_layers = layers;
+                cp.disk_opacity = .4;
+                auto expected = run(false);
+                auto actual = run(true);
+                int gaps = 0, behind = 0, secondary = 0, errors = 0;
+                for (size_t i=0; i<expected.size(); ++i) {
+                    const auto& a = expected[i];
+                    const auto& b = actual.at(i);
+                    gaps += ref[i].outcome == 1 && b.outcome != 1;
+                    behind += b.outcome == 1 && b._pad[1] == 0;
+                    secondary += b.second_hit;
+                    errors += a.outcome != b.outcome || a.r != b.r ||
+                        a.phi_disk != b.phi_disk || a.redshift != b.redshift ||
+                        a.ring_order != b.ring_order || a._pad[1] != b._pad[1] ||
+                        a.theta_esc != b.theta_esc || a.phi_esc != b.phi_esc ||
+                        a.second_hit != b.second_hit || a.second_r != b.second_r ||
+                        a.second_phi != b.second_phi || a.second_redshift != b.second_redshift ||
+                        a.second_ring_order != b.second_ring_order;
+                }
+                check(!errors && gaps && behind && (layers == 2 ? secondary > 0 : secondary == 0),
+                      "Kokkos disk gaps, sky and requested layer count");
+            }
+        }
+        ctl.max_steps = 1;
+        got = run(true);
+        check(std::all_of(got.begin(),got.end(),[](const GeoPixel& p){
+            return p.outcome == GEO_STEP_LIMIT;
+        }), "Kokkos records exhausted rays");
+    }
+#endif
+    physics_tests();colour_law_tests();ring_tint_tests();bundle_horizon_tests();io_tests();backend_tests();ks_dopri_tests();cuda_trace_tests();
     return failures?1:0;
 }

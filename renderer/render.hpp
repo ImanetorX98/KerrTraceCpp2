@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 // Full render: phase 1 + phase 2 on the chosen backend.
 //
 // Part of the single-translation-unit renderer included by main.cpp;
@@ -6,7 +7,11 @@
 
 #include "phase1.hpp"
 #include "colorize.hpp"
+#ifdef KT_USE_KOKKOS
+#include "kokkos_color.hpp"
+#endif
 #include "backend_select.hpp"
+#include "wormhole_disks.hpp"
 
 // ── Ring refinement ──────────────────────────────────────────
 // Pixels where the ring order changes: an 8-neighbour has another outcome or
@@ -14,7 +19,7 @@
 // thinner by ~e^pi per order, so from n = 2 on they are narrower than a pixel
 // and one ray per pixel draws them as dotted lines; the rim of the direct image
 // (n = 0 against the sky) is left to the bundle edge resampling.
-// key: outcome (0 sky, 2 horizon, 3 sky B) or 4 + ring order for a disk hit.
+// key: outcome (0 sky, 2 horizon, 3 sky B) negative failure code, or 4 + ring order for a disk hit.
 static std::vector<uint32_t> ring_boundary_from_keys(const std::vector<int>& key, int W, int H) {
     auto order = [](int k) { return k >= 4 ? k - 4 : 0; };
     std::vector<uint32_t> out;
@@ -35,7 +40,8 @@ static std::vector<uint32_t> ring_boundary_from_keys(const std::vector<int>& key
 static std::vector<uint32_t> ring_boundary_pixels(const std::vector<GeoPixel>& geo, int W, int H) {
     std::vector<int> key(geo.size());
     for (size_t i = 0; i < geo.size(); ++i)
-        key[i] = geo[i].outcome == 1 ? 4 + int(geo[i].ring_order) : int(geo[i].outcome);
+        key[i] = geo[i].outcome == 1 ? 4 + int(geo[i].ring_order)
+               : geo[i].outcome >= GEO_STEP_LIMIT ? -int(geo[i].outcome) : int(geo[i].outcome);
     return ring_boundary_from_keys(key, W, H);
 }
 
@@ -130,6 +136,29 @@ static std::vector<RGB> colorize_and_refine(
     const KGeoMeta& meta, bool debug_elliptic, const BackgroundImage* bg_b,
     std::vector<LightSample>* light_out = nullptr)
 {
+#ifdef KT_USE_KOKKOS
+    if (ctl.kokkos_rays && (use_bundles || cp.ring_refine > 1) && !debug_elliptic && !cp.ring_order_view) {
+        auto refine = [&](const kt::KsShading& shader, const kt::SkyTexture& texture,
+                          std::vector<RGB>& image) {
+            const Camera camera(fp.r_obs,fp.theta,fp.phi,fp.fov,W,H);
+            const KNdSMetric metric(M_bh,fp.a,Q_bh,Lam,fp.disk_sense);
+            const KndsFrameSetup setup{camera,metric,meta.r_disk_in,meta.r_disk_out,
+                camera.r_obs*1.05,ctl,ox0,oy0,&cp,false};
+            // Preserve CPU precedence where the two boundary sets overlap.
+            if (use_bundles && cp.bundle_filter && cp.bundle_edge_grid > 1)
+                kt::refine_boundaries(bundle_edge_pixels(geo,W,H),setup,chart,solver_mode,intg,
+                    true,shader,texture,cp.bundle_edge_grid,false,image,light_out);
+            if (cp.ring_refine > 1)
+                kt::refine_boundaries(ring_boundary_pixels(geo,W,H),setup,chart,solver_mode,intg,
+                    use_bundles,shader,texture,cp.ring_refine,true,image,light_out);
+        };
+        return kt::colorize_ks(geo,W,H,cp,bg,meta,light_out,nullptr,use_bundles,refine);
+    }
+    if (ctl.kokkos_rays && !debug_elliptic && !cp.ring_order_view && !use_bundles &&
+        cp.ring_refine <= 1)
+        return kt::colorize_ks(geo, W, H, cp, bg, meta, light_out,
+            fp.spacetime == Spacetime::DNEG_WORMHOLE ? bg_b : nullptr);
+#endif
     if (cp.radiance && !debug_elliptic && !cp.ring_order_view && !cp.ring_tint) {
         std::vector<LightSample> light = colorize_light(geo, W, H, cp, bg, M_bh, fp.a, meta.r_isco,
                                                         meta.r_disk_in, meta.r_disk_out, bg_b);
@@ -249,38 +278,77 @@ static void metal_refine_rings(std::vector<RGB>& image, const KNdSParams_C& kpc,
 #endif
 
 // ── Full render (trace + colorize, for animation / single frame) ──
+static const char* ray_backend_label(const IntegratorControls& ctl) {
+#ifdef KT_USE_KOKKOS
+    if (ctl.kokkos_rays) {
+        const char* space = Kokkos::DefaultExecutionSpace::name();
+        if (std::strcmp(space, "Cuda") == 0) return "gpu-cuda-kokkos";
+        if (std::strcmp(space, "OpenMP") == 0) return "cpu-kokkos-openmp";
+        if (std::strcmp(space, "Serial") == 0) return "cpu-kokkos-serial";
+        return "kokkos";
+    }
+#else
+    (void)ctl;
+#endif
+    return "cpu";
+}
+
 static thread_local const char* last_render_backend = "cpu";
 
-static std::vector<RGB> render_image(
-    int W, int H,
-    const FrameParams& fp,
-    const BackgroundImage& bg,
-    bool use_bundles,
-    RaySolverMode solver_mode,
-    CoordinateChart chart,
-    Integrator intg,
-    const IntegratorControls& ctl,
-    int camera_spp,
-    double M_bh, double Q_bh, double Lam,
-    IntersectionMode intersection_mode = IntersectionMode::HERMITE,
-    int metal_kernel_mode = 0,
-    bool gpu_fp64 = false,
-    bool elliptic_fallback_black = false,
-    bool anti_fireflies = false,
-    const ColorParams& cp = ColorParams{},
-    std::vector<GeoPixel>* geo_out = nullptr,
-    bool debug_elliptic = false,
-    double pixel_offset_x = 0.0,
-    double pixel_offset_y = 0.0,
-    const BackgroundImage* bg_b = nullptr,  // Universe B background (wormhole)
-    std::vector<LightSample>* light_out = nullptr)  // --radiance: the light samples
+// Output buffers and the optional second sky are borrowed for this call.
+struct RenderOptions {
+    bool use_bundles = false;
+    RaySolverMode solver_mode = RaySolverMode::STANDARD;
+    CoordinateChart chart = CoordinateChart::KS;
+    Integrator intg = Integrator::RK4_DOUBLING;
+    IntegratorControls ctl = {};
+    int camera_spp = 1;
+    double M_bh = 1.0;
+    double Q_bh = 0.0;
+    double Lam = 0.0;
+    IntersectionMode intersection_mode = IntersectionMode::HERMITE;
+    int metal_kernel_mode = 0;
+    bool gpu_fp64 = false;
+    bool elliptic_fallback_black = false;
+    bool anti_fireflies = false;
+    ColorParams cp = {};
+    std::vector<GeoPixel>* geo_out = nullptr;
+    bool debug_elliptic = false;
+    double pixel_offset_x = 0.0;
+    double pixel_offset_y = 0.0;
+    const BackgroundImage* bg_b = nullptr;
+    std::vector<LightSample>* light_out = nullptr;
+};
+
+static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
+                                     const BackgroundImage& bg, const RenderOptions& options)
 {
-    last_render_backend = "cpu";
+    const auto& use_bundles = options.use_bundles;
+    const auto& solver_mode = options.solver_mode;
+    const auto& chart = options.chart;
+    const auto& intg = options.intg;
+    const auto& ctl = options.ctl;
+    const auto& camera_spp = options.camera_spp;
+    const auto& M_bh = options.M_bh;
+    const auto& Q_bh = options.Q_bh;
+    const auto& Lam = options.Lam;
+    const auto& intersection_mode = options.intersection_mode;
+    const auto& metal_kernel_mode = options.metal_kernel_mode;
+    const auto& gpu_fp64 = options.gpu_fp64;
+    const auto& elliptic_fallback_black = options.elliptic_fallback_black;
+    const auto& anti_fireflies = options.anti_fireflies;
+    const auto& cp = options.cp;
+    const auto& geo_out = options.geo_out;
+    const auto& debug_elliptic = options.debug_elliptic;
+    const auto& pixel_offset_x = options.pixel_offset_x;
+    const auto& pixel_offset_y = options.pixel_offset_y;
+    const auto& bg_b = options.bg_b;
+    const auto& light_out = options.light_out;
+    last_render_backend = ray_backend_label(ctl);
     if (camera_spp > 1) {
-        static bool warned_geo_with_multisample = false;
-        if (geo_out && !warned_geo_with_multisample) {
+        static std::atomic<bool> warned_geo_with_multisample{false};
+        if (geo_out && !warned_geo_with_multisample.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: camera-spp>1 uses jittered multi-pass sampling and disables .kgeo export for this frame.\n";
-            warned_geo_with_multisample = true;
         }
 
         const auto build_offsets = [](int spp) {
@@ -336,17 +404,22 @@ static std::vector<RGB> render_image(
             return std::pow(x, 1.0 / gamma);
         };
 
+        auto subpixel = [&](const std::pair<double, double>& off, std::vector<LightSample>* light) {
+            auto pass = options;
+            pass.camera_spp = 1;
+            pass.geo_out = nullptr;
+            pass.light_out = light;
+            pass.pixel_offset_x += off.first;
+            pass.pixel_offset_y += off.second;
+            return render_image(W, H, fp, bg, pass);
+        };
         const auto offsets = build_offsets(camera_spp);
         const double gamma_eff = std::max(cp.gamma, 1e-6);
         if (cp.radiance) {
             // Average light, then display once.
             std::vector<LightSample> sum((size_t)W * (size_t)H), pass_light;
             for (const auto& off : offsets) {
-                render_image(W, H, fp, bg, use_bundles, solver_mode, chart, intg, ctl, 1,
-                             M_bh, Q_bh, Lam, intersection_mode, metal_kernel_mode, gpu_fp64,
-                             elliptic_fallback_black, anti_fireflies, cp, nullptr, debug_elliptic,
-                             pixel_offset_x + off.first, pixel_offset_y + off.second, bg_b,
-                             &pass_light);
+                subpixel(off, &pass_light);
                 if (pass_light.size() != sum.size()) break;   // a diagnostic view: no light
                 for (size_t i = 0; i < sum.size(); ++i) sum[i].add(pass_light[i], 1.0 / offsets.size());
             }
@@ -357,20 +430,12 @@ static std::vector<RGB> render_image(
                 return out;
             }
         }
-        std::vector<double> accum((size_t)W * (size_t)H * 3ull, 0.0);
+        auto accum = kt::host_scratch<double>("Supersample RGB", size_t(W) * size_t(H) * 3);
         const char* first_backend = nullptr;
         bool mixed_backends = false;
         for (size_t sidx = 0; sidx < offsets.size(); ++sidx) {
             const auto& off = offsets[sidx];
-            auto pass = render_image(
-                W, H, fp, bg, use_bundles, solver_mode, chart, intg,
-                ctl, 1, M_bh, Q_bh, Lam,
-                intersection_mode, metal_kernel_mode, gpu_fp64,
-                elliptic_fallback_black, anti_fireflies, cp,
-                nullptr, debug_elliptic,
-                pixel_offset_x + off.first,
-                pixel_offset_y + off.second,
-                bg_b);
+            auto pass = subpixel(off, nullptr);
             if (!first_backend) first_backend = last_render_backend;
             else mixed_backends = mixed_backends || std::strcmp(first_backend, last_render_backend) != 0;
             for (int i = 0; i < W * H; ++i) {
@@ -392,6 +457,12 @@ static std::vector<RGB> render_image(
         return out;
     }
 
+    if (fp.spacetime==Spacetime::DNEG_WORMHOLE &&
+        (fp.wh_disks[0].enabled || fp.wh_disks[1].enabled)) {
+        if (ctl.kokkos_rays || geo_out)
+            throw std::invalid_argument("Wormhole disks require CPU rendering without geometry export");
+        return render_wormhole_disks(W,H,fp,ctl,pixel_offset_x,pixel_offset_y,bg,bg_b,cp,light_out);
+    }
     (void)metal_kernel_mode;
     (void)intersection_mode;
     (void)gpu_fp64;
@@ -414,21 +485,19 @@ static std::vector<RGB> render_image(
     const bool can_use_gpu = plan.can_use_gpu;
     const bool gpu_geometry = plan.gpu_geometry;
     if (gpu_geometry) {
-        static bool warned_gpu_geometry = false;
-        if (!warned_gpu_geometry)
+        static std::atomic<bool> warned_gpu_geometry{false};
+        if (!warned_gpu_geometry.exchange(true, std::memory_order_relaxed))
             std::cerr << "Info: --gpu-geometry: Metal traces the rays in FP32, the CPU colours"
                          " and exports them.\n";
-        warned_gpu_geometry = true;
     } else if (cpu_reason) {
         std::cerr << "Info: Metal using CPU: " << cpu_reason << ".\n";
     }
 
     if (alpha_composite_cpu_only) {
-        static bool warned_alpha_composite_cpu = false;
-        if (!warned_alpha_composite_cpu) {
+        static std::atomic<bool> warned_alpha_composite_cpu{false};
+        if (!warned_alpha_composite_cpu.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: disk-opacity < 1 enables true alpha compositing behind the disk; "
                          "using CPU path for parity.\n";
-            warned_alpha_composite_cpu = true;
         }
     }
 
@@ -562,14 +631,13 @@ static std::vector<RGB> render_image(
         }
     }
 
-    static bool warned_metal_fallback = false;
-    static bool warned_metal_fp64_fallback = false;
-    if (!warned_metal_fallback) {
+    static std::atomic<bool> warned_metal_fallback{false};
+    static std::atomic<bool> warned_metal_fp64_fallback{false};
+    if (!warned_metal_fallback.exchange(true, std::memory_order_relaxed)) {
         if (gpu_fp64 && base_can_use_gpu && !metal_fp64_supported) {
-            if (!warned_metal_fp64_fallback) {
+            if (!warned_metal_fp64_fallback.exchange(true, std::memory_order_relaxed)) {
                 std::cerr << "Info: --gpu-fp64 requested, but Metal GPU integration currently runs in FP32;"
                           << " using CPU fallback (double precision).\n";
-                warned_metal_fp64_fallback = true;
             }
         } else if (use_bundles && !gpu_chart_ok && chart_gpu == CoordinateChart::KS)
             std::cerr << "Info: Metal ray bundles on KS currently support Lambda=0 only; using CPU fallback for --bundles.\n";
@@ -587,30 +655,28 @@ static std::vector<RGB> render_image(
             std::cerr << "Info: KS chart on GPU currently supports Lambda=0 only; using CPU fallback.\n";
         else
             std::cerr << "Info: Metal backend using CPU fallback.\n";
-        warned_metal_fallback = true;
     }
     KGeoMeta meta;
     auto geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y,
                                M_bh, Q_bh, Lam, &cp, &meta, debug_elliptic);
-    if (geo_out) *geo_out = geo;
-    return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+    auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
                                meta, debug_elliptic, bg_b, light_out);
+    if (geo_out) *geo_out = std::move(geo);
+    return image;
 
 #elif defined(USE_CUDA)
-    static bool warned_cuda_fp64_default = false;
-    static bool warned_cuda_fp64_strict = false;
+    static std::atomic<bool> warned_cuda_fp64_default{false};
+    static std::atomic<bool> warned_cuda_fp64_strict{false};
     if (gpu_fp64) {
-        if (!warned_cuda_fp64_strict) {
+        if (!warned_cuda_fp64_strict.exchange(true, std::memory_order_relaxed)) {
             std::cerr << "Info: CUDA FP64 strict mode enabled (--gpu-fp64): "
                          "native double kernel + capability check.\n";
-            warned_cuda_fp64_strict = true;
         }
-    } else if (!warned_cuda_fp64_default) {
+    } else if (!warned_cuda_fp64_default.exchange(true, std::memory_order_relaxed)) {
         std::cerr << "Info: CUDA backend uses native double precision by default. "
                      "Use --gpu-fp64 for strict capability checking/reporting.\n";
-        warned_cuda_fp64_default = true;
     }
     const CudaPlan plan = plan_cuda(backend_rq, cp);
     const CoordinateChart chart_gpu = plan.chart;
@@ -628,6 +694,7 @@ static std::vector<RGB> render_image(
             pixel_offset_x,pixel_offset_y};
         try {
             auto geo = cuda_trace(metric, camera, gpu_fp64);
+            report_trace_failures(geo);
             auto image = colorize_buffer(geo,W,H,cp,bg,M_bh,fp.a,r_isco,r_isco,fp.disk_out,
                                          debug_elliptic,bg_b);
             if (geo_out) *geo_out = std::move(geo);
@@ -638,8 +705,8 @@ static std::vector<RGB> render_image(
         }
     }
 
-    static bool warned_cuda_fallback = false;
-    if (!warned_cuda_fallback) {
+    static std::atomic<bool> warned_cuda_fallback{false};
+    if (!warned_cuda_fallback.exchange(true, std::memory_order_relaxed)) {
         if (use_bundles)
             std::cerr << "Info: CUDA backend does not support ray bundles yet; using CPU fallback for --bundles.\n";
         else if (solver_mode != RaySolverMode::STANDARD)
@@ -651,16 +718,16 @@ static std::vector<RGB> render_image(
             std::cerr << "Info: KS chart on GPU currently supports Lambda=0 only; using CPU fallback.\n";
         else
             std::cerr << "Info: CUDA backend using CPU fallback.\n";
-        warned_cuda_fallback = true;
     }
     KGeoMeta meta;
     auto geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y,
                                M_bh, Q_bh, Lam, &cp, &meta, debug_elliptic);
-    if (geo_out) *geo_out = geo;
-    return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+    auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
                                meta, debug_elliptic, bg_b, light_out);
+    if (geo_out) *geo_out = std::move(geo);
+    return image;
 
 #else
     // CPU: two-phase
@@ -668,10 +735,11 @@ static std::vector<RGB> render_image(
     auto geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y,
                                M_bh, Q_bh, Lam, &cp, &meta, debug_elliptic);
-    if (geo_out) *geo_out = geo;
-    return colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
+    auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
                                meta, debug_elliptic, bg_b, light_out);
+    if (geo_out) *geo_out = std::move(geo);
+    return image;
 #endif
 }
 
@@ -681,16 +749,18 @@ static std::vector<RGB> render_image(
 // the palettes return tone-mapped colours, and the sky is a photograph that is
 // never tone mapped, so a radiance average would need radiance from both).
 static std::vector<RGB> render_reference_grid(int n, int W, int H, const FrameParams& fp,
-                                              const BackgroundImage& bg, RaySolverMode solver_mode,
-                                              CoordinateChart chart, Integrator intg,
-                                              const IntegratorControls& ctl, double M_bh,
-                                              double Q_bh, double Lam, const ColorParams& cp) {
+                                              const BackgroundImage& bg, RenderOptions options) {
+    const auto& cp = options.cp;
+    auto sample = [&](int i, int j, std::vector<LightSample>* light) {
+        options.pixel_offset_x = (i + 0.5) / n - 0.5;
+        options.pixel_offset_y = (j + 0.5) / n - 0.5;
+        options.light_out = light;
+        return render_image(W, H, fp, bg, options);
+    };
     if (cp.radiance) {   // the reference of the radiance pipeline averages light
         std::vector<LightSample> sum(size_t(W) * size_t(H)), l;
         for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) {
-            render_image(W, H, fp, bg, false, solver_mode, chart, intg, ctl, 1, M_bh, Q_bh, Lam,
-                         IntersectionMode::HERMITE, 0, false, false, false, cp, nullptr, false,
-                         (i + 0.5) / n - 0.5, (j + 0.5) / n - 0.5, nullptr, &l);
+            sample(i, j, &l);
             for (size_t k = 0; k < sum.size() && k < l.size(); ++k) sum[k].add(l[k], 1.0 / (n * n));
         }
         std::vector<RGB> out(sum.size());
@@ -699,10 +769,7 @@ static std::vector<RGB> render_reference_grid(int n, int W, int H, const FramePa
     }
     LinearAccumulator acc(size_t(W) * size_t(H), cp.gamma);
     for (int j = 0; j < n; ++j) for (int i = 0; i < n; ++i) {
-        const auto pass = render_image(W, H, fp, bg, false, solver_mode, chart, intg, ctl, 1,
-                                       M_bh, Q_bh, Lam, IntersectionMode::HERMITE, 0, false, false,
-                                       false, cp, nullptr, false,
-                                       (i + 0.5) / n - 0.5, (j + 0.5) / n - 0.5);
+        const auto pass = sample(i, j, nullptr);
         for (size_t k = 0; k < pass.size(); ++k) acc.add(k, pass[k]);
     }
     std::vector<RGB> out(size_t(W) * size_t(H));

@@ -1,13 +1,18 @@
 #pragma once
+#include "ray_types.hpp"
 // Ray outcomes, charts, solver modes, integrator controls.
 //
 // Part of the single-translation-unit renderer included by main.cpp;
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
 #include "color_params.hpp"
+#include "../render_data.hpp"
 
 // ── Geodesic trace helpers ────────────────────────────────────
-enum class Outcome { ESCAPED, DISK_HIT, HORIZON, ESCAPED_B };
+enum class Outcome {
+    ESCAPED = 0, DISK_HIT = 1, HORIZON = 2, ESCAPED_B = 3,
+    MAX_STEPS_REACHED = GEO_STEP_LIMIT, NUMERICAL_FAILURE = GEO_NUMERIC_FAILURE
+};
 enum class CoordinateChart { KS, BL, GKS };
 enum class RaySolverMode { STANDARD, SEMI_ANALYTIC, ELLIPTIC_CLOSED };
 enum class IntersectionMode { LINEAR, HERMITE };
@@ -33,20 +38,7 @@ struct TraceResult {
     int    second_ring_order=0;
 };
 
-struct IntegratorControls {
-    int    max_steps = 500000;
-    double step_init = 1.0;
-    double tol       = 1e-7;
-};
-
-// Forward declarations for stratified segmented disk pass-through logic.
-static double cell_hash(int cell_id, double salt_a, double salt_b);
-static bool stratified_disk_tile_transparent(double r, double phi,
-                                             double r_in, double r_out,
-                                             const ColorParams& cp);
-static double interstellar_disk_soft_mask(double r, double phi,
-                                          double r_in, double r_out,
-                                          const ColorParams& cp);
+#include "palette_math.hpp"
 
 static const char* chart_label(CoordinateChart chart) {
     switch (chart) {

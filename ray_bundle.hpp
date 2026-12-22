@@ -49,6 +49,7 @@
 //    Pihajoki et al. (2018) ApJ 863 8    [Arcmancer]
 // ============================================================
 #include "camera.hpp"
+#include "renderer/palette_math.hpp"
 #include "geodesic.hpp"
 #include "knds_metric.hpp"
 #include <array>
@@ -97,12 +98,12 @@ struct BundleOps {
     double f[5];      ///< the flow itself
 };
 
-static void bundle_ops(const KNdSMetric& g,
+static KT_RAY_INLINE void bundle_ops(const kt::MetricMath& g,
                        double r, double theta,
                        double pr, double pth,
                        double pt, double pphi,
                        BundleOps& op) {
-    const double hr = 1e-5 * (std::abs(r) + 1.0);
+    const double hr = 1e-5 * (::fabs(r) + 1.0);
     const double ht = 1e-5;
 
     double G[4][4], Gr_p[4][4], Gr_m[4][4], Gt_p[4][4], Gt_m[4][4];
@@ -186,7 +187,7 @@ struct BundleState {
     double dpphi[2];
 };
 
-static void bundle_rhs(const KNdSMetric& g,
+static KT_RAY_INLINE void bundle_rhs(const kt::MetricMath& g,
                        const GeodesicState& s,
                        const double W[5][2],
                        const double dpt[2],
@@ -209,7 +210,7 @@ static void bundle_rhs(const KNdSMetric& g,
 // ── RK4 step for bundle ───────────────────────────────────────
 //  phi is now integrated as part of the state (dz[2]) rather than by a separate
 //  quadrature, so that the deviation and the ray see exactly the same phi.
-static void bundle_rk4(const KNdSMetric& g, BundleState& bs, double dlam) {
+static KT_RAY_INLINE void bundle_rk4(const kt::MetricMath& g, BundleState& bs, double dlam) {
     const GeodesicState s0 = bs.geo;
     double W0[5][2];
     for (int i = 0; i < 5; ++i) for (int k = 0; k < 2; ++k) W0[i][k] = bs.W[i][k];
@@ -257,7 +258,7 @@ static void bundle_rk4(const KNdSMetric& g, BundleState& bs, double dlam) {
 }
 
 // ── Adaptive bundle step (RK4 + step-doubling) ───────────────
-static bool bundle_adaptive(const KNdSMetric& g, BundleState& bs,
+static KT_RAY_INLINE bool bundle_adaptive(const kt::MetricMath& g, BundleState& bs,
                             double& dlam, double tol = 1e-7) {
     const BundleState s0 = bs;
 
@@ -268,16 +269,16 @@ static bool bundle_adaptive(const KNdSMetric& g, BundleState& bs,
     bundle_rk4(g, sB, 0.5*dlam);
     bundle_rk4(g, sB, 0.5*dlam);
 
-    const double err = std::sqrt(
+    const double err = ::sqrt(
         (sA.geo.r      - sB.geo.r)      * (sA.geo.r      - sB.geo.r)      +
         (sA.geo.theta  - sB.geo.theta)  * (sA.geo.theta  - sB.geo.theta)  +
         (sA.geo.pr     - sB.geo.pr)     * (sA.geo.pr     - sB.geo.pr)     +
         (sA.geo.ptheta - sB.geo.ptheta) * (sA.geo.ptheta - sB.geo.ptheta)
     ) / 15.0;
 
-    if (!std::isfinite(err)) {
+    if (!kt::RayCamera::finite_value(err)) {
         bs = s0;
-        dlam = (std::isfinite(dlam) && dlam > 1e-10) ? dlam * 0.5 : 1e-6;
+        dlam = (kt::RayCamera::finite_value(dlam) && dlam > 1e-10) ? dlam * 0.5 : 1e-6;
         if (dlam < 1e-10) dlam = 1e-10;
         return false;
     }
@@ -286,18 +287,18 @@ static bool bundle_adaptive(const KNdSMetric& g, BundleState& bs,
     if (accepted) {
         bs = sB;
         const double scale = (err > 1e-14)
-                           ? 0.9 * std::pow(tol/err, 0.2)
+                           ? 0.9 * ::pow(tol/err, 0.2)
                            : 4.0;
         double hnew = dlam * scale;
-        if (!std::isfinite(hnew)) hnew = dlam;
+        if (!kt::RayCamera::finite_value(hnew)) hnew = dlam;
         dlam = hnew;
         if (dlam > 100.0) dlam = 100.0;
         if (dlam < 1e-10) dlam = 1e-10;
     } else {
         bs = s0;
         const double half = dlam * 0.5;
-        double hnew = dlam * 0.9 * std::pow(tol/err, 0.25);
-        if (!std::isfinite(hnew)) hnew = half;
+        double hnew = dlam * 0.9 * ::pow(tol/err, 0.25);
+        if (!kt::RayCamera::finite_value(hnew)) hnew = half;
         dlam = hnew;
         if (dlam > half)  dlam = half;
         if (dlam < 1e-10) dlam = 1e-10;
@@ -305,18 +306,13 @@ static bool bundle_adaptive(const KNdSMetric& g, BundleState& bs,
     return accepted;
 }
 
-// Partial transparency of the disk, as the single-ray tracers already honour it.
-// The Interstellar palettes fade the disk out towards its rim and treat anything
-// below --disk-interstellar-edge-transparency as a hole to see through; the
-// stratified palette has literal gaps between tiles. A ray that stops at the
-// first equator crossing regardless renders the faded mask as black, which is
-// what put a dark rim around the disk in bundle mode. The predicate lives in
-// main.cpp with the palettes, so it arrives as a callback rather than dragging
-// ColorParams into this header.
+// No host callbacks or frame pointers in the device copy.
 struct DiskTransparency {
-    bool (*fn)(double r, double phi, const void* ctx) = nullptr;
-    const void* ctx = nullptr;
-    bool see_through(double r, double phi) const { return fn && fn(r, phi, ctx); }
+    ColorParams colors{};
+    double rin = 0, rout = 0;
+    KT_RAY_INLINE bool see_through(double r, double phi) const {
+        return rout > rin && kt::disk_gap(r, phi, rin, rout, colors);
+    }
 };
 
 // ── Bundle result ─────────────────────────────────────────────
@@ -365,9 +361,9 @@ struct BundleResult {
 //  dp_t and dp_phi are what the old code dropped. They are conserved along each
 //  ray but differ between rays, so they enter the deviation as a constant
 //  forcing rather than as part of the evolving vector.
-static void init_bundle(const Camera& cam,
+static KT_RAY_INLINE void init_bundle(const kt::RayCamera& cam,
                         double alpha, double beta,
-                        const KNdSMetric& g,
+                        const kt::MetricMath& g,
                         double W[5][2], double dpt[2], double dpphi[2]) {
     const double eps = cam.fov_h / cam.width * 0.5;  // half a pixel, in radians
 
@@ -391,7 +387,7 @@ static void init_bundle(const Camera& cam,
 
 // Footprint on the celestial sphere: how the escape direction changes across
 // the pixel, in (dtheta, dphi) per pixel.
-static void sky_footprint(const KNdSMetric& g, const GeodesicState& st,
+static KT_RAY_INLINE void sky_footprint(const kt::MetricMath& g, const GeodesicState& st,
                           const double W[5][2], const double dpt[2], const double dpphi[2],
                           double dang,
                           double& dth_a, double& dph_a,
@@ -414,10 +410,10 @@ static void sky_footprint(const KNdSMetric& g, const GeodesicState& st,
             sky_direction(g, p, th[k], ph[k]);
         }
         out[col][0] = (th[0] - th[1]) / (2*e) * dang;
-        out[col][1] = std::remainder(ph[0] - ph[1], 2*M_PI) / (2*e) * dang;
+        out[col][1] = ::remainder(ph[0] - ph[1], 2*M_PI) / (2*e) * dang;
     }
-    if (!(std::isfinite(out[0][0]) && std::isfinite(out[0][1]) &&
-          std::isfinite(out[1][0]) && std::isfinite(out[1][1]))) {
+    if (!(kt::RayCamera::finite_value(out[0][0]) && kt::RayCamera::finite_value(out[0][1]) &&
+          kt::RayCamera::finite_value(out[1][0]) && kt::RayCamera::finite_value(out[1][1]))) {
         dth_a = dph_a = dth_b = dph_b = 0.0;
         return;
     }
@@ -426,9 +422,9 @@ static void sky_footprint(const KNdSMetric& g, const GeodesicState& st,
 }
 
 // ── Main bundle trace ─────────────────────────────────────────
-static BundleResult trace_bundle(int px, int py,
-                                  const Camera& cam,
-                                  const KNdSMetric& g,
+static KT_RAY_INLINE BundleResult trace_bundle_core(int px, int py, double observer_ut, double horizon, double sense,
+                                  const kt::RayCamera& cam,
+                                  const kt::MetricMath& g,
                                   double r_disk_in,
                                   double r_disk_out,
                                   double r_escape,
@@ -437,7 +433,7 @@ static BundleResult trace_bundle(int px, int py,
                                   double tol = 1e-7,
                                   double pixel_offset_x = 0.0,
                                   double pixel_offset_y = 0.0,
-                                  DiskTransparency transp = DiskTransparency{}) {
+                                  const DiskTransparency& transp = DiskTransparency{}) {
     const int span = (cam.width > 1) ? (cam.width - 1) : 1;
     const double x = (double)px + pixel_offset_x;
     const double y = (double)py + pixel_offset_y;
@@ -448,12 +444,12 @@ static BundleResult trace_bundle(int px, int py,
     BundleState bs;
     bs.geo = cam.angle_ray(alpha, beta, g);
     init_bundle(cam, alpha, beta, g, bs.W, bs.dpt, bs.dpphi);
-    const double observer_frequency = -bs.geo.pt * g.static_observer_ut(cam.r_obs, cam.theta_obs);
+    const double observer_frequency = -bs.geo.pt * observer_ut;
 
-    const double rh  = g.r_horizon();
+    const double rh  = horizon;
     const double rh_cut = rh * 1.03;
-    double dlam      = std::max(step_init, 1e-10);
-    const int max_iter = std::max(1, max_steps);
+    double dlam      = kt::palette_max(step_init, 1e-10);
+    const int max_iter = max_steps > 0 ? max_steps : 1;
     EquatorCrossings crossings(bs.geo.theta - M_PI/2.0);
 
     for (int iter = 0; iter < max_iter; ++iter) {
@@ -463,7 +459,7 @@ static BundleResult trace_bundle(int px, int py,
         while (true) {
             step_used = dlam;
             if (bundle_adaptive(g, bs, dlam, tol)) break;
-            if (!std::isfinite(dlam) || ++rejects > 64) {
+            if (!kt::RayCamera::finite_value(dlam) || ++rejects > 64) {
                 // Stuck integrator: an escape where the ray is, as trace_single does.
                 BundleResult stuck{false, bs.geo.r, 1.0, 1.0, bs.geo.theta, bs.geo.phi};
                 return stuck;
@@ -486,7 +482,7 @@ static BundleResult trace_bundle(int px, int py,
         const double q0 = bs_prev.geo.theta - M_PI/2.0;
         const double q1 = bs.geo.theta      - M_PI/2.0;
         const bool maybe_equator = sign_change(q0, q1) ||
-                                   (std::min(std::abs(q0), std::abs(q1)) < 0.35);
+                                   (kt::palette_min(::fabs(q0), ::fabs(q1)) < 0.35);
         if (maybe_equator) {
             double dr0,dth0,dpr0,dpth0;
             double dr1,dth1,dpr1,dpth1;
@@ -516,8 +512,8 @@ static BundleResult trace_bundle(int px, int py,
             if (crossed_equator && !see_through &&
                 r_hit >= r_disk_in && r_hit <= r_disk_out) {
                 // Same invariant frequency ratio as the single-ray tracers.
-                const double red = g.disk_frequency_shift(
-                    r_hit, bs.geo.pt, bs.geo.pphi, observer_frequency);
+                const double red = g.frequency_shift(
+                    r_hit, bs.geo.pt, bs.geo.pphi, observer_frequency, -g.keplerian_omega(r_hit,sense));
 
                 // ── Jacobi map  J: screen (α,β) → disk (r, r φ) ────
                 // Footprint in the plane of the disk.
@@ -554,7 +550,7 @@ static BundleResult trace_bundle(int px, int py,
                          + alpha * (bs.W[row][col] - bs_prev.W[row][col]);
                 };
                 double J00 = 0.0, J01 = 0.0, J10 = 0.0, J11 = 0.0;
-                if (std::abs(f_th) > 1e-14) {
+                if (::fabs(f_th) > 1e-14) {
                     const double dl_a = -Wi(1,0) / f_th;
                     const double dl_b = -Wi(1,1) / f_th;
                     J00 = Wi(0,0) + f_r   * dl_a;
@@ -566,12 +562,12 @@ static BundleResult trace_bundle(int px, int py,
                     J10 = r_hit * Wi(2,0);    J11 = r_hit * Wi(2,1);
                 }
 
-                double det = std::abs(J00*J11 - J01*J10);
+                double det = ::fabs(J00*J11 - J01*J10);
                 det = det < 1e-12 ? 1e-12 : det;
                 // Per-pixel footprint: J is per unit (alpha, beta), so scale by
                 // the angular size of one pixel. J10/J11 carry a factor r_hit
                 // (they are r*dphi), which is removed to store a plain dphi.
-                const double inv_r = 1.0 / std::max(r_hit, 1e-12);
+                const double inv_r = 1.0 / kt::palette_max(r_hit, 1e-12);
                 disk_fp_dr_a   = J00 * dang;
                 disk_fp_dphi_a = J10 * dang * inv_r;
                 disk_fp_dr_b   = J01 * dang;
@@ -587,7 +583,7 @@ static BundleResult trace_bundle(int px, int py,
         const bool horizon_cross = ((bs_prev.geo.r > rh_cut) && (r <= rh_cut)) || (r <= rh_cut);
         if (horizon_cross) {
             const double denom_h = bs_prev.geo.r - r;
-            double alpha_h = (std::abs(denom_h) > 1e-12) ? ((bs_prev.geo.r - rh_cut) / denom_h) : 0.0;
+            double alpha_h = (::fabs(denom_h) > 1e-12) ? ((bs_prev.geo.r - rh_cut) / denom_h) : 0.0;
             alpha_h = alpha_h < 0.0 ? 0.0 : alpha_h > 1.0 ? 1.0 : alpha_h;
             if (alpha_h < best_alpha) {
                 best_alpha = alpha_h;
@@ -598,7 +594,7 @@ static BundleResult trace_bundle(int px, int py,
         const bool escape_cross = ((bs_prev.geo.r < r_escape) && (r >= r_escape)) || (r >= r_escape);
         if (escape_cross) {
             const double denom_e = r - bs_prev.geo.r;
-            double alpha_e = (std::abs(denom_e) > 1e-12) ? ((r_escape - bs_prev.geo.r) / denom_e) : 1.0;
+            double alpha_e = (::fabs(denom_e) > 1e-12) ? ((r_escape - bs_prev.geo.r) / denom_e) : 1.0;
             alpha_e = alpha_e < 0.0 ? 0.0 : alpha_e > 1.0 ? 1.0 : alpha_e;
             if (alpha_e < best_alpha) {
                 best_alpha = alpha_e;
@@ -640,13 +636,13 @@ static BundleResult trace_bundle(int px, int py,
             // it -- 1.2% of the frame in the measurement above.
             if (out.coverage < 1.0 - 1e-6) {
                 BundleState cont = bs;
-                double h = std::max(step_used, 1e-8);
+                double h = kt::palette_max(step_used, 1e-8);
                 for (int j = 0; j < max_iter; ++j) {
                     const double r_prev = cont.geo.r;
                     int rej = 0;
                     while (true) {
                         if (bundle_adaptive(g, cont, h, tol)) break;
-                        if (!std::isfinite(h) || ++rej > 64) break;
+                        if (!kt::RayCamera::finite_value(h) || ++rej > 64) break;
                     }
                     if (cont.geo.r <= rh_cut) break;               // swallowed
                     if (cont.geo.r >= r_escape || r_prev >= r_escape) {
@@ -661,7 +657,7 @@ static BundleResult trace_bundle(int px, int py,
                                       out.sky_dth_b, out.sky_dph_b);
                         break;
                     }
-                    if (!std::isfinite(cont.geo.r)) break;
+                    if (!kt::RayCamera::finite_value(cont.geo.r)) break;
                 }
             }
             return out;
@@ -689,4 +685,22 @@ static BundleResult trace_bundle(int px, int py,
     }
     // Step cap: an escape where the ray is, as trace_single does.
     return {false, bs.geo.r, 1.0, 1.0, bs.geo.theta, bs.geo.phi};
+}
+
+static BundleResult trace_bundle(int px, int py,
+                                  const Camera& cam,
+                                  const KNdSMetric& g,
+                                  double r_disk_in,
+                                  double r_disk_out,
+                                  double r_escape,
+                                  int max_steps = 500000,
+                                  double step_init = 1.0,
+                                  double tol = 1e-7,
+                                  double pixel_offset_x = 0.0,
+                                  double pixel_offset_y = 0.0,
+                                  const DiskTransparency& transp = DiskTransparency{}) {
+    return trace_bundle_core(px, py, g.static_observer_ut(cam.r_obs, cam.theta_obs),
+        g.r_horizon(), g.orbit_sign(), cam.ray_camera(), {g.M,g.a,g.Q,g.Lambda},
+        r_disk_in, r_disk_out, r_escape, max_steps, step_init, tol,
+        pixel_offset_x, pixel_offset_y, transp);
 }

@@ -22,7 +22,7 @@ static TraceResult trace_terminal_no_disk(GeodesicState s, const KNdSMetric& g,
         while (true) {
             if (adaptive_step(g, s, dlam, intg, fsal, ctl.tol)) break;
             if (!std::isfinite(dlam) || ++rejects > 64)
-                return {Outcome::ESCAPED, s.r, 1.0, 0.0, s.theta, s.phi};
+                return {Outcome::NUMERICAL_FAILURE, s.r, 0.0};
         }
 
         double best_alpha = 2.0;
@@ -61,7 +61,7 @@ static TraceResult trace_terminal_no_disk(GeodesicState s, const KNdSMetric& g,
             return {Outcome::ESCAPED, r_escape, 1.0, 0.0, th_esc, ph_esc};
         }
     }
-    return {Outcome::ESCAPED, s.r, 1.0, 0.0, s.theta, s.phi};
+    return {Outcome::MAX_STEPS_REACHED, s.r, 0.0};
 }
 
 static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
@@ -137,7 +137,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
             step_used = dlam;
             if (adaptive_step(g, s, dlam, intg, fsal, ctl.tol)) break;
             if (!std::isfinite(dlam) || ++rejects > 64)
-                return {Outcome::ESCAPED, s.r, 1.0, 0.0, s.theta, s.phi};
+                return {Outcome::NUMERICAL_FAILURE, s.r, 0.0};
         }
 
         double best_alpha = 2.0;
@@ -261,5 +261,5 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
         }
         crossings.advance(s.theta - M_PI/2.0);
     }
-    return {Outcome::ESCAPED, s.r, 1.0, 0.0, s.theta, s.phi};
+    return {Outcome::MAX_STEPS_REACHED, s.r, 0.0};
 }
