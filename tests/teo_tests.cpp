@@ -26,8 +26,11 @@ int main() {
         const DnegParams p{1.,0.,1.,true,.5,spherical};
         const auto cam = WormholeCamera(15,90,0,30,1280,720);
         const auto ray = cam.pixel_ray(spherical ? 252 : 211,spherical ? 148 : 38,p);
-        const auto hit = trace_single_wormhole(ray,p,1e4,{60000,1,2e-5});
-        const auto ref = trace_single_wormhole(ray,p,1e4,{60000,1,1e-11});
+        // The production budget (--max-steps default). These rays wind round
+        // the unstable orbit: 26k steps with fused multiply-add, 140k without
+        // (x86 Linux CI), outcome unchanged.
+        const auto hit = trace_single_wormhole(ray,p,1e4,{500000,1,2e-5});
+        const auto ref = trace_single_wormhole(ray,p,1e4,{500000,1,1e-11});
         check(hit.out==ref.out && (hit.out==Outcome::ESCAPED_B || hit.out==Outcome::ESCAPED),
               "critical ray exhausted its budget");
         check(trace_single_wormhole(ray,p,1e4,{10,1,2e-5}).out==Outcome::MAX_STEPS_REACHED,
