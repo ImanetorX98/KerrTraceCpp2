@@ -65,6 +65,23 @@ describe('App', () => {
     expect(app.params.camera_spp).toBe(1);
   });
 
+  it('a preset saved before the Teo metric and the wormhole disks loads with their defaults', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    const defaults = JSON.parse(JSON.stringify(app.params));
+    const old: any = { ...app.params, wormhole: true, scene_mode: 'wormhole' };
+    for (const k of ['wh_metric', 'wh_profile', 'wh_spin', 'wh_disks', 'wh_a', 'wh_b']) delete old[k];
+    app.presets = [{ name: 'pre-teo', createdAt: '', params: old }];
+    app.selectedPresetName = 'pre-teo';
+    app.applySelectedPreset();
+    expect(app.params.wh_metric).toBe('dneg');
+    expect(app.params.wh_profile).toBe('spherical');
+    expect(app.params.wh_spin).toBe(0.1);
+    expect(app.params.wh_disks).toBe('none');
+    expect(app.params.wh_a).toEqual(defaults.wh_a);
+    expect(app.params.wh_b).toEqual(defaults.wh_b);
+    expect(app.disksActive).toBe(false);   // nothing new is drawn in an old wormhole preset
+  });
+
   it('the final quality lowers the integrator tolerance to 1e-7, the preview restores it', () => {
     const app = TestBed.createComponent(App).componentInstance;
     app.params.integrator_tol = 2e-5;
