@@ -28,8 +28,14 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
                               str(root / str(index)), *args], capture_output=True, text=True, timeout=60)
         mode = next((line for line in run.stdout.splitlines() if line.startswith('Mode:')), '')
         match = re.search(r'\btol=(\S+)', mode)
+        # DOPRI5 at 1e-9 is the default only for a frame planned on the CPU; a
+        # GPU build tracing on Metal or CUDA keeps RK4 step doubling at 1e-7
+        # (or the --tol given).
+        backend = re.search(r'\bbackend=(\S+)', mode)
+        if method == 'DOPRI5' and backend and backend[1] != 'cpu':
+            method, tol = 'RK4-doubling', (1e-7 if tol == 1e-9 else tol)
         check(run.returncode == 0 and method in mode and match and float(match[1]) == tol,
-              f'integrator and tolerance: {args}')
+              f'integrator and tolerance: {args} ({backend[1] if backend else "?"})')
     frames = root / 'frames'
     base = [binary, '--anim', '--frames', '1', '--custom-res', '32', '18',
             '--a', '0.5', '--theta', '80', '--phi', '15', '--r-obs', '40', '--fov', '45',
