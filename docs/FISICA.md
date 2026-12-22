@@ -266,6 +266,27 @@ Il passo RK4 adattivo può superare 50 solo per Teo in uscita, oltre 40ρ.
 La stima di errore per raddoppio di passo resta attiva. Il tratto finale
 viene limitato in base alla distanza residua dalla sfera celeste.
 
+**Limitazioni numeriche** (misurate il 22 dicembre 2026 con `tools/audit_teo.py`,
+riferimento SciPy DOP853 a rtol 1e-11, varianti `teo` e `teo-spherical`, J/ρ²
+fino a 0,9, camere a 15, 1,5 e −0,7 ρ e 57°–100°):
+
+- **Esito** (universo A o B): uguale al riferimento in tutti i raggi controllati,
+  anche alla tolleranza di anteprima. Il bordo della cattura si sposta al più di
+  0,0012 px.
+- **Direzione del cielo**, scarto massimo dal riferimento sui raggi critici
+  vicino alla gola: 1,5e-5 px a `--tol 1e-11`, 0,05 px a 1e-7 (default della
+  CLI), **1,8 px a 2e-5** (default dell'interfaccia e delle anteprime). Per
+  un'immagine finale di Teo dall'interfaccia conviene abbassare la tolleranza a
+  1e-7.
+- **Campo debole**: deflessione media e separazione progrado/retrogrado seguono
+  Ono et al. (2018, eq. 21–22) entro il 3–4% a b = 20 ρ e l'1% da b = 50 ρ;
+  lo scarto residuo è l'ordine successivo dello sviluppo.
+- **Modello**: b = ρ e ω = 2J/r³ sono fissati (l'esempio di Teo, non una
+  famiglia); lo spin è limitato a [−1, 1] per scelta applicativa. Non è derivato
+  da una sorgente di materia né studiato per stabilità.
+- **Backend**: CPU e Kokkos. Metal e CUDA standard non hanno il wormhole e
+  ripiegano sulla CPU.
+
 Confronto CPU/Kokkos con Pillow, sfondi 3 e 5 e camera a 15:
 
 ```sh
