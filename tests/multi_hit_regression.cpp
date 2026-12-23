@@ -173,8 +173,8 @@ void compositing() {
     p.theta_esc = 1.2f; p.phi_esc = 0.3f;
     const double r_isco = 6, r_out = 20;
     const double flux_ref = disk_flux_reference(r_isco, r_out, 0, cp);
-    const RGB c1 = disk_colour(9, 1.1f, 1, 1, 0, r_isco, r_out, cp, flux_ref);
-    const RGB c2 = disk_colour(7, 0.9f, 1, 1, 0, r_isco, r_out, cp, flux_ref);
+    const RGB c1 = disk_colour(9, 1.1f, 1, 0, r_isco, r_out, cp, flux_ref);
+    const RGB c2 = disk_colour(7, 0.9f, 1, 0, r_isco, r_out, cp, flux_ref);
     const RGB s = sky.sample(1.2f, 0.3f);
     auto mix = [&](int i) {
         const double a = 0.4;

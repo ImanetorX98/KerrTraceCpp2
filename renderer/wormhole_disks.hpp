@@ -62,7 +62,7 @@ struct WormholeLayers {
         const double energy = (p.teo ? -hit.E : 1.) + (omega+v/r)*hit.L;
         if (!(energy>0)) return false;
         const double g = ::sqrt(1-v*v)/energy;
-        Light c = kt::palette_light(r,phi,g,1,d.inner,d.outer,d.inner/6.,0,d.inner,m.cp,m.flux);
+        Light c = kt::palette_light(r,phi,g,d.inner,d.outer,d.inner/6.,0,d.inner,m.cp,m.flux);
         if (d.palette!=DiskPalette::BLACKBODY) {
             const RGB tint = blackbody(d.temperature*g);
             c.r *= tint.r/255.; c.g *= tint.g/255.; c.b *= tint.b/255.;

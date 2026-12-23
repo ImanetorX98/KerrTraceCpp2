@@ -7,14 +7,6 @@ le misure nel commit o nella PR. Il diario storico con le diagnosi è in
 
 Ultimo allineamento: 4 dicembre 2026.
 
-## Fisica e resa
-
-- **`--bundle-magnification` è di fatto un oscuramento costante.** Moltiplica la
-  luminanza per `clamp(1/|det J|, 0.05, max)`, ma `|det J|` è un'area per
-  steradiante (C3): 375–10⁶ M²/sr con la camera a r = 60, quindi il fattore è 0.05
-  ovunque. Opzione artistica, spenta di default; da ridefinire o togliere, non da
-  normalizzare alla mediana.
-
 ## Solver ellittico (`--elliptic-closed`)
 
 Corretto in B2; restano, da togliere solo dopo validazione:

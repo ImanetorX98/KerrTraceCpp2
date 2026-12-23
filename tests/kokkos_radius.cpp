@@ -26,7 +26,7 @@ struct PaletteSample {
 static KT_RAY_INLINE PaletteSample sample_palette(int i, const ColorParams& cp) {
     const double r = 3.0 + 9.0 * i / 127.0;
     const double phi = (i - 64) * .17;
-    return {kt::palette_light(r, phi, .7 + .01*i, 1., 3., 12., 1., .7, 3., cp, .001),
+    return {kt::palette_light(r, phi, .7 + .01*i, 3., 12., 1., .7, 3., cp, .001),
             kt::disk_gap(r, phi, 3., 12., cp)};
 }
 

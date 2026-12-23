@@ -167,25 +167,24 @@ static std::vector<RGB> colorize_buffer(
         if (trace_status(p) >= GEO_STEP_LIMIT) { rgb[i] = failure_color(trace_status(p)); return; }
         if (p.outcome == 1) {
             RGB disk_col{};
-            const double magnif_n = double(p.magnif);
             // Evaluates the chosen palette at one point of the disk. Sampling the
             // footprint means calling this several times; the palettes are pure
             // functions of (r, phi) plus per-pixel scalars, so the filter lives
             // out here and none of them had to change.
             auto shade_at = [&](double rr, double pp, double red) -> RGB {
                 if (cp.palette == DiskPalette::STRATIFIED)
-                    return disk_colour_stratified(rr, pp, red, magnif_n,
+                    return disk_colour_stratified(rr, pp, red,
                                                   r_disk_in, r_disk_out,
                                                   M_bh, a_bh, r_isco, cp, flux_ref);
                 if (cp.palette == DiskPalette::INTERSTELLAR)
-                    return disk_colour_interstellar(rr, pp, red, magnif_n,
+                    return disk_colour_interstellar(rr, pp, red,
                                                     r_disk_in, r_disk_out,
                                                     M_bh, a_bh, r_isco, cp, flux_ref);
                 if (cp.palette == DiskPalette::INTERSTELLAR_NASA)
-                    return disk_colour_interstellar_nasa(rr, pp, red, magnif_n,
+                    return disk_colour_interstellar_nasa(rr, pp, red,
                                                          r_disk_in, r_disk_out,
                                                          r_isco, cp);
-                return disk_colour(rr, red, magnif_n,
+                return disk_colour(rr, red,
                                    M_bh, a_bh, r_isco, r_disk_out, cp, flux_ref);
             };
 
@@ -355,8 +354,7 @@ static std::vector<LightSample> colorize_light(
         }
         if (p.outcome == 1) {
             auto light_at = [&](double rr, double pp, double red) -> Light {
-                const double mag = double(p.magnif);
-                return kt::palette_light(rr, pp, red, mag, r_disk_in, r_disk_out,
+                return kt::palette_light(rr, pp, red, r_disk_in, r_disk_out,
                                          M_bh, a_bh, r_isco, cp, flux_ref);
             };
             const bool has_footprint =

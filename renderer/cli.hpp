@@ -325,10 +325,11 @@ static int run_cli(int argc, char** argv) {
             cp.bundle_filter_rings = std::max(0, std::stoi(argv[++i]));
         if (arg=="--bundle-filter-sigma" && i+1<argc)
             cp.bundle_filter_sigma = std::max(1e-3, std::stod(argv[++i]));
-        if (arg=="--bundle-magnification")    cp.bundle_magnif_luma = true;
-        if (arg=="--no-bundle-magnification") cp.bundle_magnif_luma = false;
-        if (arg=="--bundle-magnification-max" && i+1<argc)
-            cp.bundle_magnif_max = std::max(1.0, std::stod(argv[++i]));
+        if (arg=="--bundle-magnification" || arg=="--bundle-magnification-max") {
+            std::cerr << "Warning: " << arg << " was removed and does nothing; it dimmed the disk"
+                         " to 5%. Use --exposure or --disk-brightness.\n";
+            if (arg=="--bundle-magnification-max" && i+1<argc) ++i;
+        }
         if (arg=="--no-doppler") cli_doppler_enabled = false;
         if (arg=="--doppler") cli_doppler_enabled = true;
         if (arg=="--doppler-exp" && i+1<argc) cp.doppler_exp = std::max(0.0, std::stod(argv[++i]));

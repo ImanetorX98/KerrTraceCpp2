@@ -98,7 +98,7 @@ for solver in (['--ks', '--dopri5'], ['--bl', '--rk4'], ['--bl', '--semi-analyti
 
 # Exercise full tiles and indexed edge retracing in both colour pipelines.
 for flags in (['--bundle-edge-grid', '3'], ['--no-bundle-filter', '--disk-blackbody'],
-              ['--disk-stratified', '--bundle-magnification', '--charge', '.2']):
+              ['--disk-stratified', '--charge', '.2']):
     for linear in (False, True):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
