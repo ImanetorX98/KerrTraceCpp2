@@ -49,3 +49,33 @@ jobs:
 
       - name: Run tests
         run: ctest --test-dir build --output-on-failure
+
+  # The README's "Build it yourself" steps for Ubuntu, verbatim, on a bare
+  # image: if the listed packages stop being enough, this fails first.
+  readme-ubuntu:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    steps:
+      - name: Prerequisites (README step 1)
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential cmake git
+
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Build (README step 2)
+        run: |
+          cmake -S . -B build
+          cmake --build build --parallel
+
+      - name: First render (README step 3)
+        run: |
+          ./build/kerr_tracer --a 0.9 --theta 80 --disk-interstellar \
+              --bg assets/backgrounds/sfondo1.jpg --custom-res 640 360 | tee render.log
+          grep -q '^Saved: .*/out/.*\.png$' render.log
+          ls out/*.png
+
+      - name: Check the build (README step 4)
+        run: ctest --test-dir build --output-on-failure

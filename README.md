@@ -60,15 +60,83 @@ sudo apt install ./kerrtracecpp2_0.4.1_amd64.deb   # downloaded from the release
 
 CPU build (OpenMP); images go to the current directory, or `--out-dir`.
 
-## Build
+## Build it yourself
 
-Requirements:
+Building from source takes a C++17 compiler, CMake 3.18 or newer and Git. No
+other libraries: images are read and written with the bundled `stb` headers.
 
-- CMake >= 3.18
-- C++17 compiler
-- Optional:
-  - Metal framework (macOS)
-  - CUDA Toolkit (for `USE_CUDA=ON`)
+### 1. Prerequisites
+
+| Platform | Install |
+|---|---|
+| macOS (Apple Silicon) | `xcode-select --install`, then `brew install cmake` (native Homebrew in `/opt/homebrew`, see [below](#apple-silicon-use-a-native-arm64-toolchain)) |
+| Ubuntu 22.04+ / Debian | `sudo apt install build-essential cmake git` |
+| Linux + NVIDIA | the above, plus the CUDA Toolkit (`nvcc` on `PATH`) for `-DUSE_CUDA=ON` |
+| Windows | not tested; WSL2 with the Ubuntu steps is the suggested route |
+
+### 2. Clone and build
+
+```bash
+git clone https://github.com/ImanetorX98/KerrTraceCpp2.git
+cd KerrTraceCpp2
+cmake -S . -B build -DUSE_METAL=ON     # macOS; on Linux omit -DUSE_METAL=ON
+cmake --build build --parallel
+```
+
+This builds `build/kerr_tracer`, `build/kgeo_to_npy` and the tests in well under
+a minute on a recent machine. Optimisation (`-O3`) is always on; no build type
+is needed. On Linux the CPU renderer uses OpenMP when the compiler has it (GCC
+does).
+
+### 3. First render
+
+```bash
+./build/kerr_tracer --a 0.9 --theta 80 --disk-interstellar \
+    --bg assets/backgrounds/sfondo1.jpg --custom-res 640 360
+```
+
+The last line, `Saved: ...`, gives the PNG's path: by default `out/` inside the
+repository (created when needed). `--out-dir DIR` or `KERRTRACE_OUT_DIR=DIR`
+choose another directory. `Backend used:` says whether the frame ran on Metal,
+CUDA or the CPU. Without `--custom-res` the frame is 1920×1080. More flags are in
+the [CLI quick start](#cli-quick-start).
+
+The sky is black unless `--bg` gives an image. `assets/backgrounds/` has a few
+to start with; any PNG or JPG works, best an equirectangular (2:1) 360° panorama.
+`--bg-mirror` repeats a photo that is not a full panorama mirrored over the other
+half of the sky, and a Radiance `.hdr` sky is read as light (`--sky-exposure`).
+
+### 4. Check the build
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+The suite checks the physics, the CLI and file formats, and on macOS the Metal
+kernels against the CPU. Metal tests report **Skipped** where no usable GPU is
+available (virtual machines, CI). More in [Tests](#tests).
+
+### Build options
+
+Pass them to the first `cmake` command as `-DNAME=VALUE`. Change options in a
+fresh build directory (or delete `build/`) to avoid stale settings.
+
+| Option | Default | Effect |
+|---|---|---|
+| `USE_METAL` | `OFF` | macOS: `kerr_tracer` uses Metal. When `OFF`, macOS still builds `kerr_tracer_metal` alongside the CPU `kerr_tracer` |
+| `USE_CUDA` | `OFF` | NVIDIA: `kerr_tracer` uses CUDA (see [CUDA](#cuda)) |
+| `KERRTRACE_KOKKOS` | `OFF` | experimental Kokkos scheduling, in its own build directory (see [Kokkos](#optional-kokkos-cpu-build)) |
+| `KERRTRACE_NATIVE_ARCH` | `ON` | `-march=native`; turn `OFF` for a binary that runs on other machines |
+| `KERRTRACE_OUT_DIR` | `<repo>/out` | default image directory; empty means the current directory |
+| `BUILD_TESTING` | `ON` | build the test suite; `OFF` builds only the tools |
+| `KERRTRACE_ALLOW_X86` | `OFF` | allow a deliberate x86_64 build on Apple Silicon |
+
+`cmake --install build --prefix <dir>` installs `bin/kerr_tracer`,
+`bin/kgeo_to_npy` and, with Metal, `share/kerrtrace/tracer.metal`. Each build
+directory also gets `kerrtrace-binaries.json`, listing the binaries that
+configuration builds and their backends. The render server picks its binaries
+from these manifests, so an executable left over from an earlier configuration
+is never used.
 
 ### Apple Silicon: use a native arm64 toolchain
 
@@ -79,8 +147,8 @@ what matters is the toolchain.
 The pitfall is that `cmake` may itself be an x86_64 binary running under
 translation (the Intel Homebrew install in `/usr/local` is the usual culprit).
 It then reports an x86_64 host and defaults the build to `-arch x86_64`. The
-build now pins `arm64` regardless and refuses to emit an Intel binary, but check
-your tools anyway:
+build pins `arm64` regardless and stops with "Refusing to build for 'x86_64' on
+Apple Silicon" rather than emit an Intel binary, but check your tools anyway:
 
 ```bash
 for t in cmake ctest git; do printf '%-6s %s\n' "$t" "$(lipo -archs "$(command -v $t)")"; done
@@ -92,42 +160,6 @@ native Homebrew prefix ahead of `/usr/local` in your `PATH`:
 ```bash
 eval "$(/opt/homebrew/bin/brew shellenv)"   # add to ~/.zshrc
 ```
-
-Escape hatches, both off by default: `-DKERRTRACE_ALLOW_X86=ON` permits a
-deliberate Intel cross-build, and `-DKERRTRACE_NATIVE_ARCH=OFF` drops
-`-march=native` for a portable, distributable binary.
-
-### CPU (default)
-
-```bash
-cmake -S . -B build
-cmake --build build --parallel
-./build/kerr_tracer
-```
-
-### Metal (macOS)
-
-Option A (recommended on macOS): default configure builds `kerr_tracer_metal`
-alongside CPU.
-
-```bash
-cmake -S . -B build
-cmake --build build --parallel
-./build/kerr_tracer_metal
-```
-
-Option B: explicit Metal build for `kerr_tracer`.
-
-```bash
-cmake -S . -B build -DUSE_METAL=ON
-cmake --build build --parallel
-./build/kerr_tracer
-```
-
-Each build directory also gets `kerrtrace-binaries.json`, listing the binaries
-that configuration builds and their backends. The render server picks its
-binaries from these manifests, so an executable left over from an earlier
-configuration is never used.
 
 ### CUDA
 
@@ -153,6 +185,19 @@ cmake -S . -B build -DUSE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=89
 ```bash
 cmake -S . -B build -DUSE_CUDA=ON -DCUDA_ENABLE_FAST_MATH=ON
 ```
+
+### Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| `Refusing to build for 'x86_64' on Apple Silicon` | `cmake` is an Intel binary: see [Apple Silicon](#apple-silicon-use-a-native-arm64-toolchain) |
+| `USE_METAL requires macOS` | Metal exists only on macOS; drop `-DUSE_METAL=ON` |
+| `Use a separate build directory for KERRTRACE_KOKKOS` | Kokkos cannot share a build with `USE_METAL` or `USE_CUDA` |
+| `Info: Metal failed (Cannot load tracer.metal ...); using CPU.` | the binary was moved away from the sources: run it from `build/`, or install it with `cmake --install` |
+| `Info: Metal failed (...); using CPU.` with another reason | no usable GPU (virtual machine, remote session); the CPU result is correct, only slower |
+| `Info: ... using CPU fallback` | that feature (charged or Λ≠0 metrics, some solvers, ray bundles) has no GPU path yet; the CPU renders it |
+| `Warning: cannot load background '...'` | wrong path, or a format `stb_image` cannot read; PNG, JPG and `.hdr` work |
+| `Cannot write PNG file: ...` or `Error: filesystem error: ...` | the output directory is not writable: pass `--out-dir` |
 
 ## Local web UI
 
@@ -310,6 +355,8 @@ GitHub Actions workflow: `.github/workflows/ci.yml`
 
 - builds on `ubuntu-latest` and `macos-latest`
 - runs the test suite on push and pull request
+- repeats the Ubuntu steps of [Build it yourself](#build-it-yourself) on a bare
+  `ubuntu:22.04` container, so the documented prerequisites stay sufficient
 
 ## License
 
