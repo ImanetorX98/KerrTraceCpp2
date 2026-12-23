@@ -375,7 +375,7 @@ void cuda_trace_tests() {
     IntegratorControls controls;controls.max_steps=60000;controls.tol=1e-9;
     for(double spin : {0.,.5,-.5}) for(int chart : {0,1}) {
         KNdSMetric g(1,spin,0,0);Camera camera(40,80,15,45,width,height);
-        KNdSParams_CUDA kp{1,spin,0,0,g.r_horizon(),g.r_isco(),12};
+        KNdSParams_CUDA kp{1,spin,0,0,g.r_horizon(),g.r_isco(),12,0};
         CameraParams_CUDA cp{40,camera.theta_obs,camera.phi_obs,camera.fov_h,width,height,
             chart,60000,1,1,1e-9,.25,-.25};
         int different=0,common=0,escapes=0;double max_dr=0,max_g=0,max_sky=0;

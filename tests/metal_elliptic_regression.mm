@@ -77,7 +77,10 @@ int main(int argc, char** argv) {
         MTLCompileOptions* options = [MTLCompileOptions new];
         options.languageVersion = MTLLanguageVersion2_4;
         if (@available(macOS 15.0, *)) options.mathMode = MTLMathModeSafe;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         else options.fastMathEnabled = NO;
+#pragma clang diagnostic pop
         id<MTLLibrary> lib = [device newLibraryWithSource:[source stringByAppendingString:kKernels]
                                                   options:options error:&error];
         if (!lib) { std::cerr << [[error localizedDescription] UTF8String] << '\n'; return 1; }

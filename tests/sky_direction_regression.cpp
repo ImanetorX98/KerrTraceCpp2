@@ -94,9 +94,8 @@ void sampler_on_the_sphere() {
         for (int k = 0; k < 3; ++k)
             img.px[(size_t(v)*img.w + u)*3 + k] = uint8_t((u*37 + v*91 + k*53) % 251);
     auto same = [](RGB a, RGB b) { return a.r == b.r && a.g == b.g && a.b == b.b; };
-    int bad_north = 0, bad_south = 0, bad_wrap = 0, n = 0;
+    int bad_north = 0, bad_south = 0, bad_wrap = 0;
     for (double th : {0.05, 0.3, 1.2, 2.0, 3.0}) for (double ph : {0.1, 1.7, 3.0, 4.4, 6.0}) {
-        ++n;
         bad_north += !same(img.sample(-th, ph), img.sample(th, ph + M_PI));
         bad_south += !same(img.sample(2*M_PI - th, ph), img.sample(th, ph + M_PI));
         bad_wrap  += !same(img.sample(th, ph + 2*M_PI), img.sample(th, ph));

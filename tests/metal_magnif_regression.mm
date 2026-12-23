@@ -45,7 +45,10 @@ kernel void test_bundle_magnif(constant KNdSParams& kp [[buffer(0)]],
         MTLCompileOptions* options = [MTLCompileOptions new];
         options.languageVersion = MTLLanguageVersion2_4;
         if (@available(macOS 15.0, *)) options.mathMode = MTLMathModeSafe;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         else options.fastMathEnabled = NO;
+#pragma clang diagnostic pop
         id<MTLLibrary> lib = [device newLibraryWithSource:source options:options error:&error];
         id<MTLFunction> fn = lib ? [lib newFunctionWithName:@"test_bundle_magnif"] : nil;
         id<MTLComputePipelineState> pipeline = fn ?

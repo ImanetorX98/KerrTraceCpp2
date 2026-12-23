@@ -336,7 +336,7 @@ if(BUILD_TESTING)
     kt_add_test(contour_metrics contour_metrics_tests)
 
     kt_add_test(core core_tests)
-    kt_add_test(teo teo_tests)
+    kt_add_test(teo teo_tests INCLUDE_RENDERER)
     kt_add_test(wormhole_disks wormhole_disks INCLUDE_RENDERER)
     if(KERRTRACE_KOKKOS)
         kt_add_test(kokkos_radius kokkos_radius)

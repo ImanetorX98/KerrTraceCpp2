@@ -7,7 +7,7 @@
 #include "trace_types.hpp"
 #include "frame.hpp"
 
-static const char* metal_cpu_reason(const ColorParams& cp, bool bundles, bool export_geo) {
+[[maybe_unused]] static const char* metal_cpu_reason(const ColorParams& cp, bool bundles, bool export_geo) {
     if (bundles) return "ray-bundle footprint filtering requires the CPU Jacobi pipeline";
     if (export_geo) return "KGEO export requires the CPU geometry pipeline";
     if (cp.legacy_noise_hash &&
@@ -80,7 +80,7 @@ static const char* metal_kernel_mode_name(MetalKernelMode mode) {
 }
 #endif
 
-static const char* cuda_cpu_reason(const ColorParams& cp, bool bundles,
+[[maybe_unused]] static const char* cuda_cpu_reason(const ColorParams& cp, bool bundles,
                                     RaySolverMode solver, Integrator integrator) {
     if (bundles) return "ray bundles require the CPU Jacobi pipeline";
     if (cp.ring_order_view || cp.ring_tint || cp.ring_refine > 1)
