@@ -3,8 +3,11 @@ name: Release binaries
 # Prebuilt tarballs: kerrtracecpp2-<version>-<os>-<arch>.tar.gz with bin/,
 # share/ and a short README, plus a .sha256 for each. Each tarball is unpacked
 # on a clean machine and renders a frame before it is uploaded. On a published
-# release they are attached to it; on demand (workflow_dispatch) and on pull
-# requests touching this workflow they are kept as run artefacts only.
+# release they are attached to it, and so on demand (workflow_dispatch) with a
+# tag: that rebuilds the tag and attaches to its existing release, for when a
+# runner never came. Without a tag, and on pull requests touching this
+# workflow, they are kept as run artefacts only. Each platform is tested and
+# attached on its own, so a missing macOS runner does not hold back Linux.
 on:
   release:
     types: [published]
@@ -14,9 +17,17 @@ on:
       - packaging/**
       - .github/workflows/release-binaries.yml
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach to (e.g. v0.5.0); empty: artefacts only"
+        required: false
+        default: ""
 
 permissions:
   contents: write   # attach the tarballs to the release
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}
 
 concurrency:
   group: bin-${{ github.event.pull_request.number || github.ref }}
@@ -35,11 +46,13 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG || github.ref }}
       - name: Version
         id: v
         run: |
-          if [ "${{ github.event_name }}" = release ]; then
-            v="${{ github.event.release.tag_name }}"; v="${v#v}"
+          if [ -n "$TAG" ]; then
+            v="${TAG#v}"
           else
             v="dev-$(git rev-parse --short=10 HEAD)"
           fi
@@ -82,8 +95,10 @@ jobs:
 
   # Unpack and render where nothing was built: a clean macOS runner (from
   # another directory, through a symlink on the PATH) and bare Linux images.
+  # always(): one platform's build failing must not skip the others' tests.
   test-macos:
     needs: build
+    if: always()
     runs-on: macos-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -105,6 +120,7 @@ jobs:
 
   test-linux:
     needs: build
+    if: always()
     strategy:
       fail-fast: false
       matrix:
@@ -127,13 +143,14 @@ jobs:
           ls *.png
           test -x "$GITHUB_WORKSPACE"/kerrtracecpp2-*/bin/kgeo_to_npy
 
-  attach:
-    if: github.event_name == 'release'
-    needs: [test-macos, test-linux]
+  attach-linux:
+    needs: test-linux
+    if: always() && (github.event.release.tag_name || inputs.tag) != '' && needs.test-linux.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: linux-*
           path: dist
           merge-multiple: true
       - name: Attach to the release
@@ -141,4 +158,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l dist
-          gh release upload "${{ github.event.release.tag_name }}" dist/* --clobber --repo "${{ github.repository }}"
+          gh release upload "$TAG" dist/* --clobber --repo "${{ github.repository }}"
+
+  attach-macos:
+    needs: test-macos
+    if: always() && (github.event.release.tag_name || inputs.tag) != '' && needs.test-macos.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-arm64
+          path: dist
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l dist
+          gh release upload "$TAG" dist/* --clobber --repo "${{ github.repository }}"
