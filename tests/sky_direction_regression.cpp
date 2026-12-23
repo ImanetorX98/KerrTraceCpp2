@@ -114,8 +114,8 @@ void sampler_on_the_sphere() {
     // A real asset: the jump across phi = 0 against the step between two
     // samples the same distance apart elsewhere.
     BackgroundImage photo;
-    if (!photo.load(KERRTRACE_SOURCE_DIR "/assets/backgrounds/sfondo4.jpg")) {
-        check(false, "sfondo4.jpg loads");
+    if (!photo.load(KERRTRACE_SOURCE_DIR "/assets/backgrounds/sfondo3.jpg")) {
+        check(false, "sfondo3.jpg loads");
         return;
     }
     auto jump = [&](double ph0) {
@@ -131,9 +131,9 @@ void sampler_on_the_sphere() {
     const double seam = jump(0.0), inside = jump(1.3);
     photo.mirror = true;
     const double seam_m = jump(0.0), turn_m = jump(M_PI);
-    std::cout << "  sfondo4 jump across phi = 0: " << seam << " levels (" << inside
+    std::cout << "  sfondo3 jump across phi = 0: " << seam << " levels (" << inside
               << " elsewhere); with --bg-mirror " << seam_m << " at 0, " << turn_m << " at pi\n";
-    check(seam > 3 * inside, "sfondo4 has a seam at phi = 0 without --bg-mirror");
+    check(seam > 3 * inside, "sfondo3 has a seam at phi = 0 without --bg-mirror");
     check(seam_m < 0.5 && turn_m < 0.5, "--bg-mirror removes it, at phi = 0 and at phi = pi");
 }
 } // namespace

@@ -28,7 +28,7 @@ scene = ['--custom-res', '640', '360', '--a', '0.998', '--theta', '84', '--r-obs
          '--fov', '50', '--disk-out', '20', '--disk-interstellar', '--ks',
          '--metal-kernel', 'single',
          # A sky is required: without one a stuck ray and an escaping ray are both black.
-         '--bg', str(ROOT / 'assets' / 'backgrounds' / 'sfondo4.jpg')]
+         '--bg', str(ROOT / 'assets' / 'backgrounds' / 'sfondo3.jpg')]
 
 
 def png_rgb(data):
