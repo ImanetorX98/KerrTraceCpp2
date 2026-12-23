@@ -373,6 +373,10 @@ GitHub Actions workflow: `.github/workflows/ci.yml`
 - runs the test suite on push and pull request
 - repeats the Ubuntu steps of [Build it yourself](#build-it-yourself) on a bare
   `ubuntu:22.04` container, so the documented prerequisites stay sufficient
+- `sanitizers.yml`, run by hand from the Actions tab: the suite under
+  ASan+UBSan (Linux, macOS) and ThreadSanitizer (macOS)
+- `release-binaries.yml` and `package-deb.yml`: tarballs and `.deb` packages,
+  attached to each published release
 
 ## License
 

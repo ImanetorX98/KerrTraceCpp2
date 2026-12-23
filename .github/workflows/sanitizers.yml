@@ -1,19 +1,53 @@
-name: CPU sanitizers
+name: Sanitizers
+
+# The test suite under AddressSanitizer + UndefinedBehaviorSanitizer and under
+# ThreadSanitizer. Slow (several times the normal suite), so it runs on demand
+# from the Actions tab, and on pull requests that change this workflow.
+#
+# TSan runs on macOS only: there the CPU renderer threads with its own
+# std::thread pool, which TSan sees completely. The Linux build uses GCC's
+# OpenMP runtime, which is not instrumented, and TSan would report its
+# internal synchronisation as races.
 on:
   workflow_dispatch:
-    inputs:
-      mode:
-        description: CPU check
-        type: choice
-        options: [memory, threads]
-        required: true
-permissions:
-  contents: read
+  pull_request:
+    paths:
+      - .github/workflows/sanitizers.yml
+
+concurrency:
+  group: san-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  check:
-    runs-on: ubuntu-24.04
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: asan-ubsan, os: ubuntu-latest,
+              flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined",
+              link: "-fsanitize=address,undefined" }
+          - { name: asan-ubsan, os: macos-latest,
+              flags: "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined",
+              link: "-fsanitize=address,undefined" }
+          - { name: tsan, os: macos-latest,
+              flags: "-fsanitize=thread -fno-omit-frame-pointer",
+              link: "-fsanitize=thread" }
+    name: ${{ matrix.name }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    env:
+      ASAN_OPTIONS: abort_on_error=1:strict_string_checks=1:detect_stack_use_after_return=1
+      UBSAN_OPTIONS: print_stacktrace=1
+      TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
     steps:
-      - uses: actions/checkout@v4
-      - run: bash tools/sanitize.sh "${{ inputs.mode }}"
-        env:
-          CXX: clang++
+      - uses: actions/checkout@v5
+      - name: Configure
+        run: >
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON
+          "-DCMAKE_CXX_FLAGS=${{ matrix.flags }}"
+          "-DCMAKE_EXE_LINKER_FLAGS=${{ matrix.link }}"
+      - name: Build
+        run: cmake --build build --parallel
+      - name: Run tests
+        run: ctest --test-dir build --output-on-failure --timeout 3000
