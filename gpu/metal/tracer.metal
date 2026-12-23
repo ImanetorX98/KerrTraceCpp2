@@ -1953,6 +1953,23 @@ static inline EquatorCrossingsF eq_cross_start(float q) {
     return c;
 }
 
+// The equatorial plane for a ray that went through the axis (L_z = 0), whose
+// theta is outside [0, pi]; mirrors nearest_equator and equator_side
+// (renderer/ray_events.hpp).
+struct EquatorPlaneF { float theta; float phi_shift; };
+static inline EquatorPlaneF nearest_equator_f(float theta0, float theta1) {
+    const float k = floor(0.5f * (theta0 + theta1) / M_PI_F);
+    if (k == 0.0f) return {M_PI_2_F, 0.0f};
+    return {(k + 0.5f) * M_PI_F, fmod(k, 2.0f) == 0.0f ? 0.0f : M_PI_F};
+}
+static inline float equator_side_f(float theta) {
+    if (theta < 0.0f || theta > M_PI_F) {
+        theta = fmod(abs(theta), 2.0f * M_PI_F);
+        if (theta > M_PI_F) theta = 2.0f * M_PI_F - theta;
+    }
+    return theta - M_PI_2_F;
+}
+
 static float wrap_delta_phi(float dphi) {
     constexpr float PI_F = 3.14159265358979323846f;
     constexpr float TWO_PI_F = 6.28318530717958647692f;
@@ -2459,7 +2476,7 @@ static RayTraceResultBL trace_standard_bl_layered(float alpha, float beta,
     float prev_pth = pth;
     const float r_escape = r_obs * 1.05f;
 
-    EquatorCrossingsF eqc = eq_cross_start(theta_obs - M_PI_2_F);
+    EquatorCrossingsF eqc = eq_cross_start(equator_side_f(theta_obs));
     const int iter_cap = max(max_steps, 1);
     for (int iter = 0; iter < iter_cap; ++iter) {
         // An adaptive RK estimate can miss the narrow centrifugal turning
@@ -2483,8 +2500,9 @@ static RayTraceResultBL trace_standard_bl_layered(float alpha, float beta,
         float best_alpha = 2.0f;
         int best_event = 0; // 0 none, 1 disk, 2 horizon, 3 escape
 
-        const float q0 = prev_theta - M_PI_2_F;
-        const float q1 = theta - M_PI_2_F;
+        const EquatorPlaneF plane = nearest_equator_f(prev_theta, theta);
+        const float q0 = prev_theta - plane.theta;
+        const float q1 = theta - plane.theta;
         const bool maybe_equator = sign_change_f(q0, q1) ||
                                    (intersection_mode != 0 && min(abs(q0), abs(q1)) < 0.35f);
         const bool disk_done = LAYERED && lay.layers > 0 && lay.hits >= lay.layers;
@@ -2498,12 +2516,12 @@ static RayTraceResultBL trace_standard_bl_layered(float alpha, float beta,
 
             float alpha = 0.0f;
             if (first_event_alpha_mode_f(
-                    prev_theta, theta, dth0, dth1, step_used, M_PI_2_F,
+                    prev_theta, theta, dth0, dth1, step_used, plane.theta,
                     intersection_mode, alpha)) {
                 const float r_hit = interp_scalar_mode_f(
                     prev_r, r, dr0, dr1, step_used, alpha, intersection_mode);
                 const float phi_hit = interp_scalar_mode_f(
-                    prev_phi, phi, dphi0, dphi1, step_used, alpha, intersection_mode);
+                    prev_phi, phi, dphi0, dphi1, step_used, alpha, intersection_mode) + plane.phi_shift;
                 if (r_hit >= r_isco && r_hit <= r_disk_out) {
                     if (disk_tile_pass_through(r_hit, phi_hit, r_isco, r_disk_out, cp_cfg, cells)) {
                         // Keep tracing: this Interstellar tile is intentionally transparent.
@@ -2582,7 +2600,7 @@ static RayTraceResultBL trace_standard_bl_layered(float alpha, float beta,
             return res;
         }
 
-        eq_cross_advance(eqc, theta - M_PI_2_F);
+        eq_cross_advance(eqc, equator_side_f(theta));
         prev_r = r;
         prev_theta = theta;
         prev_phi = phi;

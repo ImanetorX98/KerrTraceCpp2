@@ -422,18 +422,18 @@ static KT_RAY_INLINE void sky_footprint(const kt::MetricMath& g, const GeodesicS
 }
 
 // ── Main bundle trace ─────────────────────────────────────────
-static KT_RAY_INLINE BundleResult trace_bundle_core(int px, int py, double observer_ut, double horizon, double sense,
+static KT_RAY_INLINE BundleResult trace_bundle_at(int px, int py, double observer_ut, double horizon, double sense,
                                   const kt::RayCamera& cam,
                                   const kt::MetricMath& g,
                                   double r_disk_in,
                                   double r_disk_out,
                                   double r_escape,
-                                  int max_steps = 500000,
-                                  double step_init = 1.0,
-                                  double tol = 1e-7,
-                                  double pixel_offset_x = 0.0,
-                                  double pixel_offset_y = 0.0,
-                                  const DiskTransparency& transp = DiskTransparency{}) {
+                                  int max_steps,
+                                  double step_init,
+                                  double tol,
+                                  double pixel_offset_x,
+                                  double pixel_offset_y,
+                                  const DiskTransparency& transp) {
     const int span = (cam.width > 1) ? (cam.width - 1) : 1;
     const double x = (double)px + pixel_offset_x;
     const double y = (double)py + pixel_offset_y;
@@ -450,7 +450,7 @@ static KT_RAY_INLINE BundleResult trace_bundle_core(int px, int py, double obser
     const double rh_cut = rh * 1.03;
     double dlam      = kt::palette_max(step_init, 1e-10);
     const int max_iter = max_steps > 0 ? max_steps : 1;
-    EquatorCrossings crossings(bs.geo.theta - M_PI/2.0);
+    EquatorCrossings crossings(equator_side(bs.geo.theta));
 
     for (int iter = 0; iter < max_iter; ++iter) {
         const BundleState bs_prev = bs;
@@ -479,8 +479,9 @@ static KT_RAY_INLINE BundleResult trace_bundle_core(int px, int py, double obser
         double disk_fp_dr_a = 0.0, disk_fp_dphi_a = 0.0;
         double disk_fp_dr_b = 0.0, disk_fp_dphi_b = 0.0;
 
-        const double q0 = bs_prev.geo.theta - M_PI/2.0;
-        const double q1 = bs.geo.theta      - M_PI/2.0;
+        const EquatorPlane plane = nearest_equator(bs_prev.geo.theta, bs.geo.theta);
+        const double q0 = bs_prev.geo.theta - plane.theta;
+        const double q1 = bs.geo.theta      - plane.theta;
         const bool maybe_equator = sign_change(q0, q1) ||
                                    (kt::palette_min(::fabs(q0), ::fabs(q1)) < 0.35);
         if (maybe_equator) {
@@ -498,13 +499,13 @@ static KT_RAY_INLINE BundleResult trace_bundle_core(int px, int py, double obser
             // for a near-equatorial camera is almost every step, so almost every
             // ray ran to max_steps instead of stopping after a few hundred.
             const bool crossed_equator = first_event_alpha_hermite(
-                    bs_prev.geo.theta, bs.geo.theta, dth0, dth1, step_used, M_PI/2.0,
+                    bs_prev.geo.theta, bs.geo.theta, dth0, dth1, step_used, plane.theta,
                     alpha, 8, 8);
             const double r_hit = crossed_equator
                 ? hermite_interp_scalar(bs_prev.geo.r, bs.geo.r, dr0, dr1, step_used, alpha)
                 : 0.0;
             const double phi_cross = crossed_equator
-                ? bs_prev.geo.phi + alpha * (bs.geo.phi - bs_prev.geo.phi) : 0.0;
+                ? bs_prev.geo.phi + alpha * (bs.geo.phi - bs_prev.geo.phi) + plane.phi_shift : 0.0;
             // A transparent patch is not a hit: keep going, exactly as the
             // single-ray tracers do, or the fade at the rim renders as black.
             const bool see_through = crossed_equator &&
@@ -540,9 +541,9 @@ static KT_RAY_INLINE BundleResult trace_bundle_core(int px, int py, double obser
                 // Without this the matrix mixes in the motion along the ray and
                 // its determinant is unrelated to the area the pixel covers.
                 double f_r, f_th, f_pr, f_pth;
-                geodesic_rhs(g, r_hit, M_PI/2.0, bs.geo.pr, bs.geo.ptheta,
+                geodesic_rhs(g, r_hit, plane.theta, bs.geo.pr, bs.geo.ptheta,
                              bs.geo.pt, bs.geo.pphi, f_r, f_th, f_pr, f_pth);
-                const double f_phi = dphi_vel(g, r_hit, M_PI/2.0,
+                const double f_phi = dphi_vel(g, r_hit, plane.theta,
                                               bs.geo.pt, bs.geo.pphi);
 
                 auto Wi = [&](int row, int col) {
@@ -575,7 +576,7 @@ static KT_RAY_INLINE BundleResult trace_bundle_core(int px, int py, double obser
                 disk_r_hit  = r_hit;
                 disk_red    = red;
                 disk_det    = det;
-                disk_phi    = bs_prev.geo.phi + alpha * (bs.geo.phi - bs_prev.geo.phi);
+                disk_phi    = phi_cross;
                 best_alpha  = alpha;
                 best_event  = StepEvent::DISK;
             }
@@ -681,10 +682,50 @@ static KT_RAY_INLINE BundleResult trace_bundle_core(int px, int py, double obser
                           out.sky_dth_b, out.sky_dph_b);
             return out;
         }
-        crossings.advance(bs.geo.theta - M_PI/2.0);
+        crossings.advance(equator_side(bs.geo.theta));
     }
     // Step cap: an escape where the ray is, as trace_single does.
     return {false, bs.geo.r, 1.0, 1.0, bs.geo.theta, bs.geo.phi};
+}
+
+// One pixel's bundle. Through the axis (L_z = 0) or just beside it the azimuth
+// deviation is lost: dphi/dL_z diverges at the pole, though the footprint is
+// regular there. Against finite differences in KS the area is off by e^1.5 at
+// 0.01 pixels from L_z = 0, by 12% at 0.03, and right (4%, as elsewhere) from
+// 0.1. Such a pixel keeps its own centre and takes the footprint of a bundle a
+// tenth of a pixel aside.
+static KT_RAY_INLINE BundleResult trace_bundle_core(int px, int py, double observer_ut, double horizon, double sense,
+                                  const kt::RayCamera& cam,
+                                  const kt::MetricMath& g,
+                                  double r_disk_in,
+                                  double r_disk_out,
+                                  double r_escape,
+                                  int max_steps = 500000,
+                                  double step_init = 1.0,
+                                  double tol = 1e-7,
+                                  double pixel_offset_x = 0.0,
+                                  double pixel_offset_y = 0.0,
+                                  const DiskTransparency& transp = DiskTransparency{}) {
+    BundleResult out = trace_bundle_at(px, py, observer_ut, horizon, sense, cam, g,
+        r_disk_in, r_disk_out, r_escape, max_steps, step_init, tol,
+        pixel_offset_x, pixel_offset_y, transp);
+    const GeodesicState ray = cam.pixel_ray(px, py, g, pixel_offset_x, pixel_offset_y);
+    const double pixel = cam.fov_h / (cam.width > 1 ? cam.width - 1 : 1);
+    if (out.horizon || ::fabs(ray.pphi) >= 0.05 * pixel * ::fabs(ray.pt) * cam.r_obs) return out;
+    const BundleResult aside = trace_bundle_at(px, py, observer_ut, horizon, sense, cam, g,
+        r_disk_in, r_disk_out, r_escape, max_steps, step_init, tol,
+        pixel_offset_x + (ray.pphi > 0.0 ? -0.1 : 0.1), pixel_offset_y, transp);
+    if (aside.horizon || aside.disk_hit != out.disk_hit || aside.ring_order != out.ring_order) return out;
+    out.magnif = aside.magnif;
+    out.fp_dr_a = aside.fp_dr_a;       out.fp_dphi_a = aside.fp_dphi_a;
+    out.fp_dr_b = aside.fp_dr_b;       out.fp_dphi_b = aside.fp_dphi_b;
+    out.sky_dth_a = aside.sky_dth_a;   out.sky_dph_a = aside.sky_dph_a;
+    out.sky_dth_b = aside.sky_dth_b;   out.sky_dph_b = aside.sky_dph_b;
+    out.coverage = aside.coverage;
+    out.behind_escaped = aside.behind_escaped;
+    out.behind_theta = aside.behind_theta;
+    out.behind_phi = aside.behind_phi;
+    return out;
 }
 
 static BundleResult trace_bundle(int px, int py,

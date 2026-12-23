@@ -12,6 +12,7 @@
 #include "tracer.cuh"
 #include "../../renderer/metric_math.hpp"
 #include "../../renderer/ks_spatial.hpp"
+#include "../../renderer/ray_events.hpp"
 #ifndef KERRTRACE_CUDA_HOST_TEST
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
@@ -387,15 +388,16 @@ __device__ GeoPixel d_trace_one(int px,int py,KNdSParams_CUDA kp,CameraParams_CU
             double event=2.0;int outcome=-1;
             if(r<=rh){event=fmax(0.0,fmin(1.0,(r0-rh)/(r0-r)));outcome=2;}
             if(r>=re){double t=fmax(0.0,fmin(1.0,(re-r0)/(r-r0)));if(t<event){event=t;outcome=0;}}
-            if((t0-M_PI/2)*(th-M_PI/2)<=0.0 || fmin(fabs(t0-M_PI/2),fabs(th-M_PI/2))<.35) {
+            const EquatorPlane plane=nearest_equator(t0,th);
+            if((t0-plane.theta)*(th-plane.theta)<=0.0 || fmin(fabs(t0-plane.theta),fabs(th-plane.theta))<.35) {
                 double dr0,dt0,dpr0,dpt0,dr1,dt1,dpr1,dpt1;
                 d_rhs(r0,t0,pr0,pt0,pt,pp,M,a,Q,L,dr0,dt0,dpr0,dpt0);
                 d_rhs(r,th,pr,pth,pt,pp,M,a,Q,L,dr1,dt1,dpr1,dpt1);
-                double t=d_crossing(t0-M_PI/2,th-M_PI/2,dt0,dt1,used,cp.intersection_mode);
+                double t=d_crossing(t0-plane.theta,th-plane.theta,dt0,dt1,used,cp.intersection_mode);
                 if(t>=0.0 && t<event) {
                     double rr=cp.intersection_mode?d_hermite(r0,r,dr0,dr1,used,t):r0+t*(r-r0);
                     if(rr>=kp.r_isco && rr<=kp.r_disk_out) {
-                        result.outcome=1;result.r=float(rr);result.phi_disk=float(f0+t*(ph-f0));
+                        result.outcome=1;result.r=float(rr);result.phi_disk=float(f0+t*(ph-f0)+plane.phi_shift);
                         result.redshift=float(d_robust_disk_redshift(rr,pt,pp,M,a,Q,L,obs_ut,kp.disk_sense));return result;
                     }
                 }
