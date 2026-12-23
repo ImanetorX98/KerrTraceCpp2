@@ -60,6 +60,22 @@ sudo apt install ./kerrtracecpp2_0.4.1_amd64.deb   # downloaded from the release
 
 CPU build (OpenMP); images go to the current directory, or `--out-dir`.
 
+## Prebuilt binaries
+
+Each release also has ready-to-run archives, no compiler needed:
+`kerrtracecpp2-<version>-macos-arm64.tar.gz` (Metal, macOS 13+),
+`-linux-x86_64` and `-linux-arm64` (glibc 2.35+: Ubuntu 22.04+, Debian 12+).
+
+```bash
+tar -xzf kerrtracecpp2-*-macos-arm64.tar.gz
+xattr -dr com.apple.quarantine kerrtracecpp2-*/     # macOS, after a browser download
+./kerrtracecpp2-*/bin/kerr_tracer --a 0.9 --theta 80 --disk-interstellar --custom-res 640 360
+```
+
+Images go to the current directory. On Linux the OpenMP runtime is needed
+(`sudo apt install libgomp1`, usually present). Keep `bin/` and `share/`
+together: the Metal shader is read from `share/kerrtrace/`.
+
 ## Build it yourself
 
 Building from source takes a C++17 compiler, CMake 3.18 or newer and Git. No
