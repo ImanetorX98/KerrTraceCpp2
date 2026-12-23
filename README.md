@@ -55,7 +55,7 @@ From a checkout, `cmake --install build --prefix <dir>` installs the same files.
 Each release has `.deb` packages for amd64 and arm64 (Ubuntu 22.04 and newer):
 
 ```bash
-sudo apt install ./kerrtracecpp2_0.4.1_amd64.deb   # downloaded from the release page
+sudo apt install ./kerrtracecpp2_0.5.0_amd64.deb   # downloaded from the release page
 ```
 
 CPU build (OpenMP); images go to the current directory, or `--out-dir`.
