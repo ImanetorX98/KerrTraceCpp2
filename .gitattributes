@@ -1,0 +1,10 @@
+# Left out of source archives (GitHub's release tarball, which Homebrew
+# downloads, and `git archive`): papers and large skies, about 130 MB that no
+# build needs. A clone has everything. The archive keeps black.png, sfondo1
+# (README) and sfondo3 (tests), so its test suite is complete.
+/sources                        export-ignore
+/assets/backgrounds/sfondo2.jpg export-ignore
+/assets/backgrounds/sfondo4.jpg export-ignore
+/assets/backgrounds/sfondo5.jpg export-ignore
+/assets/backgrounds/sfondo6.pdf export-ignore
+/assets/backgrounds/sfondo7.pdf export-ignore
