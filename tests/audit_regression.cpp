@@ -374,7 +374,7 @@ void cuda_trace_tests() {
     // L_z = 0 through the axis (tests/bl_axis_regression.cpp): the centre column.
     {
         KNdSMetric g(1,0,0,0);Camera camera(40,60,15,40,33,61);
-        KNdSParams_CUDA kp{1,0,0,0,g.r_horizon(),g.r_isco(),20};
+        KNdSParams_CUDA kp{1,0,0,0,g.r_horizon(),g.r_isco(),20,0};
         CameraParams_CUDA cp{40,camera.theta_obs,camera.phi_obs,camera.fov_h,33,61,0,60000,1,1,1e-9,0,0};
         IntegratorControls axis;axis.max_steps=60000;axis.tol=1e-9;
         int wrong=0,hits=0;double worst=0;
