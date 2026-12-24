@@ -51,8 +51,18 @@ struct DnegParams {
     bool teo = false;
     double spin = 0.0; // J/rho^2
     bool spherical = false; // N=K=1, same b and omega as Teo (26)
-
+    double mass = 0;        // DNEG only: g_tt = -N^2, N = exp(-mass/r(l)); 0 = the paper's Phi = 0
 };
+
+// DNEG with a gravitational potential Phi = -m/r, the same on both sides:
+//   ds^2 = -N^2 dt^2 + dl^2 + r(l)^2 dOmega^2,  N = exp(-m/r).
+// Closed forms, for any r(l): a circular orbit has speed v = sqrt(m/r) for the
+// local static observer, dphi/dt = N v/r; it is stable for r > 2m; light circles at
+// r = m, if that is outside the throat, with impact parameter r/N = e m.
+KT_RAY_INLINE double dneg_lapse(double r, const DnegParams& p) {
+    return p.mass == 0 ? 1.0 : ::exp(-p.mass/r);
+}
+inline double dneg_isco(const DnegParams& p) { return 2*p.mass; }
 
 /// Areal radius r(ℓ) and its derivative dr/dℓ  (analytic, no finite diffs needed)
 struct DnegProfile {
@@ -196,6 +206,10 @@ KT_RAY_INLINE void geodesic_rhs_wormhole(const WormholeState& s, const DnegParam
     dtheta   = s.p_theta / r2;
     dphi     = s.L / (r2 * sin2g);
     dp_l     = (rp / r3) * (s.p_theta * s.p_theta + L2 / sin2g);
+    if (p.mass != 0) {   // -d/dl[-E^2/(2 N^2)]
+        const double u = s.E/dneg_lapse(r,p);
+        dp_l -= u*u*p.mass*rp/r2;
+    }
     dp_theta = L2 * cos_t / (r2 * sin2g * (::fabs(sin_t) > 1e-10 ? sin_t : 1e-10));
 }
 
@@ -211,7 +225,8 @@ inline double wormhole_hamiltonian(const WormholeState& s, const DnegParams& p) 
     const double r2sq = r2 * r2;
     const double _s2t = std::sin(s.theta) * std::sin(s.theta);
     const double sin2 = _s2t > 1e-20 ? _s2t : 1e-20;
-    return 0.5 * (-s.E * s.E + s.p_l * s.p_l
+    const double u = s.E/dneg_lapse(r2,p);
+    return 0.5 * (-u * u + s.p_l * s.p_l
                   + s.p_theta * s.p_theta / r2sq
                   + s.L * s.L / (r2sq * sin2));
 }
@@ -320,13 +335,14 @@ struct WormholeCamera {
             const double R = r_obs_eff*f.N, L = R*sin_obs_g*n_phi;
             return {l_obs,theta_obs,phi_obs,n_l,R*n_th,f.omega*L-f.N,L};
         }
-        // Covariant momenta  (E=1 normalization, null condition satisfied)
+        // Covariant momenta: unit energy for the static observer, so E = N(camera),
+        // 1 without a potential; null condition satisfied
         return {l_obs,
                 theta_obs,
                 phi_obs,
                 n_l,                         // p_ℓ
                 r_obs_eff * n_th,            // p_θ
-                1.0,                         // E = 1
+                dneg_lapse(r_obs_eff, p),    // E
                 r_obs_eff * sin_obs_g * n_phi};  // L = p_φ
     }
 };

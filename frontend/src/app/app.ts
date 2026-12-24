@@ -155,6 +155,8 @@ export class App implements OnInit, OnDestroy {
     wh_rho: 1.0,
     wh_M_lens: 1.0,
     wh_a_tunnel: 0.01,
+    wh_mass: 0,
+    wh_circular: false,
     wh_mouth_yaw: 0,
     wh_mouth_pitch: 0,
     wh_mouth_roll: 0,
@@ -504,6 +506,8 @@ export class App implements OnInit, OnDestroy {
     this.params.wh_rho = 1.0;
     this.params.wh_M_lens = 1.0;
     this.params.wh_a_tunnel = 0.01;
+    this.params.wh_mass = 0;
+    this.params.wh_circular = false;
     this.params.wh_mouth_yaw = this.params.wh_mouth_pitch = this.params.wh_mouth_roll = 0;
     this.params.anim_frames = 220;
     this.params.anim_fps = 30;
@@ -619,8 +623,24 @@ export class App implements OnInit, OnDestroy {
   get invalidDisks() {
     return this.diskSides.some(side => {
       const d = this.activeDisk(side);
-      return d && !(d.inner > this.params.wh_rho && d.outer > d.inner);
+      return d && !this.validRadii(d);
     });
+  }
+
+  // Disks on circular geodesics: only DNEG with a mass has them.
+  get circularDisks() {
+    return this.params.wormhole && this.params.wh_metric === 'dneg'
+      && this.params.wh_mass > 0 && this.params.wh_circular;
+  }
+
+  // Circular orbits start at the ISCO, r = 2m, or farther out if asked.
+  innerRadius(d: RenderParams['wh_a']) {
+    return this.circularDisks ? Math.max(d.inner, 2 * this.params.wh_mass) : d.inner;
+  }
+
+  validRadii(d: RenderParams['wh_a']) {
+    const inner = this.innerRadius(d);
+    return inner > this.params.wh_rho && d.outer > inner;
   }
 
   get teoActive() {
@@ -1109,6 +1129,8 @@ export class App implements OnInit, OnDestroy {
     next.wh_disks ??= 'none';
     next.wh_a = { ...diskDefaults(false), ...next.wh_a };
     next.wh_b = { ...diskDefaults(true), ...next.wh_b };
+    next.wh_mass ??= 0;
+    next.wh_circular ??= false;
     next.wh_mouth_yaw ??= 0;
     next.wh_mouth_pitch ??= 0;
     next.wh_mouth_roll ??= 0;

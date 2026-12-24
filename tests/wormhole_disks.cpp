@@ -10,9 +10,9 @@ static void check(bool ok) {
 static void emitter_against_metric() {
     double worst=0, norm=0, plane_err=0;
     int n=0;
-    for (int model=0;model<3;++model) for (double tilt : {0.,25.,70.,140.}) for (double az : {0.,50.,200.})
+    for (int model=0;model<4;++model) for (double tilt : {0.,25.,70.,140.}) for (double az : {0.,50.,200.})
     for (double l : {-4.,-1.5,1.5,6.}) for (double psi=0.1;psi<6.2;psi+=0.7) for (double v : {-.6,.3}) {
-        const DnegParams p{1,.01,1,model>0,.3,model==1};
+        const DnegParams p{1,.01,1,model==1||model==2,.3,model==1,model==3?.8:0};
         const auto q=wormhole_tilt(tilt,az);
         const double in[]{std::cos(psi),std::sin(psi),0}, dn[]{-std::sin(psi),std::cos(psi),0};
         double x[3],t[3];
@@ -20,8 +20,8 @@ static void emitter_against_metric() {
         const double th=std::acos(x[2]), ph=std::atan2(x[1],x[0]);
         const double st=std::sin(th), ct=std::cos(th);
         const double r=p.teo?teo_profile(l,1).r:dneg_profile(l,p).r;
-        const auto f=p.teo?teo_fields(r,th,p):TeoPotentials{1,0,0};
-        const double gam=1/std::sqrt(1-v*v), R=r*f.N;       // K = N
+        const auto f=p.teo?teo_fields(r,th,p):TeoPotentials{std::exp(-p.mass/r),0,0};
+        const double gam=1/std::sqrt(1-v*v), R=p.teo?r*f.N:r;       // Teo K = N, DNEG K = 1
         const double ut=gam/f.N;
         const double uth=gam*v*(t[0]*ct*std::cos(ph)+t[1]*ct*std::sin(ph)-t[2]*st)/R;
         const double uph=gam*v*(-t[0]*std::sin(ph)+t[1]*std::cos(ph))/(R*st)+f.omega*ut;
@@ -67,6 +67,76 @@ static void tilt_is_a_rotation() {
     }
 }
 
+// Phi = -m/r in DNEG, each closed form against something computed another way.
+static void potential() {
+    const DnegParams p{1,.3,.7,false,0,false,1.5};
+    const auto N=[&](double r) { return std::exp(-p.mass/r); };
+    // Force: central difference of the Hamiltonian.
+    double force=0;
+    for (double l : {-6.,-2.,-.5,.8,1.7,9.}) for (double th : {.4,1.3,2.5}) {
+        const WormholeState s{l,th,.2,.3,.9,.7,-1.1};
+        auto hi=s, lo=s;
+        const double h=1e-5;
+        hi.l+=h; lo.l-=h;
+        double a,b,c,dp,e;
+        geodesic_rhs_wormhole(s,p,a,b,c,dp,e);
+        force=std::max(force,std::abs(dp+(wormhole_hamiltonian(hi,p)-wormhole_hamiltonian(lo,p))/(2*h)));
+    }
+    // Circular orbits: extremum of N^2(1+L^2/r^2) at L^2 = m r^2/(r-m), minimum outside 2m.
+    double slope=0;
+    bool stable=true;
+    for (double r : {1.9,2.5,2.9,3.1,4.,8.}) {
+        const double L2=p.mass*r*r/(r-p.mass), h=1e-3;
+        const auto V=[&](double x) { return N(x)*N(x)*(1+L2/(x*x)); };
+        slope=std::max(slope,std::abs(V(r+h)-V(r-h))/(2*h));
+        stable=stable && ((V(r+h)+V(r-h)-2*V(r)>0)==(r>dneg_isco(p)));
+        // The speed behind that L: v gamma r = L.
+        const double v=std::sqrt(p.mass/r);
+        slope=std::max(slope,std::abs(v*v/(1-v*v)*r*r-L2));
+    }
+    // Shadow edge: rays with b = L/E below e m go through, above come back.
+    IntegratorControls c; c.tol=1e-11;
+    const double l0=40, r0=dneg_profile(l0,p).r;
+    const auto ray=[&](double b) {
+        const double E=N(r0), L=b*E;
+        return trace_single_wormhole({l0,M_PI/2,0,-std::sqrt(1-L*L/(r0*r0)),0,E,L},p,2000,c);
+    };
+    double lo=1, hi=10;
+    for (int i=0;i<36;++i) {
+        const double b=(lo+hi)/2;
+        (ray(b).out==Outcome::ESCAPED_B ? lo : hi)=b;
+    }
+    const double edge=std::abs(lo-std::exp(1.)*p.mass);
+    // Deflection: dphi/dl = (b/r^2)/sqrt(1/N^2-b^2/r^2) by quadrature, l = l_t + s^2.
+    const double b=7;
+    double a=0, z=l0;
+    const auto pl2=[&](double l) { const double r=dneg_profile(l,p).r; return 1/(N(r)*N(r))-b*b/(r*r); };
+    for (int i=0;i<200;++i) { const double m=(a+z)/2; (pl2(m)<0 ? a : z)=m; }
+    const auto leg=[&](double end) {
+        const int n=400000; const double S=std::sqrt(end-z); double sum=0;
+        for (int i=0;i<n;++i) {
+            const double s=(i+.5)*S/n, l=z+s*s, r=dneg_profile(l,p).r;
+            sum+=2*s*b/(r*r)/std::sqrt(pl2(l));
+        }
+        return sum*S/n;
+    };
+    const auto out=ray(b);
+    const double sweep=std::abs(std::remainder(leg(l0)+leg(2000)-out.phi_esc,2*M_PI));
+    // Face on, no Doppler: g = N(emitter)/N(camera) sqrt(1-v^2).
+    WormholeDisk d; d.inner=1.2; d.speed=-.1;
+    wormhole_circular_orbits(d,p);
+    const WormholeState up{5,M_PI/2,0,0,.4,N(r0),0};
+    const double re=dneg_profile(5,p).r, v=d.speed*std::sqrt(d.inner/re);
+    const double g=1/wormhole_emitter_energy(up,p,WormholeRotation{},v);
+    const double red=std::abs(g-N(re)/N(r0)*std::sqrt(1-p.mass/re));
+    std::cout<<"potential: force "<<force<<", orbits "<<slope<<", shadow edge "<<edge
+             <<", deflection "<<sweep<<", redshift "<<red<<'\n';
+    check(force<1e-8 && slope<1e-5 && stable && edge<1e-6 && sweep<2e-5 && red<1e-14);
+    check(d.inner==3 && std::abs(d.speed+std::sqrt(.5))<1e-15);
+    d.inner=4; wormhole_circular_orbits(d,p);
+    check(d.inner==4 && std::abs(d.speed+std::sqrt(1.5/4))<1e-15);
+}
+
 static void mouth_turns_only_b() {
     const auto yaw=wormhole_rotation(90,0,0), any=wormhole_rotation(20,-50,130);
     double th=1, ph=.5;
@@ -99,6 +169,7 @@ static void mouth_turns_only_b() {
 int main() {
     emitter_against_metric();
     tilt_is_a_rotation();
+    potential();
     mouth_turns_only_b();
     for (bool teo : {false,true}) for (bool sphere : {false,true}) {
         const DnegParams p{1,.01,1,teo,.1,sphere};

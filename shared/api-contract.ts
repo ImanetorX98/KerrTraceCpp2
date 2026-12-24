@@ -109,6 +109,8 @@ export interface RenderParams {
   wh_rho: number;
   wh_M_lens: number;
   wh_a_tunnel: number;
+  wh_mass: number;          // DNEG potential -m/r, 0 = none
+  wh_circular: boolean;     // disks on circular geodesics instead of a chosen speed
   wh_mouth_yaw: number;     // deg: mouth B against the stars of universe B
   wh_mouth_pitch: number;
   wh_mouth_roll: number;

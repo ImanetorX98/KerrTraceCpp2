@@ -1491,6 +1491,10 @@ app.post('/api/render', (req, res) => {
   const disks = p.wormhole ? (p.wh_disks ?? 'none') : 'none';
   if (!['none','a','b','both'].includes(disks))
     return res.status(400).json({error: 'Invalid wormhole disk selection'});
+  const whMass = p.wormhole && p.wh_metric !== 'teo' ? (p.wh_mass ?? 0) : 0;
+  if (!Number.isFinite(whMass) || whMass < 0 || whMass > 5 * (p.wh_rho ?? 1))
+    return res.status(400).json({error: 'Massa del wormhole non valida (0 ≤ m ≤ 5ρ)'});
+  const circular = whMass > 0 && p.wh_circular === true;
   if (disks !== 'none') {
     if (!BINARY_CPU || (p.backend ?? 'cpu') !== 'cpu' || p.gpu_geometry)
       return res.status(400).json({error: 'Wormhole disks require CPU'});
@@ -1505,7 +1509,8 @@ app.post('/api/render', (req, res) => {
                       [1,512],[1,2048],[.05,3],[0,5]];
       if (values.some((v,i)=>!Number.isFinite(v) || v<ranges[i][0] || v>ranges[i][1]) ||
           !Number.isInteger(d.rings) || !Number.isInteger(d.sectors) ||
-          !(d.inner > (p.wh_rho ?? 1) && d.outer > d.inner))
+          !(Math.max(d.inner, circular ? 2 * whMass : 0) > (p.wh_rho ?? 1) &&
+            d.outer > Math.max(d.inner, circular ? 2 * whMass : 0)))
         return res.status(400).json({error: 'Disco '+side.toUpperCase()+': verifica gola < raggio interno < raggio esterno e parametri'});
       // Presets saved before the tilt existed have neither angle.
       const tilt = [d.tilt ?? 0, d.tilt_azimuth ?? 0];
@@ -1532,6 +1537,8 @@ app.post('/api/render', (req, res) => {
     } else if (p.wh_metric !== undefined && p.wh_metric !== 'dneg') {
       return res.status(400).json({error: 'Unknown wormhole metric'});
     }
+    if (whMass > 0) args.push('--wh-mass', String(whMass));
+    if (circular && disks !== 'none') args.push('--wh-disk-orbits', 'circular');
     const mouth = [p.wh_mouth_yaw ?? 0, p.wh_mouth_pitch ?? 0, p.wh_mouth_roll ?? 0];
     if (mouth.some(v => !Number.isFinite(v) || Math.abs(v) > 360))
       return res.status(400).json({error: 'Orientamento della bocca B non valido'});

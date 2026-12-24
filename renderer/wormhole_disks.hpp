@@ -14,7 +14,9 @@
 static KT_RAY_INLINE double wormhole_emitter_energy(const WormholeState& hit, const DnegParams& p,
                                                     const WormholeRotation& plane, double v) {
     const double r = p.teo ? teo_profile(hit.l,p.rho).r : dneg_profile(hit.l,p).r;
-    const TeoPotentials f = p.teo ? teo_fields(r,hit.theta,p) : TeoPotentials{1,0,0};
+    // Teo has K = N; DNEG has K = 1 and, with a mass, its own lapse.
+    const TeoPotentials f = p.teo ? teo_fields(r,hit.theta,p) : TeoPotentials{dneg_lapse(r,p),0,0};
+    const double R = p.teo ? r*f.N : r;
     const double st = ::sin(hit.theta), ct = ::cos(hit.theta),
                  sp = ::sin(hit.phi),   cp = ::cos(hit.phi);
     const double nx = plane.m[2], ny = plane.m[5], nz = plane.m[8];
@@ -22,9 +24,9 @@ static KT_RAY_INLINE double wormhole_emitter_energy(const WormholeState& hit, co
     const double t_theta = ny*cp - nx*sp;
     const double t_phi = nz*st - ct*(nx*cp + ny*sp);
     const double s = ::fabs(st) > 1e-10 ? st : (st < 0 ? -1e-10 : 1e-10);
-    // DNEG uses E=+1 as a legacy placeholder, unlike the signed Teo E. K=N.
-    const double zamo = (p.teo ? -hit.E : 1.) + f.omega*hit.L;
-    return (zamo + v*(t_theta*hit.p_theta + t_phi*hit.L/s)/r)/(f.N*::sqrt(1-v*v));
+    // DNEG stores E > 0, unlike the signed Teo E.
+    const double zamo = ((p.teo ? -hit.E : hit.E) + f.omega*hit.L)/f.N;
+    return (zamo + v*(t_theta*hit.p_theta + t_phi*hit.L/s)/R)/::sqrt(1-v*v);
 }
 
 struct WormholeMaterial {
@@ -47,6 +49,14 @@ struct WormholeMaterial {
         if (d.enabled) flux = disk_flux_reference(d.inner,d.outer,0,cp);
     }
 };
+
+// Circular geodesics instead of a chosen speed: v = sqrt(m/r), so the disk's own
+// v = speed sqrt(inner/r) with speed = sqrt(m/inner), keeping the sense of `speed`.
+// The inner edge is the ISCO, r = 2m, unless the disk is asked to start farther out.
+static void wormhole_circular_orbits(WormholeDisk& d, const DnegParams& p) {
+    d.inner = std::max(d.inner, dneg_isco(p));
+    d.speed = std::copysign(std::sqrt(p.mass/d.inner), d.speed);
+}
 
 struct WormholeLayers {
     const WormholeMaterial* sides;
@@ -105,7 +115,7 @@ struct WormholeLayers {
             angle = ::atan2(q[1],q[0]);
         }
         // Texture phase; of the dragging, a tilted disk keeps the part about its normal.
-        const double phi = angle-(omega*m.plane.m[8]+v/r)*time;
+        const double phi = angle-(omega*m.plane.m[8]+(p.teo ? 1. : dneg_lapse(r,p))*v/r)*time;
         if (kt::disk_gap(r,phi,d.inner,d.outer,m.cp)) return false;
         const double energy = wormhole_emitter_energy(hit,p,m.plane,v);
         if (!(energy>0)) return false;

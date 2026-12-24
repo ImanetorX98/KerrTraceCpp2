@@ -59,6 +59,7 @@ struct FrameParams {
     Spacetime spacetime = Spacetime::KNDS;
     // DNEG wormhole parameters (used when spacetime == DNEG_WORMHOLE)
     WormholeDisk wh_disks[2]{};
+    double wh_mass = 0;           // DNEG potential Phi = -mass/r
     double wh_mouth_b[3]{};       // deg: yaw, pitch, roll of mouth B against B's stars
     double wh_time=0;
     bool wh_teo = false;

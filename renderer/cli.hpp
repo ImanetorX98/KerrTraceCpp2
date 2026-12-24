@@ -58,6 +58,8 @@ static int run_cli(int argc, char** argv) {
     Spacetime arg_spacetime = Spacetime::KNDS;
     WormholeDisk wh_disks[2];
     double wh_mouth_b[3]{};
+    double wh_mass = 0;
+    bool wh_circular = false;
     bool wh_mouth_given = false, wh_tilt_given[2]{};
     bool wh_teo = false, wh_spherical = false, spin_given = false;
     double wh_spin = 0;
@@ -420,6 +422,21 @@ static int run_cli(int argc, char** argv) {
             else { wh_disks[b].tilt=v[0]; wh_disks[b].tilt_azimuth=v[1]; wh_tilt_given[b]=true; }
             continue;
         }
+        if (arg=="--wh-mass") {
+            const std::string token = ++i<argc ? argv[i] : "";
+            size_t used=0;
+            try { wh_mass=std::stod(token,&used); } catch (const std::exception&) { used=0; }
+            if (used==0 || used!=token.size() || !(wh_mass>=0 && wh_mass<=100))
+                throw std::invalid_argument("Expected --wh-mass m, from 0 to 100");
+            continue;
+        }
+        if (arg=="--wh-disk-orbits") {
+            const std::string mode = ++i<argc ? argv[i] : "";
+            if (mode!="circular" && mode!="prescribed")
+                throw std::invalid_argument("Expected --wh-disk-orbits circular or prescribed");
+            wh_circular = mode=="circular";
+            continue;
+        }
         if (arg=="--wh-metric") {
             if (++i>=argc || (std::string(argv[i])!="teo-spherical" && std::string(argv[i])!="teo" && std::string(argv[i])!="dneg"))
                 throw std::invalid_argument("Expected --wh-metric dneg, teo-spherical or teo");
@@ -550,6 +567,19 @@ static int run_cli(int argc, char** argv) {
 
     if (wh_mouth_given && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-mouth-b requires --wormhole");
+    if (wh_mass>0 && (arg_spacetime!=Spacetime::DNEG_WORMHOLE || wh_teo || wh_mass>5*arg_wh_rho))
+        throw std::invalid_argument("--wh-mass requires --wormhole with the DNEG metric, and at most 5 throat radii");
+    if (wh_circular) {
+        if (!(wh_mass>0))
+            throw std::invalid_argument("--wh-disk-orbits circular requires --wh-mass: without a potential nothing orbits");
+        const DnegParams dneg{arg_wh_rho,arg_wh_a,arg_wh_M,false,0,false,wh_mass};
+        for (int side=0;side<2;++side) if (wh_disks[side].enabled) {
+            const double asked=wh_disks[side].inner;
+            wormhole_circular_orbits(wh_disks[side],dneg);
+            std::cout << "Disk " << "AB"[side] << ": circular orbits, r_in=" << wh_disks[side].inner
+                      << (wh_disks[side].inner>asked ? " (ISCO)" : "") << " v_in=" << wh_disks[side].speed << "\n";
+        }
+    }
     for (int side=0;side<2;++side) if (wh_tilt_given[side] && !wh_disks[side].enabled)
         throw std::invalid_argument(side ? "--wh-tilt-b requires --wh-disk-b" : "--wh-tilt-a requires --wh-disk-a");
     for (const auto& disk:wh_disks) if (disk.enabled) {
@@ -770,6 +800,7 @@ static int run_cli(int argc, char** argv) {
         fp.spacetime   = arg_spacetime;
         std::copy_n(wh_disks,2,fp.wh_disks);
         std::copy_n(wh_mouth_b,3,fp.wh_mouth_b);
+        fp.wh_mass = wh_mass;
         fp.wh_teo = wh_teo;
         fp.wh_spherical = wh_spherical;
         fp.wh_spin = wh_spin;
@@ -1014,6 +1045,7 @@ static int run_cli(int argc, char** argv) {
         fp.spacetime   = arg_spacetime;
         std::copy_n(wh_disks,2,fp.wh_disks);
         std::copy_n(wh_mouth_b,3,fp.wh_mouth_b);
+        fp.wh_mass = wh_mass;
         fp.wh_teo = wh_teo;
         fp.wh_spherical = wh_spherical;
         fp.wh_spin = wh_spin;

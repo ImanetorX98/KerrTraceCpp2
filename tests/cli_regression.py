@@ -87,6 +87,12 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
              'negative tilt and mouth angles are accepted'),
             (['--wh-tilt-a', '30', '0'], False, 'a tilt without its disk is refused'),
             (['--wh-disk-a', *disk, '--wh-tilt-a', '30'], False, 'a tilt without azimuth is refused'),
+            (['--wh-disk-a', *disk, '--wh-mass', '.8', '--wh-disk-orbits', 'circular'], True,
+             'circular orbits with a mass are accepted'),
+            (['--wh-disk-a', *disk, '--wh-disk-orbits', 'circular'], False, 'circular orbits without a mass are refused'),
+            (['--wh-metric', 'teo', '--wh-mass', '.5'], False, 'a mass with the Teo metric is refused'),
+            (['--wh-disk-a', *disk, '--wh-mass', '4', '--wh-disk-orbits', 'circular'], False,
+             'a disk that ends inside the ISCO is refused'),
             (['--wh-mouth-b', '10', 'x', '0'], False, 'a mouth angle that is not a number is refused')):
         run = subprocess.run([*small, *extra], capture_output=True, text=True, timeout=60)
         check((run.returncode == 0) == good, what)
