@@ -137,6 +137,62 @@ static void potential() {
     check(d.inner==4 && std::abs(d.speed+std::sqrt(1.5/4))<1e-15);
 }
 
+// The flux of the circular orbits: energy and angular momentum budgets.
+static void derived_flux() {
+    const auto l_of=[](double r, const DnegParams& p) {
+        double lo=0, hi=10*r+10;
+        for (int i=0;i<200;++i) { const double m=(lo+hi)/2; (dneg_profile(m,p).r<r ? lo : hi)=m; }
+        return lo;
+    };
+    for (double r_in : {3.,4.}) {
+        const DnegParams p{1,.3,.7,false,0,false,1.5};
+        const double out=3e5, m=p.mass;
+        const WormholeFlux flux(p,r_in,out);
+        // Conservation with zero torque at r_in: all that is lost is radiated,
+        // int 4 pi N r F E dl = (E - Omega w)(out) - E(in), w the torque,
+        // and int 4 pi N r F L dl = L(out) - w(out) - L(in).
+        const auto E=[&](double r) { return std::exp(-m/r)/std::sqrt(1-m/r); };
+        const auto L=[&](double r) { return r*std::sqrt(m/(r-m)); };
+        const int n=20000;
+        const double h=std::log(out/r_in)/n;
+        double energy=0, momentum=0;
+        for (int i=0;i<n;++i) {
+            const double r=r_in*std::exp((i+.5)*h), rp=dneg_profile(l_of(r,p),p).r_prime;
+            const double f=4*M_PI*std::exp(-m/r)*r*flux(r,rp)*r*h/rp;   // dl = dr/r'
+            energy+=f*E(r); momentum+=f*L(r);
+        }
+        const double w=L(out)-L(r_in)-momentum, Om=std::exp(-m/out)*std::sqrt(m/(out*out*out));
+        const double miss=std::abs(energy-(E(out)-Om*w-E(r_in)));
+        std::cout<<"flux from r="<<r_in<<": radiates "<<energy<<" of the rest mass, budget off by "<<miss<<'\n';
+        check(miss<1e-6 && w>0);
+        if (r_in==3) check(std::abs(energy-(1-std::sqrt(2.)*std::exp(-.5)))<2e-5);
+    }
+    // Weak field: 3 m/(8 pi r^3) (1 - sqrt(r_in/r)), times r'.
+    const DnegParams weak{1,.01,1,false,0,false,1e-5};
+    const WormholeFlux flux(weak,2,50);
+    for (double r : {3.,8.,30.}) {
+        const double newton=3*weak.mass/(8*M_PI*r*r*r)*(1-std::sqrt(2/r));
+        check(std::abs(flux(r,1)/newton-1)<1e-4);
+    }
+    // In a disk: the same texture, dimmed by F, and black at the zero-torque edge.
+    const DnegParams p{1,.3,.7,false,0,false,1.5};
+    for (auto palette : {DiskPalette::BLACKBODY,DiskPalette::INTERSTELLAR,DiskPalette::STRATIFIED}) {
+        WormholeDisk d; d.enabled=true; d.palette=palette; d.inner=1; d.outer=12; d.derived_flux=true;
+        wormhole_circular_orbits(d,p);
+        const WormholeMaterial sides[]{WormholeMaterial(d,p),WormholeMaterial(d,p)};
+        const auto at=[&](double r) {
+            WormholeLayers layers{sides,0};
+            WormholeState from{l_of(r,p),M_PI/2-1e-4,.3,0,.5,std::exp(-p.mass/40),0};
+            auto to=from;
+            rk4_step_wormhole(p,to,.01*r);
+            layers.cross(from,to,.01*r,p);
+            return layers.light.r;
+        };
+        const double edge=at(3.02), bright=at(5);
+        check(std::isfinite(edge) && std::isfinite(bright) && bright>0 && edge<.02*bright);
+    }
+}
+
 static void mouth_turns_only_b() {
     const auto yaw=wormhole_rotation(90,0,0), any=wormhole_rotation(20,-50,130);
     double th=1, ph=.5;
@@ -170,6 +226,7 @@ int main() {
     emitter_against_metric();
     tilt_is_a_rotation();
     potential();
+    derived_flux();
     mouth_turns_only_b();
     for (bool teo : {false,true}) for (bool sphere : {false,true}) {
         const DnegParams p{1,.01,1,teo,.1,sphere};

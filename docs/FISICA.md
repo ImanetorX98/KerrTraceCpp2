@@ -342,8 +342,8 @@ in forma chiusa per ogni r(ℓ):
 
 `--wh-disk-orbits circular` mette i dischi su queste orbite: il bordo interno è
 2m, o quello chiesto se è più grande, e di `velocità` conta solo il segno.
-L'emissività resta quella della palette, non un flusso ricavato, e i cieli non
-prendono lo spostamento 1/N(camera). Verifiche in `tests/wormhole_disks.cpp`: forza
+L'emissività è quella della palette, salvo `--wh-disk-flux derived` (sotto). I cieli
+non prendono lo spostamento 1/N(camera). Verifiche in `tests/wormhole_disks.cpp`: forza
 contro la derivata numerica di H, orbite contro il potenziale efficace, bordo
 dell'ombra contro e·m, deflessione contro la quadratura.
 
@@ -351,6 +351,20 @@ dell'ombra contro e·m, deflessione contro la quadratura.
 build_rcpu/kerr_tracer --wormhole --wh-lensing 0.5 --wh-mass 1.5 --wh-disk-orbits circular \
   --theta 80 --r-obs 20 --fov 40 --wh-disk-a interstellar 1 12 1.4 0.75 5000 0.35 32 128 0.5 1
 ```
+
+**Luminosità ricavata.** `--wh-disk-flux derived` (con le orbite circolari) usa il
+flusso di un disco sottile stazionario, coppia nulla al bordo interno (Page & Thorne
+1974) per ds² = −N²dt² + dℓ² + r²dφ²:
+
+F = Ṁ/(4πNr) · (−dΩ/dℓ)/(E − ΩL)² · ∫ (E − ΩL) dL, con E − ΩL = N√(1 − m/r).
+
+Il fattore r′ = dr/dℓ in dΩ/dℓ conta: vicino alla gola gli anelli sono più larghi di
+dr. L'intensità è g⁴F normalizzata al massimo, il colore T = T_max (F/F_max)^¼ g,
+dove T_max è la temperatura del disco nei parametri. Blackbody non ha altro;
+Interstellar e Stratificata tengono la loro trama e i loro colori, che restano
+artistici. Verifica: l'energia irradiata è 1 − E(r_in), dall'ISCO
+1 − √2 e^(−1/2) = 14,2% della massa a riposo (Schwarzschild: 5,7%). Non c'è la
+radiazione che ricade sul disco o arriva dall'altro universo.
 
 **Bocca B.** `--wh-mouth-b <imbardata> <beccheggio> <rollio>` (gradi,
 R = Rz Ry Rx) orienta la bocca rispetto alle stelle dell'universo B: una fuga in

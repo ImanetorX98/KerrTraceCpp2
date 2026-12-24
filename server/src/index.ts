@@ -1539,6 +1539,7 @@ app.post('/api/render', (req, res) => {
     }
     if (whMass > 0) args.push('--wh-mass', String(whMass));
     if (circular && disks !== 'none') args.push('--wh-disk-orbits', 'circular');
+    if (circular && disks !== 'none' && p.wh_derived_flux === true) args.push('--wh-disk-flux', 'derived');
     const mouth = [p.wh_mouth_yaw ?? 0, p.wh_mouth_pitch ?? 0, p.wh_mouth_roll ?? 0];
     if (mouth.some(v => !Number.isFinite(v) || Math.abs(v) > 360))
       return res.status(400).json({error: 'Orientamento della bocca B non valido'});
