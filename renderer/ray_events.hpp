@@ -27,6 +27,33 @@ KT_RAY_INLINE bool sign_change(double f0, double f1) {
     return ((f0 <= 0.0 && f1 >= 0.0) || (f0 >= 0.0 && f1 <= 0.0));
 }
 
+// A ray with L_z = 0 goes through the axis, and its BL theta leaves [0, pi]
+// instead of turning back: past a pole the disk is at pi/2 + k pi, not pi/2, and
+// for odd k the azimuth is pi away from phi. Any other ray stays inside, where
+// both functions below return exactly pi/2, 0 and theta - pi/2.
+struct EquatorPlane {
+    double theta;
+    double phi_shift;
+};
+
+// The equatorial plane nearest to a step from theta0 to theta1.
+KT_RAY_INLINE EquatorPlane nearest_equator(double theta0, double theta1) {
+    constexpr double pi = 3.14159265358979323846;
+    const double k = ::floor(0.5 * (theta0 + theta1) / pi);
+    if (k == 0.0) return {0.5 * pi, 0.0};
+    return {(k + 0.5) * pi, ::fmod(k, 2.0) == 0.0 ? 0.0 : pi};
+}
+
+// Signed distance from the equatorial plane, theta first brought into [0, pi].
+KT_RAY_INLINE double equator_side(double theta) {
+    constexpr double pi = 3.14159265358979323846;
+    if (theta < 0.0 || theta > pi) {
+        theta = ::fmod(::fabs(theta), 2.0 * pi);
+        if (theta > pi) theta = 2.0 * pi - theta;
+    }
+    return theta - 0.5 * pi;
+}
+
 // Completed crossings of the equatorial plane along a ray, for the ring order of
 // a disk hit (the n-th image comes from the (n+1)-th crossing, Gralla, Lupsasca
 // & Marrone 2020). q is the signed distance from the plane (theta - pi/2, or Z

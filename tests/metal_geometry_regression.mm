@@ -173,6 +173,35 @@ int main() {
                 check(same, what + ": the image is the CPU colouring of the GPU geometry");
             }
 
+            // Rays through the axis (a = 0, centre column of an odd width):
+            // BL lost the disk above the shadow there.
+            {
+                constexpr int w = 33, h = 61;
+                FrameParams axis = frame; axis.a = 0; axis.theta = 60; axis.fov = 40; axis.disk_out = 20;
+                RenderOptions o;
+                o.chart = chart; o.ctl = controls; o.cp.gpu_geometry = true;
+                std::vector<GeoPixel> gpu;
+                o.geo_out = &gpu;
+                render_image(w, h, axis, sky, o);
+                KGeoMeta meta;
+                const auto ks = trace_geodesics(w, h, axis, false, RaySolverMode::STANDARD, CoordinateChart::KS,
+                                                Integrator::RK4_DOUBLING, controls, 0, 0, 1, 0, 0, &o.cp, &meta);
+                int wrong = 0, hits = 0; double worst = 0;
+                for (int y = 0; y < h && gpu.size() == ks.size(); ++y) {
+                    const GeoPixel& g = gpu[y * w + w / 2];
+                    const GeoPixel& c = ks[y * w + w / 2];
+                    if (g.outcome != c.outcome) { ++wrong; continue; }
+                    if (c.outcome != 1) continue;
+                    ++hits;
+                    wrong += g.ring_order != c.ring_order;
+                    worst = std::max({worst, double(std::abs(g.r - c.r) / c.r), angle_diff(g.phi_disk, c.phi_disk)});
+                }
+                std::cout << "  " << name << " through the axis: " << hits << " hits, " << wrong
+                          << " wrong, worst " << worst << '\n';
+                check(std::string(last_render_backend) == "gpu-metal-geo" && hits > 10 && wrong == 0 && worst < 1e-2,
+                      name + ": the centre column through the axis matches the CPU in KS");
+            }
+
             // A shading feature only the CPU has, without an export.
             ColorParams planck; planck.gpu_geometry = true; planck.planck_emission = true;
             render(planck, chart, false, nullptr);

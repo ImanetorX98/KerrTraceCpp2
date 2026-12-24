@@ -19,11 +19,10 @@ struct KerrRayKernel {
     // BL primary rays and disk continuations share an iterative state machine.
     KOKKOS_INLINE_FUNCTION void trace_bl(GeoPixel& out, GeodesicState ray,
             double h, double frequency, bool primary) const {
-        constexpr double half_pi = 1.57079632679489661923;
         const auto& g = frame.metric;
         bool search = primary || colors.disk_layers >= 2;
         bool skip = !primary && search;
-        EquatorCrossings crossings(ray.theta-half_pi);
+        EquatorCrossings crossings(equator_side(ray.theta));
         Vec4d cache{};
         const auto& ctl = frame.controls;
         int remaining = ctl.max_steps;
@@ -44,16 +43,17 @@ struct KerrRayKernel {
             } while (true);
 
             double disk_alpha = 2., radius = 0., phi = 0.;
-            const double q0 = prev.theta-half_pi, q1 = ray.theta-half_pi;
+            const auto plane = nearest_equator(prev.theta,ray.theta);
+            const double q0 = prev.theta-plane.theta, q1 = ray.theta-plane.theta;
             if (search && (sign_change(q0,q1) || ::fmin(::fabs(q0),::fabs(q1)) < .35)) {
                 double dr0,dt0,dr1,dt1,dp,dq,u;
                 g.rhs_BL(prev.r,prev.theta,prev.pr,prev.ptheta,prev.pt,prev.pphi,dr0,dt0,dp,dq);
                 g.rhs_BL(ray.r,ray.theta,ray.pr,ray.ptheta,ray.pt,ray.pphi,dr1,dt1,dp,dq);
-                if (first_event_alpha_hermite(prev.theta,ray.theta,dt0,dt1,used,half_pi,u,8,8)) {
+                if (first_event_alpha_hermite(prev.theta,ray.theta,dt0,dt1,used,plane.theta,u,8,8)) {
                     if (skip) skip = false;
                     else {
                         radius = hermite_interp_scalar(prev.r,ray.r,dr0,dr1,used,u);
-                        phi = prev.phi + u*(ray.phi-prev.phi);
+                        phi = prev.phi + u*(ray.phi-prev.phi) + plane.phi_shift;
                         if (radius >= frame.r_disk_in && radius <= frame.r_disk_out &&
                             !disk_gap(radius,phi,frame.r_disk_in,frame.r_disk_out,colors))
                             disk_alpha = u;
@@ -98,7 +98,7 @@ struct KerrRayKernel {
                         ray = prev;
                         h = ::fmax(1e-10,used);
                         cache = Vec4d{};
-                        crossings = EquatorCrossings(q0);
+                        crossings = EquatorCrossings(equator_side(prev.theta));
                         skip = true;
                         remaining = ctl.max_steps;
                         continue;
@@ -113,15 +113,15 @@ struct KerrRayKernel {
                 }
                 // Restart beyond the final disk hit. Invalidate FSAL after interpolation.
                 ray.r = prev.r + u*(ray.r-prev.r);
-                ray.phi = phi;
-                ray.theta = half_pi + (ray.theta >= prev.theta ? 1e-6 : -1e-6);
+                ray.phi = phi - plane.phi_shift;
+                ray.theta = plane.theta + (ray.theta >= prev.theta ? 1e-6 : -1e-6);
                 ray.pr = prev.pr + u*(ray.pr-prev.pr);
                 ray.ptheta = prev.ptheta + u*(ray.ptheta-prev.ptheta);
                 h = ::fmax(1e-10,used*::fmax(1e-3,1.-u));
                 cache = Vec4d{};
                 search = false;
                 remaining = ctl.max_steps;
-            } else if (search) crossings.advance(q1);
+            } else if (search) crossings.advance(equator_side(ray.theta));
         }
         if (primary) {
             out.outcome = GEO_STEP_LIMIT;
