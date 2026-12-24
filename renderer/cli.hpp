@@ -582,10 +582,11 @@ static int run_cli(int argc, char** argv) {
     if (wh_circular) {
         if (!(wh_mass>0))
             throw std::invalid_argument("--wh-disk-orbits circular requires --wh-mass: without a potential nothing orbits");
-        const DnegParams dneg{arg_wh_rho,arg_wh_a,arg_wh_M,false,0,false,wh_mass};
+        DnegParams dneg{arg_wh_rho,arg_wh_a,arg_wh_M,false,0,false,wh_mass};
+        dneg.drag = dneg_drag(dneg,wh_spin);
         for (int side=0;side<2;++side) if (wh_disks[side].enabled) {
             const double asked=wh_disks[side].inner;
-            wormhole_circular_orbits(wh_disks[side],dneg);
+            wormhole_circular_orbits(wh_disks[side],dneg,side);
             std::cout << "Disk " << "AB"[side] << ": circular orbits, r_in=" << wh_disks[side].inner
                       << (wh_disks[side].inner>asked ? " (ISCO)" : "") << " v_in=" << wh_disks[side].speed << "\n";
         }
@@ -599,10 +600,12 @@ static int run_cli(int argc, char** argv) {
         if (!(arg_wh_rho>0 && disk.inner>arg_wh_rho && disk.outer>disk.inner))
             throw std::invalid_argument("Expected throat < inner radius < outer radius");
     }
-    if ((spin_given && !wh_teo) || (wh_teo && arg_spacetime != Spacetime::DNEG_WORMHOLE)
+    if (spin_given && !wh_teo && int_ctl.kokkos_rays)
+        throw std::invalid_argument("--wh-spin with the DNEG metric runs on the CPU only, not with --kokkos-rays");
+    if ((spin_given && arg_spacetime != Spacetime::DNEG_WORMHOLE) || (wh_teo && arg_spacetime != Spacetime::DNEG_WORMHOLE)
         || !std::isfinite(wh_spin) || std::abs(wh_spin)>1
         || (wh_teo && (!std::isfinite(arg_wh_rho) || arg_wh_rho<=0)))
-        throw std::invalid_argument("Teo requires --wormhole --wh-metric teo, positive throat and spin in [-1,1]");
+        throw std::invalid_argument("--wh-metric teo and --wh-spin require --wormhole, positive throat and spin in [-1,1]");
     // ── Derived constants ────────────────────────────────────
     const double M_bh=1.0;
     const double Q_bh=arg_Q, Lam=arg_Lam;
@@ -854,7 +857,8 @@ static int run_cli(int argc, char** argv) {
             if (wh_teo) std::cout << (wh_spherical ? "Teo spherical" : "Teo original") << " Wormhole spin=" << wh_spin << " rho=" << fp.wh_rho << " l_obs=" << fp.r_obs << "\n";
             else std::cout << "DNEG Wormhole  ρ=" << fp.wh_rho
                       << " a=" << fp.wh_a_tunnel
-                      << " M_lens=" << fp.wh_M_lens << "\n"
+                      << " M_lens=" << fp.wh_M_lens
+                      << (fp.wh_spin != 0 ? " spin=" + std::to_string(fp.wh_spin) : "") << "\n"
                       << "  throat_r=" << fp.wh_rho
                       << "  l_obs=" << fp.r_obs << "\n";
         } else {

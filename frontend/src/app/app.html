@@ -175,6 +175,12 @@
                        [min]="0" [max]="5 * params.wh_rho" [step]="0.1" [decimals]="2">
             </num-input>
           </div>
+          <div class="param-row" *ngIf="!teoActive"
+               matTooltip="Rotazione del wormhole. 0 = fermo. Visto dall'universo B gira nel verso opposto.">
+            <label>Spin <i>J/ρ²</i></label>
+            <num-input [value]="params.wh_dneg_spin" (valueChange)="setDnegSpin($event)"
+                       [min]="-1" [max]="1" [step]="0.05" [decimals]="3"></num-input>
+          </div>
           <div style="margin-top:8px">
             <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:6px">Universe B background</div>
             <div *ngIf="!params.bg_b && params.background === 'black.png'" style="color:#e5b459;font-size:12px">
@@ -284,10 +290,13 @@
                 <label>Verso φ</label>
                 <num-input [(value)]="disk.tilt_azimuth" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
               </div>
-              <p *ngIf="disk.tilt !== 0 && teoActive && params.wh_spin !== 0" style="color:#aaa;font-size:12px">
+              <p *ngIf="disk.tilt !== 0 && spinningWormhole" style="color:#aaa;font-size:12px">
                 Con spin è un’istantanea: la precessione del disco non è calcolata.
               </p>
-              <p *ngIf="circularDisks" style="color:#aaa;font-size:12px">
+              <p *ngIf="circularDisks && spinningWormhole" style="color:#aaa;font-size:12px">
+                Parte dall’ultima orbita stabile, calcolata per questo lato e questo verso. Di v/c conta solo il segno.
+              </p>
+              <p *ngIf="circularDisks && !spinningWormhole" style="color:#aaa;font-size:12px">
                 Parte da r = {{ innerRadius(disk) | number:'1.0-2' }} (ultima orbita stabile: 2m). Di v/c conta solo il segno.
               </p>
               <p *ngIf="!validRadii(disk)" role="alert" style="color:#edbd76">
@@ -341,7 +350,7 @@
             <button *ngFor="let b of (info?.backends ?? ['cpu'])"
                     class="backend-btn"
                     [class.active]="params.backend === b"
-                    [disabled]="(params.white_hole || teoActive || disksActive) && b !== 'cpu'"
+                    [disabled]="(params.white_hole || cpuWormhole) && b !== 'cpu'"
                     (click)="setBackend(b)">
               <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px"
                         [fontIcon]="b === 'metal' ? 'memory' : b === 'cuda' ? 'developer_board' : 'computer'">

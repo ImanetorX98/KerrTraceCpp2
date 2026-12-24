@@ -49,6 +49,7 @@ struct WormholeDisk {
     double inner=1.5, outer=6, brightness=1, opacity=1, temperature=6500, speed=0.3;
     int rings=32, sectors=128;
     double sigma=0.5, turbulence=1;
+    bool circular=false;             // on circular geodesics: only the sign of speed counts
     bool derived_flux=false;         // thin-disk flux of the circular orbits, not the palette's profile
     double tilt=0, tilt_azimuth=0;   // deg: normal at polar angle tilt from the axis, towards that phi
 };

@@ -15,7 +15,7 @@ static KT_RAY_INLINE double wormhole_emitter_energy(const WormholeState& hit, co
                                                     const WormholeRotation& plane, double v) {
     const double r = p.teo ? teo_profile(hit.l,p.rho).r : dneg_profile(hit.l,p).r;
     // Teo has K = N; DNEG has K = 1 and, with a mass, its own lapse.
-    const TeoPotentials f = p.teo ? teo_fields(r,hit.theta,p) : TeoPotentials{dneg_lapse(r,p),0,0};
+    const TeoPotentials f = p.teo ? teo_fields(r,hit.theta,p) : TeoPotentials{dneg_lapse(r,p),p.drag ? p.drag->at(hit.l) : 0.,0};
     const double R = p.teo ? r*f.N : r;
     const double st = ::sin(hit.theta), ct = ::cos(hit.theta),
                  sp = ::sin(hit.phi),   cp = ::cos(hit.phi);
@@ -24,8 +24,8 @@ static KT_RAY_INLINE double wormhole_emitter_energy(const WormholeState& hit, co
     const double t_theta = ny*cp - nx*sp;
     const double t_phi = nz*st - ct*(nx*cp + ny*sp);
     const double s = ::fabs(st) > 1e-10 ? st : (st < 0 ? -1e-10 : 1e-10);
-    // DNEG stores E > 0, unlike the signed Teo E.
-    const double zamo = ((p.teo ? -hit.E : hit.E) + f.omega*hit.L)/f.N;
+    // DNEG without spin stores E > 0, unlike the signed E of the rotating ones.
+    const double zamo = ((p.teo || p.drag ? -hit.E : hit.E) + f.omega*hit.L)/f.N;
     return (zamo + v*(t_theta*hit.p_theta + t_phi*hit.L/s)/R)/::sqrt(1-v*v);
 }
 
@@ -35,15 +35,93 @@ static KT_RAY_INLINE double wormhole_emitter_energy(const WormholeState& hit, co
 // with Omega = N sqrt(m/r^3), E - Omega L = N sqrt(1 - m/r), L^2 = m r^2/(r - m).
 // Returned for Mdot = 1. The integral does not depend on r(l) and is tabulated;
 // r' = dr/dl enters as a factor, the annulus being longer than dr.
+// l > 0 at areal radius r (r >= rho).
+static double dneg_l(double r, const DnegParams& p) {
+    double lo = std::fabs(p.a), hi = lo+p.rho;
+    while (dneg_profile(hi,p).r < r) hi = 2*hi+r;
+    for (int k=0;k<100;++k) {
+        const double mid = (lo+hi)/2;
+        (dneg_profile(mid,p).r < r ? lo : hi) = mid;
+    }
+    return (lo+hi)/2;
+}
+
+// A circular orbit at l, for an observer at rest far away on its own side.
+struct DnegOrbit {
+    double v, Omega, E, L;
+    DnegOrbit(double l, double sense, const DnegParams& p) {
+        const auto [r,rp] = dneg_profile(l,p);
+        const double N = dneg_lapse(r,p), w = p.drag ? p.drag->local(l) : 0;
+        v = dneg_orbit_speed(r,rp,sense,p);
+        const double gamma = 1/std::sqrt(1-v*v);   // NaN: no timelike orbit
+        Omega = w+N*v/r;
+        L = gamma*v*r;
+        E = gamma*(N+w*v*r);
+    }
+};
+
+// Inner edge of the stable orbits, or the throat if they reach it: the largest
+// radius where |L| stops falling inwards or the orbit is no longer timelike.
+static double dneg_stable_edge(int side, double sense, const DnegParams& p) {
+    if (!p.drag) return std::max(dneg_isco(p),p.rho);
+    const double sign = side ? -1 : 1;
+    const auto stable = [&](double r) {
+        const double h = 1e-5*r;
+        const double in = std::fabs(DnegOrbit(sign*dneg_l(std::max(r-h,p.rho*(1+1e-12)),p),sense,p).L);
+        const double out = std::fabs(DnegOrbit(sign*dneg_l(r+h,p),sense,p).L);
+        return out > in;   // false for NaN
+    };
+    const int n = 4000;
+    const double top = 40*(p.rho+p.mass)*(1+std::fabs(p.drag->J)), step = std::log(top/p.rho)/n;
+    double good = top;
+    for (int i=n-1;i>=1;--i) {
+        const double r = p.rho*std::exp(i*step);
+        if (stable(r)) { good = r; continue; }
+        double bad = r;
+        for (int k=0;k<40;++k) { const double mid = (good+bad)/2; (stable(mid) ? good : bad) = mid; }
+        return good;
+    }
+    return p.rho;
+}
+
 struct WormholeFlux {
     double m = 0, inner = 1, log_step = 1, peak = 1;
+    bool spinning = false;           // `integral` then holds the flux itself
     std::vector<double> integral;
 
+    // With spin nothing is in closed form: the same expression from the orbits
+    // themselves, midpoint rule for int (E - Omega L) dL and central differences.
+    void build_spinning(const DnegParams& p, int side, double sense) {
+        const int n = int(integral.size())-1;
+        const double sign = side ? -1 : 1;
+        spinning = true;
+        peak = 0;
+        double sum = 0;
+        for (int i=1;i<=n;++i) {
+            const double l0 = dneg_l(inner*std::exp((i-1)*log_step),p), l1 = dneg_l(inner*std::exp(i*log_step),p);
+            const int parts = 4;
+            for (int k=0;k<parts;++k) {
+                const double u0 = l0+(l1-l0)*k/parts, u1 = l0+(l1-l0)*(k+1)/parts;
+                const DnegOrbit mid(sign*(u0+u1)/2,sense,p);
+                sum += (mid.E-mid.Omega*mid.L)*(DnegOrbit(sign*u1,sense,p).L-DnegOrbit(sign*u0,sense,p).L);
+            }
+            const double h = std::min(1e-4*l1,0.25*(l1-dneg_l(inner,p)));
+            const double slope = (DnegOrbit(sign*(l1+h),sense,p).Omega-DnegOrbit(sign*(l1-h),sense,p).Omega)/(2*h);
+            const DnegOrbit at(sign*l1,sense,p);
+            const double r = dneg_profile(l1,p).r, free = at.E-at.Omega*at.L;
+            const double F = -slope*sum/(4*M_PI*dneg_lapse(r,p)*r*free*free);
+            integral[size_t(i)] = std::isfinite(F) && F>0 ? F : 0;
+            peak = std::max(peak,integral[size_t(i)]);
+        }
+        if (!(peak>0)) peak = 1;
+    }
+
     WormholeFlux() = default;
-    WormholeFlux(const DnegParams& p, double r_in, double r_out)
+    WormholeFlux(const DnegParams& p, double r_in, double r_out, int side = 0, double sense = 1)
         : m(p.mass), inner(r_in), integral(4097) {
         const int n = int(integral.size())-1;
         log_step = std::log(r_out/r_in)/n;
+        if (p.drag) { build_spinning(p,side,sense); return; }
         const auto f = [&](double r) {   // (E - Omega L) dL/dr
             return 0.5*std::sqrt(m/r)*std::exp(-m/r)*(r-2*m)/(r-m);
         };
@@ -72,6 +150,7 @@ struct WormholeFlux {
         const size_t i = std::min(size_t(x),integral.size()-2);
         const double w = std::min(x-double(i),1.0);
         const double sum = integral[i]+w*(integral[i+1]-integral[i]);
+        if (spinning) return sum;
         const double lapse = std::exp(-m/r);
         return std::fabs(r_prime)*std::sqrt(m/r)/(r*r)*(1.5/r-m/(r*r))
                /(4*M_PI*lapse*lapse*(1-m/r))*sum;
@@ -84,7 +163,7 @@ struct WormholeMaterial {
     double flux;
     WormholeRotation plane;
     WormholeFlux orbit_flux;
-    explicit WormholeMaterial(const WormholeDisk& d, const DnegParams& p = DnegParams{})
+    explicit WormholeMaterial(const WormholeDisk& d, const DnegParams& p = DnegParams{}, int side = 0)
         : disk(d), cp{}, flux(1), plane(wormhole_tilt(d.tilt,d.tilt_azimuth)) {
         cp.palette = d.palette;
         cp.temp_scale = d.temperature / 6500.;
@@ -98,7 +177,7 @@ struct WormholeMaterial {
         cp.interstellar_edge_transparency = 0.02;
         if (d.enabled && d.derived_flux) {
             // The palettes keep their texture; their own radial profile becomes 1.
-            orbit_flux = WormholeFlux(p,d.inner,d.outer);
+            orbit_flux = WormholeFlux(p,d.inner,d.outer,side,d.speed);
             cp.interstellar_physical_profile = true;
             cp.radial_term_zero_torque = cp.radial_term_r3_decay = false;
             cp.interstellar_inner_taper_scale = 0;
@@ -110,9 +189,17 @@ struct WormholeMaterial {
 // Circular geodesics instead of a chosen speed: v = sqrt(m/r), so the disk's own
 // v = speed sqrt(inner/r) with speed = sqrt(m/inner), keeping the sense of `speed`.
 // The inner edge is the ISCO, r = 2m, unless the disk is asked to start farther out.
-static void wormhole_circular_orbits(WormholeDisk& d, const DnegParams& p) {
-    d.inner = std::max(d.inner, dneg_isco(p));
-    d.speed = std::copysign(std::sqrt(p.mass/d.inner), d.speed);
+// With spin the speed is not of that form: `speed` then only reports its value at the
+// edge, and each hit asks dneg_orbit_speed.
+static void wormhole_circular_orbits(WormholeDisk& d, const DnegParams& p, int side = 0) {
+    d.circular = true;
+    if (!p.drag) {
+        d.inner = std::max(d.inner, dneg_isco(p));
+        d.speed = std::copysign(std::sqrt(p.mass/d.inner), d.speed);
+        return;
+    }
+    d.inner = std::max(d.inner, dneg_stable_edge(side,d.speed,p));
+    if (d.inner > p.rho) d.speed = DnegOrbit((side ? -1 : 1)*dneg_l(d.inner,p),d.speed,p).v;
 }
 
 struct WormholeLayers {
@@ -139,8 +226,12 @@ struct WormholeLayers {
         return cross_side(1-first,from,to,step,p);
     }
 
-    KT_RAY_INLINE bool cross_side(int side, const WormholeState& from, const WormholeState& to,
+    KT_RAY_INLINE bool cross_side(int side, WormholeState from, WormholeState to,
                                   double step, const DnegParams& p) {
+        // B's disk lives in B's frame. phi enters no equation of motion, so from
+        // here on it can simply be B's azimuth.
+        const bool own_frame = side==1 && p.drag;
+        if (own_frame) { from.phi = from.phi_b; to.phi = to.phi_b; }
         const auto& m = sides[side];
         const auto& d = m.disk;
         if (!d.enabled || d.opacity<=0) return false;
@@ -155,14 +246,16 @@ struct WormholeLayers {
             hit = from;
             rk4_step_wormhole(p,hit,mid*0.5);
             rk4_step_wormhole(p,hit,mid*0.5);
+            if (own_frame) hit.phi = hit.phi_b;
             if ((height(hit,m.plane)<0)==(z0<0)) lo=mid;
             else hi=mid;
         }
         if ((hit.l<0 ? 1 : 0)!=side) return false;
         const double r = p.teo ? teo_profile(hit.l,p.rho).r : dneg_profile(hit.l,p).r;
         if (!(r>=d.inner && r<=d.outer)) return false;
-        const double omega = p.teo ? 2*p.spin*p.rho*p.rho/(r*r*r) : 0;
-        const double v = d.speed*::sqrt(d.inner/r);
+        const double omega = p.teo ? 2*p.spin*p.rho*p.rho/(r*r*r) : p.drag ? p.drag->local(hit.l) : 0;
+        const double v = d.circular && p.drag
+            ? dneg_orbit_speed(r,dneg_profile(hit.l,p).r_prime,d.speed,p) : d.speed*::sqrt(d.inner/r);
         double angle = hit.phi;
         if (!m.plane.identity) {
             const double st = ::sin(hit.theta);
@@ -202,7 +295,7 @@ static std::vector<RGB> render_wormhole_disks(int W,int H,const FrameParams& fp,
     const IntegratorControls& ctl,double ox,double oy,const BackgroundImage& bg,
     const BackgroundImage* bg_b,const ColorParams& cp,std::vector<LightSample>* output) {
     const auto tracer = make_wormhole_tracer(W,H,fp,ctl,ox,oy,nullptr);
-    const WormholeMaterial sides[]{WormholeMaterial(fp.wh_disks[0],tracer.dp),WormholeMaterial(fp.wh_disks[1],tracer.dp)};
+    const WormholeMaterial sides[]{WormholeMaterial(fp.wh_disks[0],tracer.dp),WormholeMaterial(fp.wh_disks[1],tracer.dp,1)};
     std::vector<RGB> image(size_t(W)*H);
     if (output) output->resize(image.size());
     std::atomic<int> done{0},failed{0};

@@ -73,7 +73,10 @@ static KT_RAY_INLINE TraceResult trace_wormhole_path(
             const double denom = abs_now - abs_prev;
             const double alpha = (denom > 1e-12) ? (escape_radius - abs_prev) / denom : 1.0;
             const double th_esc = s_prev.theta + alpha * (s.theta - s_prev.theta);
-            double ph_esc = s_prev.phi + alpha * (s.phi - s_prev.phi);
+            // Stars of B are at rest in B's own frame.
+            const bool in_b = dp.drag && s.l < 0;
+            const double ph0 = in_b ? s_prev.phi_b : s_prev.phi, ph1 = in_b ? s.phi_b : s.phi;
+            double ph_esc = ph0 + alpha * (ph1 - ph0);
             // wrap phi to [0, 2π)
             ph_esc = ::fmod(ph_esc, 2.0*M_PI);
             if (ph_esc < 0.0) ph_esc += 2.0*M_PI;

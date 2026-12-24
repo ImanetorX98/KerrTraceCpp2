@@ -10,9 +10,11 @@ static void check(bool ok) {
 static void emitter_against_metric() {
     double worst=0, norm=0, plane_err=0;
     int n=0;
-    for (int model=0;model<4;++model) for (double tilt : {0.,25.,70.,140.}) for (double az : {0.,50.,200.})
+    const DnegParams still{1,.01,1,false,0,false,.8};
+    for (int model=0;model<5;++model) for (double tilt : {0.,25.,70.,140.}) for (double az : {0.,50.,200.})
     for (double l : {-4.,-1.5,1.5,6.}) for (double psi=0.1;psi<6.2;psi+=0.7) for (double v : {-.6,.3}) {
-        const DnegParams p{1,.01,1,model==1||model==2,.3,model==1,model==3?.8:0};
+        DnegParams p{1,.01,1,model==1||model==2,.3,model==1,model>=3?.8:0};
+        if (model==4) p.drag=dneg_drag(still,.3);
         const auto q=wormhole_tilt(tilt,az);
         const double in[]{std::cos(psi),std::sin(psi),0}, dn[]{-std::sin(psi),std::cos(psi),0};
         double x[3],t[3];
@@ -20,15 +22,16 @@ static void emitter_against_metric() {
         const double th=std::acos(x[2]), ph=std::atan2(x[1],x[0]);
         const double st=std::sin(th), ct=std::cos(th);
         const double r=p.teo?teo_profile(l,1).r:dneg_profile(l,p).r;
-        const auto f=p.teo?teo_fields(r,th,p):TeoPotentials{std::exp(-p.mass/r),0,0};
+        const auto f=p.teo?teo_fields(r,th,p):TeoPotentials{std::exp(-p.mass/r),p.drag?p.drag->at(l):0.,0};
         const double gam=1/std::sqrt(1-v*v), R=p.teo?r*f.N:r;       // Teo K = N, DNEG K = 1
         const double ut=gam/f.N;
         const double uth=gam*v*(t[0]*ct*std::cos(ph)+t[1]*ct*std::sin(ph)-t[2]*st)/R;
         const double uph=gam*v*(-t[0]*std::sin(ph)+t[1]*std::cos(ph))/(R*st)+f.omega*ut;
         norm=std::max(norm,std::abs(-f.N*f.N*ut*ut+R*R*uth*uth+R*R*st*st*(uph-f.omega*ut)*(uph-f.omega*ut)+1));
         // Camera-normalised photon into the past: p_t = -E (Teo E is signed; DNEG means p_t = 1).
-        const double E=p.teo?-1.05:1, L=.4*r, pth=.3*r;
-        const double pt=p.teo?-E:1;
+        const bool signed_E=p.teo||p.drag;
+        const double E=signed_E?-1.05:1, L=.4*r, pth=.3*r;
+        const double pt=signed_E?-E:1;
         const WormholeState hit{l,th,ph,0,pth,E,L};
         const double exact=ut*pt+uth*pth+uph*L;
         worst=std::max(worst,std::abs(wormhole_emitter_energy(hit,p,q,v)-exact));
@@ -193,6 +196,156 @@ static void derived_flux() {
     }
 }
 
+// DNEG with spin, against solutions that do not use the tracer or the table.
+static void rotation() {
+    // r = rho + |l| (no tunnel, no lensing length, no mass): omega = 2J/r^3 exactly.
+    DnegParams cone{1.5,0,0};
+    cone.drag=dneg_drag(cone,.4);
+    const double J=.4*1.5*1.5;
+    double table=0;
+    for (double l : {0.,.013,.7,3.,50.,4000.}) {
+        const double exact=2*J/std::pow(1.5+l,3);
+        table=std::max({table,std::abs(cone.drag->at(l)-exact),
+                        std::abs(cone.drag->at(-l)-(4*J/std::pow(1.5,3)-exact))});
+    }
+    // In general: J is the angular momentum read far away, and r^4 omega'/N is constant.
+    DnegParams p{1,.3,.7,false,0,false,1.5};
+    p.drag=dneg_drag(p,.3);
+    double field=std::abs(p.drag->at(1e4)*std::pow(dneg_profile(1e4,p).r,3)/(2*.3)-1)*1e-2;
+    for (double l : {-7.,-1.3,-.1,.2,.9,4.,20.}) {
+        const double h=1e-4, r=dneg_profile(l,p).r;
+        const double dw=(p.drag->at(l+h)-p.drag->at(l-h))/(2*h);
+        field=std::max(field,std::abs(dw*std::pow(r,4)/std::exp(-1.5/r)+6*.3));
+    }
+    // Force: central difference of the Hamiltonian.
+    double force=0, orbit=0;
+    for (double l : {-6.,-2.,-.5,.8,1.7,9.}) for (double th : {.4,1.3,2.5}) {
+        const WormholeState s{l,th,.2,.3,.9,-.7,-1.1};
+        const double h=1e-5;
+        const auto H=[&](double dl, double dth) {
+            auto q=s; q.l+=dl; q.theta+=dth; return wormhole_hamiltonian(q,p);
+        };
+        double a,b,c,fl,fth;
+        geodesic_rhs_wormhole(s,p,a,b,c,fl,fth);
+        force=std::max({force,std::abs(fl+(H(h,0)-H(-h,0))/(2*h)),std::abs(fth+(H(0,h)-H(0,-h))/(2*h))});
+    }
+    // Circular orbits: no radial force on (E, L), and the angular speed of the geodesic.
+    for (double l : {-9.,-4.,4.,9.}) for (double sense : {1.,-1.}) {
+        const DnegOrbit o(l,sense,p);
+        const double shift=l<0?p.drag->far_b:0;   // B's energy and angular speed in A's frame
+        double dl,dth,dph,fl,fth;
+        geodesic_rhs_wormhole({l,M_PI/2,0,0,0,o.E+shift*o.L,o.L},p,dl,dth,dph,fl,fth);
+        const double N=dneg_lapse(dneg_profile(l,p).r,p);
+        const double dt=(o.E+shift*o.L-p.drag->at(l)*o.L)/(N*N);
+        orbit=std::max({orbit,std::abs(fl),std::abs(dph/dt-shift-o.Omega)});
+        check(o.v*sense>0);
+    }
+    // Stable edge: curvature of the effective potential changes sign there. With
+    // J = 0.3 the orbits along the rotation stay stable down to the throat.
+    check(dneg_stable_edge(0,1,p)==p.rho && dneg_stable_edge(1,-1,p)==p.rho);
+    DnegParams gentle=p; gentle.drag=dneg_drag(p,.05);
+    for (const DnegParams& q : {gentle,p}) for (int side : {0,1}) for (double sense : {1.,-1.}) {
+        const double edge=dneg_stable_edge(side,sense,q);
+        if (edge==q.rho) continue;
+        const auto curvature=[&](double r0) {
+            const double l0=(side?-1:1)*dneg_l(r0,q), h=1e-3;
+            const DnegOrbit o(l0,sense,q);
+            const auto P=[&](double l) {   // p_l^2 of a unit mass with this E and L
+                const double r=dneg_profile(l,q).r, u=(o.E-q.drag->local(l)*o.L)/std::exp(-1.5/r);
+                return u*u-1-o.L*o.L/(r*r);
+            };
+            return (P(l0+h)+P(l0-h)-2*P(l0))/(h*h);
+        };
+        std::cout<<"  J="<<q.drag->J<<" side "<<"AB"[side]<<(sense>0?" +":" -")<<": stable from r="<<edge<<'\n';
+        check(edge>q.rho && curvature(edge*1.002)<0 && curvature(edge*.998)>0);
+    }
+    // Against the rotation, seen from either mouth, the edge is farther out.
+    check(dneg_stable_edge(0,1,gentle)<3 && dneg_stable_edge(0,-1,gentle)>3);
+    check(std::abs(dneg_stable_edge(0,1,gentle)-dneg_stable_edge(1,-1,gentle))<1e-7);
+    // Shadow edges in the plane: a ray gets through if -E/|L| exceeds N/r -+ omega
+    // everywhere, B's side included (the momenta point into the past).
+    IntegratorControls c; c.tol=1e-11;
+    const double l0=40;
+    const auto ray=[&](const DnegParams& q, double side, double s) {   // s = sine at the camera
+        const double r=dneg_profile(l0,q).r, L=s*r;
+        const double E=q.drag->at(side*l0)*L-dneg_lapse(r,q);
+        return trace_single_wormhole({side*l0,M_PI/2,0,-side*std::sqrt(1-s*s),0,E,L},q,2000,c);
+    };
+    double shadow=0;
+    for (double sign : {1.,-1.}) {
+        double lo=0, hi=.6;
+        for (int i=0;i<40;++i) {
+            const double s=(lo+hi)/2;
+            (ray(p,1,sign*s).out==Outcome::ESCAPED_B ? lo : hi)=s;
+        }
+        const double r=dneg_profile(l0,p).r, L=sign*lo*r;
+        const double inverse=(p.drag->at(l0)*L-dneg_lapse(r,p))/L;   // E/L
+        double peak=0;
+        for (int i=-400000;i<400000;++i) {
+            const double l=i*5e-5, x=dneg_profile(l,p).r;
+            peak=std::max(peak,std::exp(-1.5/x)/x-sign*p.drag->at(l));
+        }
+        shadow=std::max(shadow,std::abs(-sign*inverse-peak));
+    }
+    // A ray without angular momentum is only dragged: in B's frame, back in time,
+    // phi = int (far_b - omega) dl/N, most of it B turning while the light crosses A.
+    double drag=0;
+    {
+        const int n=400000;
+        const double top=std::asinh(2000.), low=std::asinh(l0), h=(top+low)/n;
+        for (int i=0;i<n;++i) {
+            const double l=std::sinh(-top+(i+.5)*h);
+            drag+=(p.drag->far_b-p.drag->at(l))/dneg_lapse(dneg_profile(l,p).r,p)*std::sqrt(1+l*l)*h;
+        }
+        drag=std::abs(std::remainder(drag-ray(p,1,0).phi_esc,2*M_PI));
+    }
+    // From B the wormhole turns the other way: the same ray with -J seen from A.
+    DnegParams back=p; back.drag=dneg_drag(DnegParams{1,.3,.7,false,0,false,1.5},-.3);
+    double mirror=0;
+    for (double s : {-.3,-.12,-.03,.05,.1,.25}) {
+        const auto from_a=ray(back,1,s), from_b=ray(p,-1,s);
+        const bool through=from_a.out==Outcome::ESCAPED_B;
+        check(from_b.out==(through?Outcome::ESCAPED:Outcome::ESCAPED_B));
+        mirror=std::max(mirror,std::abs(std::remainder(from_a.phi_esc-from_b.phi_esc,2*M_PI)));
+    }
+    // Slow rotation tends to the wormhole at rest.
+    DnegParams rest=p, slow=p;
+    rest.drag=nullptr; slow.drag=dneg_drag(rest,1e-7);
+    const double r=dneg_profile(l0,p).r, b=.2*r;
+    const auto a0=trace_single_wormhole({l0,M_PI/2,0,-std::sqrt(1-.04),0,dneg_lapse(r,p),b},rest,2000,c);
+    const double limit=std::abs(std::remainder(a0.phi_esc-ray(slow,1,.2).phi_esc,2*M_PI));
+    std::cout<<"rotation: table "<<table<<", field "<<field<<", force "<<force<<", orbits "<<orbit
+             <<", shadow edges "<<shadow<<", drag "<<drag<<", mirror "<<mirror<<", slow limit "<<limit<<'\n';
+    check(table<1e-9 && field<1e-5 && force<1e-7 && orbit<1e-12 && shadow<1e-7 && drag<1e-5 && mirror<1e-7 && limit<1e-5);
+
+    // Flux: what it radiates is what the orbits lose, on both sides and both ways round.
+    for (int side : {0,1}) for (double sense : {1.,-1.}) {
+        WormholeDisk d; d.inner=1.1; d.outer=3e4; d.speed=sense;
+        wormhole_circular_orbits(d,p,side);
+        const WormholeFlux flux(p,d.inner,d.outer,side,sense);
+        const double sign=side?-1:1;
+        const DnegOrbit in(sign*dneg_l(d.inner,p),sense,p), out(sign*dneg_l(d.outer,p),sense,p);
+        double energy=0, momentum=0;
+        const int n=20000;
+        const double h=std::log(d.outer/d.inner)/n;
+        for (int i=0;i<n;++i) {
+            const double x=d.inner*std::exp((i+.5)*h), l=sign*dneg_l(x,p), rp=dneg_profile(l,p).r_prime;
+            const DnegOrbit o(l,sense,p);
+            const double f=4*M_PI*std::exp(-1.5/x)*x*flux(x,rp)*x*h/std::fabs(rp);
+            energy+=f*o.E; momentum+=f*o.L;
+        }
+        const double w=out.L-in.L-momentum;
+        const double miss=std::abs(energy-(out.E-out.Omega*w-in.E));
+        std::cout<<"  flux "<<"AB"[side]<<(sense>0?" +":" -")<<": radiates "<<energy<<", budget off by "<<miss<<'\n';
+        check(energy>0 && miss<2e-5);
+    }
+    const WormholeFlux f0(rest,3.5,20), f1(slow,3.5,20,0,1);
+    for (double x : {4.,6.,15.}) {
+        const double rp=dneg_profile(dneg_l(x,p),p).r_prime;
+        check(std::abs(f1(x,rp)/f0(x,rp)-1)<1e-4);
+    }
+}
+
 static void mouth_turns_only_b() {
     const auto yaw=wormhole_rotation(90,0,0), any=wormhole_rotation(20,-50,130);
     double th=1, ph=.5;
@@ -227,6 +380,7 @@ int main() {
     tilt_is_a_rotation();
     potential();
     derived_flux();
+    rotation();
     mouth_turns_only_b();
     for (bool teo : {false,true}) for (bool sphere : {false,true}) {
         const DnegParams p{1,.01,1,teo,.1,sphere};

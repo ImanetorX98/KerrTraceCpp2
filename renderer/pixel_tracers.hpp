@@ -258,9 +258,11 @@ static WormholePixelTracer make_wormhole_tracer(
             fp.theta, fp.phi, fp.r_obs
         };
     }
+    DnegParams params{fp.wh_rho, fp.wh_a_tunnel, fp.wh_M_lens, fp.wh_teo, fp.wh_spin, fp.wh_spherical, fp.wh_mass};
+    if (!fp.wh_teo) params.drag = dneg_drag(params, fp.wh_spin);
     return WormholePixelTracer{
         WormholeCamera(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H, fp.wh_look_deg),
-        DnegParams{fp.wh_rho, fp.wh_a_tunnel, fp.wh_M_lens, fp.wh_teo, fp.wh_spin, fp.wh_spherical, fp.wh_mass},
+        params,
         escape_radius, ctl, pixel_offset_x, pixel_offset_y,
         wormhole_rotation(fp.wh_mouth_b[0], fp.wh_mouth_b[1], fp.wh_mouth_b[2])};
 }
