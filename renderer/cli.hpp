@@ -57,6 +57,8 @@ static int run_cli(int argc, char** argv) {
     // ── Wormhole params ───────────────────────────────────────
     Spacetime arg_spacetime = Spacetime::KNDS;
     WormholeDisk wh_disks[2];
+    double wh_mouth_b[3]{};
+    bool wh_mouth_given = false, wh_tilt_given[2]{};
     bool wh_teo = false, wh_spherical = false, spin_given = false;
     double wh_spin = 0;
     double arg_wh_rho    = 1.0;   // throat areal radius ρ
@@ -400,6 +402,24 @@ static int run_cli(int argc, char** argv) {
             d.sigma=number(.05,3); d.turbulence=number(0,5);
             continue;
         }
+        if (arg=="--wh-tilt-a" || arg=="--wh-tilt-b" || arg=="--wh-mouth-b") {
+            const bool mouth = arg=="--wh-mouth-b", b = arg=="--wh-tilt-b";
+            const int count = mouth ? 3 : 2;
+            if (i+count>=argc)
+                throw std::invalid_argument(mouth ? "Expected --wh-mouth-b yaw pitch roll"
+                                                  : "Expected "+arg+" tilt azimuth");
+            double v[3]{};
+            for (int k=0;k<count;++k) {
+                const std::string token=argv[++i];
+                size_t used=0;
+                try { v[k]=std::stod(token,&used); } catch (const std::exception&) { used=0; }
+                if (used==0 || used!=token.size() || !(std::abs(v[k])<=360))
+                    throw std::invalid_argument("Invalid angle for "+arg+": "+token);
+            }
+            if (mouth) { std::copy_n(v,3,wh_mouth_b); wh_mouth_given=true; }
+            else { wh_disks[b].tilt=v[0]; wh_disks[b].tilt_azimuth=v[1]; wh_tilt_given[b]=true; }
+            continue;
+        }
         if (arg=="--wh-metric") {
             if (++i>=argc || (std::string(argv[i])!="teo-spherical" && std::string(argv[i])!="teo" && std::string(argv[i])!="dneg"))
                 throw std::invalid_argument("Expected --wh-metric dneg, teo-spherical or teo");
@@ -528,6 +548,10 @@ static int run_cli(int argc, char** argv) {
     }
     const BackgroundImage* bg_b = bg_b_img.px.empty() ? nullptr : &bg_b_img;
 
+    if (wh_mouth_given && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
+        throw std::invalid_argument("--wh-mouth-b requires --wormhole");
+    for (int side=0;side<2;++side) if (wh_tilt_given[side] && !wh_disks[side].enabled)
+        throw std::invalid_argument(side ? "--wh-tilt-b requires --wh-disk-b" : "--wh-tilt-a requires --wh-disk-a");
     for (const auto& disk:wh_disks) if (disk.enabled) {
         if (arg_spacetime!=Spacetime::DNEG_WORMHOLE || int_ctl.kokkos_rays ||
             geo_only || !geo_file.empty() || !npy_prefix.empty() || cp.gpu_geometry)
@@ -745,6 +769,7 @@ static int run_cli(int argc, char** argv) {
         fp.fov=arg_fov;
         fp.spacetime   = arg_spacetime;
         std::copy_n(wh_disks,2,fp.wh_disks);
+        std::copy_n(wh_mouth_b,3,fp.wh_mouth_b);
         fp.wh_teo = wh_teo;
         fp.wh_spherical = wh_spherical;
         fp.wh_spin = wh_spin;
@@ -988,6 +1013,7 @@ static int run_cli(int argc, char** argv) {
                     : lerp_angle(phi_start,phi_end,t);
         fp.spacetime   = arg_spacetime;
         std::copy_n(wh_disks,2,fp.wh_disks);
+        std::copy_n(wh_mouth_b,3,fp.wh_mouth_b);
         fp.wh_teo = wh_teo;
         fp.wh_spherical = wh_spherical;
         fp.wh_spin = wh_spin;

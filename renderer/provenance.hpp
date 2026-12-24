@@ -72,6 +72,11 @@ static KGeoProvenance kgeo_provenance(int W, int H, const FrameParams& fp, bool 
         p.set("wormhole.M_lens", fp.wh_M_lens);
         p.set("wormhole.look_deg", fp.wh_look_deg);
         p.set("wormhole.sky_dist", fp.wh_sky_dist);
+        if (fp.wh_mouth_b[0] != 0 || fp.wh_mouth_b[1] != 0 || fp.wh_mouth_b[2] != 0) {
+            p.set("wormhole.mouth_b_yaw_deg", fp.wh_mouth_b[0]);
+            p.set("wormhole.mouth_b_pitch_deg", fp.wh_mouth_b[1]);
+            p.set("wormhole.mouth_b_roll_deg", fp.wh_mouth_b[2]);
+        }
     } else {
         p.set("spacetime", "knds");
         p.set("metric.M", M_bh);

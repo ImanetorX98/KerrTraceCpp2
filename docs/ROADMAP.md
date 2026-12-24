@@ -56,6 +56,11 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 
 ## Studio: wormhole DNEG rotante con dischi nei due universi (C6)
 
+**Fatto finora:** Teo rotante, dischi nei due universi con velocità prescritte
+(PR #45), inclinazione di ogni disco e orientamento della bocca B. **Manca** la
+parte fisica del piano sotto: il potenziale Φ, il disco con ISCO e Ω ricavati, e la
+forma DNEG con rotazione.
+
 Obiettivo: un'immagine da pubblicare del wormhole di Interstellar (metrica DNEG,
 `wormhole_metric.hpp`) che ruota, con un disco di accrescimento da questa parte e
 uno dall'altra, visto con i due cieli, Doppler e beaming, in alta risoluzione.

@@ -61,6 +61,7 @@ with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     for name, rgb in [('a', bytes([255, 0, 0])), ('b', bytes([0, 0, 255]))]:
         (root/name).write_bytes(b'P6\n2 2\n255\n' + rgb*4)
+    (root/'pattern').write_bytes(b'P6\n8 4\n255\n' + bytes((37*i) % 256 for i in range(96)))
     for observer in ('6', '-6'):
         args = ['--wormhole', '--r-obs', observer, '--theta', '90', '--fov', '60',
                 '--bg', str(root/'a')]
@@ -71,6 +72,14 @@ with tempfile.TemporaryDirectory() as tmp:
         if cpu != kernel or shared == kernel:
             raise RuntimeError(f'Wormhole sky selection failed at {observer}')
         print('PASS wormhole A/B', observer, flush=True)
+        # A sky with a pattern: a turn of a plain one cannot be seen.
+        pattern = args[:-1] + [str(root/'pattern')]
+        mouth = pattern + ['--wh-mouth-b', '70', '-25', '40']
+        turned = render(root/f'turned-cpu{observer}', mouth, False)
+        if (turned == render(root/f'unturned{observer}', pattern, False)
+                or turned != render(root/f'turned-kernel{observer}', mouth, True)):
+            raise RuntimeError(f'Mouth orientation mismatch: {observer}')
+        print('PASS wormhole mouth B', observer, flush=True)
         spherical = args + ['--wh-metric', 'teo-spherical', '--wh-spin', '0.1']
         sphere = render(root/f'sphere{observer}', spherical, False)
         if sphere != render(root/f'sphereK{observer}', spherical, True) or sphere == cpu:

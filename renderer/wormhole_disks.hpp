@@ -3,13 +3,37 @@
 #include "colorize.hpp"
 #include "pixel_tracers.hpp"
 
-// Thin equatorial emitters. Speeds are prescribed relative to local ZAMOs,
-// not Kerr circular orbits. Both Teo profiles have N=K=1 at the equator.
+// Thin emitters in a plane through the centre, the equator unless tilted.
+// Speeds are prescribed relative to local ZAMOs, not Kerr circular orbits.
+// Without spin a tilted disk is the equatorial one, rotated. With spin it is a
+// snapshot: frame dragging would make it precess, which is not modelled.
+
+// Photon energy seen by a disk element at `hit`, per unit energy at the camera:
+// u = gamma [e_0 + v t], e_0 the ZAMO and t = n x x the tangent to the orbit
+// about the disk's normal n. p is past-directed, hence positive for a real hit.
+static KT_RAY_INLINE double wormhole_emitter_energy(const WormholeState& hit, const DnegParams& p,
+                                                    const WormholeRotation& plane, double v) {
+    const double r = p.teo ? teo_profile(hit.l,p.rho).r : dneg_profile(hit.l,p).r;
+    const TeoPotentials f = p.teo ? teo_fields(r,hit.theta,p) : TeoPotentials{1,0,0};
+    const double st = ::sin(hit.theta), ct = ::cos(hit.theta),
+                 sp = ::sin(hit.phi),   cp = ::cos(hit.phi);
+    const double nx = plane.m[2], ny = plane.m[5], nz = plane.m[8];
+    // n x x along e_theta and e_phi.
+    const double t_theta = ny*cp - nx*sp;
+    const double t_phi = nz*st - ct*(nx*cp + ny*sp);
+    const double s = ::fabs(st) > 1e-10 ? st : (st < 0 ? -1e-10 : 1e-10);
+    // DNEG uses E=+1 as a legacy placeholder, unlike the signed Teo E. K=N.
+    const double zamo = (p.teo ? -hit.E : 1.) + f.omega*hit.L;
+    return (zamo + v*(t_theta*hit.p_theta + t_phi*hit.L/s)/r)/(f.N*::sqrt(1-v*v));
+}
+
 struct WormholeMaterial {
     WormholeDisk disk;
     ColorParams cp;
     double flux;
-    explicit WormholeMaterial(const WormholeDisk& d) : disk(d), cp{}, flux(1) {
+    WormholeRotation plane;
+    explicit WormholeMaterial(const WormholeDisk& d)
+        : disk(d), cp{}, flux(1), plane(wormhole_tilt(d.tilt,d.tilt_azimuth)) {
         cp.palette = d.palette;
         cp.temp_scale = d.temperature / 6500.;
         cp.disk_brightness = d.brightness;
@@ -32,9 +56,28 @@ struct WormholeLayers {
 
     KT_RAY_INLINE void reset() { light = {}; remaining = 1; }
 
+    // Height over the disk's plane, over r.
+    static KT_RAY_INLINE double height(const WormholeState& s, const WormholeRotation& plane) {
+        const double z = ::cos(s.theta);
+        if (plane.identity) return z;
+        return ::sin(s.theta)*(plane.m[2]*::cos(s.phi)+plane.m[5]*::sin(s.phi)) + plane.m[8]*z;
+    }
+
     KT_RAY_INLINE bool cross(const WormholeState& from, const WormholeState& to,
                              double step, const DnegParams& p) {
-        const double z0 = ::cos(from.theta), z1 = ::cos(to.theta);
+        // The two disks lie in different planes: a step through the throat can
+        // cross both, and the ray meets the side it comes from first.
+        const int first = from.l<0 ? 1 : 0;
+        if (cross_side(first,from,to,step,p)) return true;
+        return cross_side(1-first,from,to,step,p);
+    }
+
+    KT_RAY_INLINE bool cross_side(int side, const WormholeState& from, const WormholeState& to,
+                                  double step, const DnegParams& p) {
+        const auto& m = sides[side];
+        const auto& d = m.disk;
+        if (!d.enabled || d.opacity<=0) return false;
+        const double z0 = height(from,m.plane), z1 = height(to,m.plane);
         if ((z0<0)==(z1<0) || ::fabs(z0-z1)<1e-14) return false;
         // Refine from the accepted step's start, not a linear interpolation
         // of phi near the poles. Match the integrator's two half steps.
@@ -45,23 +88,28 @@ struct WormholeLayers {
             hit = from;
             rk4_step_wormhole(p,hit,mid*0.5);
             rk4_step_wormhole(p,hit,mid*0.5);
-            if ((::cos(hit.theta)<0)==(z0<0)) lo=mid;
+            if ((height(hit,m.plane)<0)==(z0<0)) lo=mid;
             else hi=mid;
         }
-        const auto& m = sides[hit.l<0 ? 1 : 0];
-        const auto& d = m.disk;
-        if (!d.enabled || d.opacity<=0) return false;
+        if ((hit.l<0 ? 1 : 0)!=side) return false;
         const double r = p.teo ? teo_profile(hit.l,p.rho).r : dneg_profile(hit.l,p).r;
         if (!(r>=d.inner && r<=d.outer)) return false;
         const double omega = p.teo ? 2*p.spin*p.rho*p.rho/(r*r*r) : 0;
         const double v = d.speed*::sqrt(d.inner/r);
-        const double phi = hit.phi-(omega+v/r)*time;
+        double angle = hit.phi;
+        if (!m.plane.identity) {
+            const double st = ::sin(hit.theta);
+            const double x[]{st*::cos(hit.phi), st*::sin(hit.phi), ::cos(hit.theta)};
+            double q[3];
+            m.plane.apply_transposed(x,q);
+            angle = ::atan2(q[1],q[0]);
+        }
+        // Texture phase; of the dragging, a tilted disk keeps the part about its normal.
+        const double phi = angle-(omega*m.plane.m[8]+v/r)*time;
         if (kt::disk_gap(r,phi,d.inner,d.outer,m.cp)) return false;
-        // Past-directed photon, unit frequency at the camera. DNEG uses
-        // E=+1 as a legacy placeholder, unlike the signed Teo E.
-        const double energy = (p.teo ? -hit.E : 1.) + (omega+v/r)*hit.L;
+        const double energy = wormhole_emitter_energy(hit,p,m.plane,v);
         if (!(energy>0)) return false;
-        const double g = ::sqrt(1-v*v)/energy;
+        const double g = 1/energy;
         Light c = kt::palette_light(r,phi,g,d.inner,d.outer,d.inner/6.,0,d.inner,m.cp,m.flux);
         if (d.palette!=DiskPalette::BLACKBODY) {
             const RGB tint = blackbody(d.temperature*g);
@@ -94,12 +142,14 @@ static std::vector<RGB> render_wormhole_disks(int W,int H,const FrameParams& fp,
             const double w=layers.remaining;
             if (hit.out==Outcome::ESCAPED || hit.out==Outcome::ESCAPED_B) {
                 const auto& sky=hit.out==Outcome::ESCAPED_B && bg_b && bg_b->w>0 ? *bg_b : bg;
+                double th=hit.theta_esc, ph=hit.phi_esc;
+                if (hit.out==Outcome::ESCAPED_B) tracer.mouth_b.apply_angles(th,ph);
                 if (sky.hdr && !sky.light.empty()) {
                     double rgb[3];
-                    sky.sample_light(hit.theta_esc,hit.phi_esc,rgb);
+                    sky.sample_light(th,ph,rgb);
                     sample.disk.r+=w*rgb[0]; sample.disk.g+=w*rgb[1]; sample.disk.b+=w*rgb[2];
                 } else if (!sky.px.empty()) {
-                    const auto c=sky.sample(hit.theta_esc,hit.phi_esc);
+                    const auto c=sky.sample(th,ph);
                     sample.sky[0]=w*sky_linear(c.r,cp.gamma);
                     sample.sky[1]=w*sky_linear(c.g,cp.gamma);
                     sample.sky[2]=w*sky_linear(c.b,cp.gamma);

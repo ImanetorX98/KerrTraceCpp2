@@ -224,10 +224,12 @@ struct WormholePixelTracer {
     double escape_radius;
     IntegratorControls ctl;
     double pixel_offset_x, pixel_offset_y;
+    WormholeRotation mouth_b;   // from the wormhole's axes to those of B's sky
 
     KT_RAY_INLINE void operator()(int px, int py, GeoPixel& pix) const {
         WormholeState s = cam.pixel_ray(px, py, dp, pixel_offset_x, pixel_offset_y);
         TraceResult res = trace_single_wormhole(s, dp, escape_radius, ctl);
+        if (res.out == Outcome::ESCAPED_B) mouth_b.apply_angles(res.theta_esc, res.phi_esc);
 
         store_single_ray(res, pix);
         pix._pad[0] = 0;
@@ -259,7 +261,8 @@ static WormholePixelTracer make_wormhole_tracer(
     return WormholePixelTracer{
         WormholeCamera(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H, fp.wh_look_deg),
         DnegParams{fp.wh_rho, fp.wh_a_tunnel, fp.wh_M_lens, fp.wh_teo, fp.wh_spin, fp.wh_spherical},
-        escape_radius, ctl, pixel_offset_x, pixel_offset_y};
+        escape_radius, ctl, pixel_offset_x, pixel_offset_y,
+        wormhole_rotation(fp.wh_mouth_b[0], fp.wh_mouth_b[1], fp.wh_mouth_b[2])};
 }
 
 using PixelTracer = std::variant<BundlePixelTracer, EllipticPixelTracer, KsPixelTracer,
