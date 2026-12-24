@@ -845,14 +845,11 @@ static int run_cli(int argc, char** argv) {
                 auto geometry = options;
                 geometry.camera_spp = 1;
                 geometry.geo_out = &geo;
+                geometry.geo_meta_out = &meta;
                 geometry.debug_elliptic = false;
                 geometry.bg_b = nullptr;
                 render_image(W, H, fp, bg, geometry);
                 geo_backend = last_render_backend;
-                KNdSMetric g_tmp(M_bh, fp.a, Q_bh, Lam, fp.disk_sense);
-                meta = KGeoMeta{(uint32_t)W, (uint32_t)H, M_bh, fp.a, Q_bh, Lam,
-                                g_tmp.r_isco(), g_tmp.r_isco(), fp.disk_out,
-                                fp.theta, fp.phi, fp.r_obs};
             } else {
                 geo = trace_geodesics(W, H, fp, use_bundles, solver_mode, chart, intg,
                                       int_ctl, 0.0, 0.0, M_bh, Q_bh, Lam, &cp, &meta);
@@ -882,7 +879,11 @@ static int run_cli(int argc, char** argv) {
         } else {
             // Full render (Phase 1 + Phase 2, optionally save .kgeo)
             std::vector<GeoPixel> geo;
-            if (!geo_file.empty() || !npy_prefix.empty()) options.geo_out = &geo;
+            KGeoMeta meta{};
+            if (!geo_file.empty() || !npy_prefix.empty()) {
+                options.geo_out = &geo;
+                options.geo_meta_out = &meta;
+            }
             auto image = render_image(W, H, fp, bg, options);
             double elapsed=get_time()-t0;
             std::cout << "Time: " << elapsed << "s  ("
@@ -901,11 +902,6 @@ static int run_cli(int argc, char** argv) {
 
             // Optionally save geo file alongside PNG
             if ((!geo_file.empty() || !npy_prefix.empty()) && !geo.empty()) {
-                KNdSMetric g_tmp(M_bh,fp.a,Q_bh,Lam,fp.disk_sense);
-                KGeoMeta meta{(uint32_t)W,(uint32_t)H,
-                              M_bh,fp.a,Q_bh,Lam,
-                              g_tmp.r_isco(),g_tmp.r_isco(),fp.disk_out,
-                              fp.theta,fp.phi,fp.r_obs};
                 const KGeoProvenance prov = kgeo_provenance(W, H, fp, use_bundles, solver_mode, chart,
                                                             intg, int_ctl, M_bh, Q_bh, Lam, cp,
                                                             last_render_backend);

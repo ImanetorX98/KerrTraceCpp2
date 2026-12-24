@@ -313,6 +313,7 @@ struct RenderOptions {
     bool anti_fireflies = false;
     ColorParams cp = {};
     std::vector<GeoPixel>* geo_out = nullptr;
+    KGeoMeta* geo_meta_out = nullptr;   // what geo_out was traced with, for a .kgeo
     bool debug_elliptic = false;
     double pixel_offset_x = 0.0;
     double pixel_offset_y = 0.0;
@@ -597,6 +598,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
                                                  intg, ctl, pixel_offset_x, pixel_offset_y,
                                                  M_bh, Q_bh, Lam, cp, bg, meta, debug_elliptic,
                                                  bg_b, light_out);
+                if (options.geo_meta_out) *options.geo_meta_out = meta;
                 if (geo_out) *geo_out = std::move(geo);
                 last_render_backend = "gpu-metal-geo";
                 return image;
@@ -661,6 +663,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
                                meta, debug_elliptic, bg_b, light_out);
+    if (options.geo_meta_out) *options.geo_meta_out = meta;
     if (geo_out) *geo_out = std::move(geo);
     return image;
 
@@ -695,6 +698,9 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
             report_trace_failures(geo);
             auto image = colorize_buffer(geo,W,H,cp,bg,M_bh,fp.a,r_isco,r_isco,fp.disk_out,
                                          debug_elliptic,bg_b);
+            if (options.geo_meta_out)
+                *options.geo_meta_out = {(uint32_t)W, (uint32_t)H, M_bh, fp.a, Q_bh, Lam,
+                                         r_isco, r_isco, fp.disk_out, fp.theta, fp.phi, fp.r_obs};
             if (geo_out) *geo_out = std::move(geo);
             last_render_backend = "gpu-cuda";
             return image;
@@ -724,6 +730,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
                                meta, debug_elliptic, bg_b, light_out);
+    if (options.geo_meta_out) *options.geo_meta_out = meta;
     if (geo_out) *geo_out = std::move(geo);
     return image;
 
@@ -736,6 +743,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart, intg, ctl,
                                pixel_offset_x, pixel_offset_y, M_bh, Q_bh, Lam, cp, bg,
                                meta, debug_elliptic, bg_b, light_out);
+    if (options.geo_meta_out) *options.geo_meta_out = meta;
     if (geo_out) *geo_out = std::move(geo);
     return image;
 #endif

@@ -117,4 +117,18 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-npy-') as d:
     else:
         check(False, 'a full render with --npy writes the geometry it rendered')
 
+    # The header says what the geometry was traced with, whichever way it was
+    # written. A wormhole's full render declared Kerr's a and ISCO.
+    def header(args, name):
+        path = Path(d) / name
+        full_render(args + ['--custom-res', '32', '18', '--geo-file', str(path)])
+        # KGeoMeta at byte 24: W and H, then ten doubles
+        return struct.unpack('<10d', path.read_bytes()[32:112]) if path.exists() else None
+    for label, args in (('Kerr', ['--a', '0.9']),
+                        ('DNEG wormhole', ['--wormhole', '--a', '0.5']),
+                        ('Teo wormhole', ['--wormhole', '--wh-metric', 'teo', '--a', '0.5'])):
+        only, full_h = header(args + ['--geo-only'], 'only.kgeo'), header(args, 'fullh.kgeo')
+        check(only is not None and only == full_h,
+              f'{label}: a full render and --geo-only write the same header')
+
 sys.exit(1 if failures else 0)

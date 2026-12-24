@@ -19,12 +19,6 @@ Corretto in B2; restano, da togliere solo dopo validazione:
 - **Disco semitrasparente con i fasci di raggi** (C4c): `--bundles` compone ancora
   un solo strato sul cielo; il secondo impatto c'è solo in raggio singolo.
 
-## Formato e dati
-
-- **Wormhole nel render completo con `--geo-file`**: `renderer/cli.hpp` costruisce
-  `KGeoMeta` con l'ISCO di Kerr anche per il wormhole. La provenienza v5 dichiara
-  comunque `spacetime = dneg-wormhole`; `--geo-only` è corretto.
-
 ## Tracciatore BL
 
 - **Raggi con L_z = 0 esattamente** (la colonna centrale di un'immagine di
