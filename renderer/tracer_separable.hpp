@@ -235,6 +235,6 @@ static TraceResult trace_single_separable_kerr(GeodesicState s_bl, const KNdSMet
     return result;
 }
 
-static bool init_separable_consts(const GeodesicState& s, const KNdSMetric& g, SeparableKerrConsts& c) {
+[[maybe_unused]] static bool init_separable_consts(const GeodesicState& s, const KNdSMetric& g, SeparableKerrConsts& c) {
     return init_separable_consts(s, kt::MetricMath{g.M,g.a,g.Q,g.Lambda}, c);
 }

@@ -12,10 +12,15 @@
 //    NumPy export    any of the above + --npy out/foo  -> out/foo.npy + out/foo.json
 //    Animation       ./kerr_tracer --anim --frames 120 --orbits 1 --720p
 // ============================================================
+// Vendored: its warnings are not ours to fix (partial initialisers, sprintf).
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include "stb_image_write.h"
+#pragma GCC diagnostic pop
 
 #include "renderer/cli.hpp"
 

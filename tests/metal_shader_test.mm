@@ -14,7 +14,10 @@ int main(int argc, char** argv) {
         MTLCompileOptions* options = [MTLCompileOptions new];
         options.languageVersion = MTLLanguageVersion2_4;
         if (@available(macOS 15.0, *)) options.mathMode = MTLMathModeSafe;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         else options.fastMathEnabled = NO;
+#pragma clang diagnostic pop
         id<MTLLibrary> lib = source ? [device newLibraryWithSource:source options:options error:&error] : nil;
         if (!lib) { std::cerr << [[error localizedDescription] UTF8String] << '\n'; return 1; }
         for (NSString* name in @[@"trace_pixel", @"trace_pixel_single", @"trace_pixel_bundle"]) {

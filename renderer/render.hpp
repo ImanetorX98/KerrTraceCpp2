@@ -754,7 +754,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
 // as --camera-spp and --ring-refine average (gamma decoded, after the tone map:
 // the palettes return tone-mapped colours, and the sky is a photograph that is
 // never tone mapped, so a radiance average would need radiance from both).
-static std::vector<RGB> render_reference_grid(int n, int W, int H, const FrameParams& fp,
+[[maybe_unused]] static std::vector<RGB> render_reference_grid(int n, int W, int H, const FrameParams& fp,
                                               const BackgroundImage& bg, RenderOptions options) {
     const auto& cp = options.cp;
     auto sample = [&](int i, int j, std::vector<LightSample>* light) {

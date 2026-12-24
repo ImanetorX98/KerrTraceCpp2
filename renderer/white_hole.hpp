@@ -35,7 +35,7 @@ static KT_RAY_INLINE double white_hole_emitter_energy(double E, double L, double
 
 // The same -k.u at radius r outside the horizon, from the full expression
 // (for the test of the closed form).
-static double white_hole_emitter_energy_at(double E, double L, double Q, double theta,
+[[maybe_unused]] static double white_hole_emitter_energy_at(double E, double L, double Q, double theta,
                                            double M, double a, double r) {
     const double s = ::sin(theta), c = ::cos(theta);
     const double Delta = r * r - 2 * M * r + a * a, Sigma = r * r + a * a * c * c;

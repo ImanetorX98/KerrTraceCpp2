@@ -25,11 +25,11 @@ static bool init_ks_state(const GeodesicState& ray, const KNdSMetric& g, KSState
 }
 
 using kt::KSRate;
-static void geodesic_rhs_ks(const KNdSMetric& g, const KSState& s,
+[[maybe_unused]] static void geodesic_rhs_ks(const KNdSMetric& g, const KSState& s,
                             double& x, double& y, double& z, double& px, double& py, double& pz) {
     kt::geodesic_rhs_ks({g.M,g.a,g.Q,g.Lambda},s,x,y,z,px,py,pz);
 }
-static void eval_rhs(const KNdSMetric& g, const KSState& s, KSRate& k) {
+[[maybe_unused]] static void eval_rhs(const KNdSMetric& g, const KSState& s, KSRate& k) {
     kt::eval_rhs({g.M, g.a, g.Q, g.Lambda}, s, k);
 }
 

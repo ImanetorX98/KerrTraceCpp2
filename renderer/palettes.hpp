@@ -36,7 +36,7 @@ static double disk_flux_reference(double r_isco, double r_disk_out, double a,
 // The stratified cells for the GPU, computed here in double: per cell h1, h2
 // and 1 when the cell is coloured (h3 >= 0.30), 0 when it is a gap. Deciding
 // the gaps here keeps a cell near the threshold on the same side on both.
-static std::vector<float> stratified_cell_table(const ColorParams& cp) {
+[[maybe_unused]] static std::vector<float> stratified_cell_table(const ColorParams& cp) {
     const int NR = cp.disk_rings > 0 ? cp.disk_rings : 1;
     const int NS = cp.disk_sectors > 0 ? cp.disk_sectors : 1;
     std::vector<float> t(size_t(NR) * NS * 3);

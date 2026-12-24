@@ -92,7 +92,10 @@ static void ensure_metal_cache(MetalMath math)
                       : math == MetalMath::RELAXED ? MTLMathModeRelaxed : MTLMathModeFast;
     } else {
         // No Relaxed before macOS 15: fast math there assumes finite values.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         opts.fastMathEnabled = math == MetalMath::FAST ? YES : NO;
+#pragma clang diagnostic pop
     }
 
     id<MTLLibrary> lib = [device newLibraryWithSource:src options:opts error:&err];
@@ -470,7 +473,6 @@ std::vector<uint32_t> metal_render(
 
     const size_t total_tiles = tiles.size();
     size_t done_tiles = 0;
-    const long long total_pixels = (long long)cp.width * cp.height;
     const auto t0 = std::chrono::steady_clock::now();
     // KERR_METAL_STATS=1 prints tile counts, failed tiles and GPU time vs wall time:
     // the quickest way to tell slow kernels from idle GPU between tiles.
