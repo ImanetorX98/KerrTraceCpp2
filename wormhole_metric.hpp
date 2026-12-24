@@ -97,6 +97,60 @@ KT_RAY_INLINE TeoPotentials teo_fields(double r, double theta, const DnegParams&
     return {1+f*c*c, 2*p.spin*u*u/r, -2*f*c*::sin(theta)};
 }
 
+// ── Orientations ─────────────────────────────────────────────
+/// Rotation matrix, row by row. `identity` lets callers leave the unrotated
+/// case untouched to the bit.
+struct WormholeRotation {
+    double m[9]{1,0,0, 0,1,0, 0,0,1};
+    bool identity = true;
+
+    KT_RAY_INLINE void apply(const double* v, double* out) const {
+        for (int i=0;i<3;++i) out[i] = m[3*i]*v[0]+m[3*i+1]*v[1]+m[3*i+2]*v[2];
+    }
+    KT_RAY_INLINE void apply_transposed(const double* v, double* out) const {
+        for (int i=0;i<3;++i) out[i] = m[i]*v[0]+m[3+i]*v[1]+m[6+i]*v[2];
+    }
+    /// The direction (theta, phi), rotated; phi in [0, 2 pi).
+    KT_RAY_INLINE void apply_angles(double& theta, double& phi) const {
+        if (identity) return;
+        const double st = ::sin(theta), v[]{st*::cos(phi), st*::sin(phi), ::cos(theta)};
+        double w[3];
+        apply(v,w);
+        theta = ::atan2(::sqrt(w[0]*w[0]+w[1]*w[1]),w[2]);
+        phi = ::atan2(w[1],w[0]);
+        if (phi < 0) phi += 2*M_PI;
+    }
+};
+
+/// Rz(yaw) Ry(pitch) Rx(roll), degrees.
+inline WormholeRotation wormhole_rotation(double yaw, double pitch, double roll) {
+    WormholeRotation q;
+    if (yaw == 0 && pitch == 0 && roll == 0) return q;
+    const double d = M_PI/180, cy = ::cos(yaw*d), sy = ::sin(yaw*d), cp = ::cos(pitch*d),
+                 sp = ::sin(pitch*d), cr = ::cos(roll*d), sr = ::sin(roll*d);
+    const double m[]{cy*cp, cy*sp*sr-sy*cr, cy*sp*cr+sy*sr,
+                     sy*cp, sy*sp*sr+cy*cr, sy*sp*cr-cy*sr,
+                     -sp,   cp*sr,          cp*cr};
+    for (int i=0;i<9;++i) q.m[i] = m[i];
+    q.identity = false;
+    return q;
+}
+
+/// Carries the axis to polar angle `tilt` towards phi = azimuth, turning about
+/// the line of nodes: Rz(azimuth) Ry(tilt) Rz(-azimuth), degrees.
+inline WormholeRotation wormhole_tilt(double tilt, double azimuth) {
+    WormholeRotation q;
+    if (tilt == 0) return q;
+    const double d = M_PI/180, c = ::cos(tilt*d), s = ::sin(tilt*d),
+                 ca = ::cos(azimuth*d), sa = ::sin(azimuth*d);
+    const double m[]{ca*ca*c+sa*sa, ca*sa*(c-1),   ca*s,
+                     ca*sa*(c-1),   sa*sa*c+ca*ca, sa*s,
+                     -ca*s,         -sa*s,         c};
+    for (int i=0;i<9;++i) q.m[i] = m[i];
+    q.identity = false;
+    return q;
+}
+
 // ── Geodesic state ────────────────────────────────────────────
 struct WormholeState {
     double l;        ///< proper radial distance (signed, ℓ ∈ ℝ)

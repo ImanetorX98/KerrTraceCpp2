@@ -49,6 +49,7 @@ struct WormholeDisk {
     double inner=1.5, outer=6, brightness=1, opacity=1, temperature=6500, speed=0.3;
     int rings=32, sectors=128;
     double sigma=0.5, turbulence=1;
+    double tilt=0, tilt_azimuth=0;   // deg: normal at polar angle tilt from the axis, towards that phi
 };
 
 struct FrameParams {
@@ -58,6 +59,7 @@ struct FrameParams {
     Spacetime spacetime = Spacetime::KNDS;
     // DNEG wormhole parameters (used when spacetime == DNEG_WORMHOLE)
     WormholeDisk wh_disks[2]{};
+    double wh_mouth_b[3]{};       // deg: yaw, pitch, roll of mouth B against B's stars
     double wh_time=0;
     bool wh_teo = false;
     bool wh_spherical = false;
