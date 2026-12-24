@@ -206,7 +206,7 @@ da rimbalzo quantistico), Eardley 1974 (instabilità).
 Metrica di James, von Tunzelmann, Franklin & Thorne (2015), "Visualizing
 Interstellar's Wormhole" (arXiv:1502.03809): Morris–Thorne statico con Φ = 0,
 generalizzazione del wormhole di Ellis. Formule, parametri (ρ, a, M_lens) e
-Hamiltoniana in `wormhole_metric.hpp`. Nessun disco; solo CPU.
+Hamiltoniana in `wormhole_metric.hpp`. Dischi, massa e varianti rotanti: sotto. Solo CPU e Kokkos.
 
 ### Solver alternativi per Kerr puro (Q = 0, Λ = 0)
 - `--semi-analytic`: potenziali separati R(r), Θ(θ) in tempo di Mino, al secondo
@@ -327,6 +327,30 @@ t = n × x con la stessa v(r) rispetto allo ZAMO locale, quindi
 sferica e il disco inclinato è esattamente quello equatoriale ruotato. Con spin è
 un'istantanea: il trascinamento lo farebbe precedere e non è modellato, quindi
 non è adatto ad animazioni lunghe.
+
+**Massa (solo DNEG).** `--wh-mass m` aggiunge il potenziale Φ = −m/r(ℓ), uguale
+nei due universi: g_tt = −N², N = e^(−m/r); il resto della metrica non cambia. Con
+m = 0 (default) è il wormhole dell'articolo, che non attira e non ha orbite
+circolari stabili. È una scelta di Φ, non una soluzione con materia assegnata. Vale
+in forma chiusa per ogni r(ℓ):
+
+- luce: dp_ℓ/dλ = r′K/r³ − E² m r′/(r²N²); anello di fotoni a r = m (se m > ρ) con
+  parametro d'impatto r/N = e·m;
+- orbite circolari: velocità per l'osservatore statico locale v = √(m/r),
+  Ω = N v/r, L² = m r²/(r − m), stabili per r > 2m (ISCO, dove v = 1/√2);
+- la camera è statica: g = 1/[γ(p·u)] contiene N(disco)/N(camera).
+
+`--wh-disk-orbits circular` mette i dischi su queste orbite: il bordo interno è
+2m, o quello chiesto se è più grande, e di `velocità` conta solo il segno.
+L'emissività resta quella della palette, non un flusso ricavato, e i cieli non
+prendono lo spostamento 1/N(camera). Verifiche in `tests/wormhole_disks.cpp`: forza
+contro la derivata numerica di H, orbite contro il potenziale efficace, bordo
+dell'ombra contro e·m, deflessione contro la quadratura.
+
+```sh
+build_rcpu/kerr_tracer --wormhole --wh-lensing 0.5 --wh-mass 1.5 --wh-disk-orbits circular \
+  --theta 80 --r-obs 20 --fov 40 --wh-disk-a interstellar 1 12 1.4 0.75 5000 0.35 32 128 0.5 1
+```
 
 **Bocca B.** `--wh-mouth-b <imbardata> <beccheggio> <rollio>` (gradi,
 R = Rz Ry Rx) orienta la bocca rispetto alle stelle dell'universo B: una fuga in

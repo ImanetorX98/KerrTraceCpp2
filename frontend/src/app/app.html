@@ -168,6 +168,13 @@
                        [min]="0" [max]="5" [step]="0.01" [decimals]="3" unit="M">
             </num-input>
           </div>
+          <div class="param-row" *ngIf="!teoActive"
+               matTooltip="Potenziale gravitazionale −m/r uguale nei due universi. 0 = wormhole di Interstellar, che non attira.">
+            <label>Massa <i>m</i></label>
+            <num-input [(value)]="params.wh_mass"
+                       [min]="0" [max]="5 * params.wh_rho" [step]="0.1" [decimals]="2">
+            </num-input>
+          </div>
           <div style="margin-top:8px">
             <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:6px">Universe B background</div>
             <div *ngIf="!params.bg_b && params.background === 'black.png'" style="color:#e5b459;font-size:12px">
@@ -210,6 +217,11 @@
           <p *ngIf="disksActive" style="color:#aaa;font-size:12px">
             CPU · senza .kgeo. Il segno di v/c indica il verso di rotazione al bordo interno.
           </p>
+          <mat-select *ngIf="disksActive && !teoActive && params.wh_mass > 0" aria-label="Orbite dei dischi"
+                      [(ngModel)]="params.wh_circular">
+            <mat-option [value]="false">Velocità scelta</mat-option>
+            <mat-option [value]="true">Orbite circolari (calcolate)</mat-option>
+          </mat-select>
           <ng-container *ngFor="let side of diskSides">
             <ng-container *ngIf="activeDisk(side) as disk">
               <hr class="divider">
@@ -270,7 +282,10 @@
               <p *ngIf="disk.tilt !== 0 && teoActive && params.wh_spin !== 0" style="color:#aaa;font-size:12px">
                 Con spin è un’istantanea: la precessione del disco non è calcolata.
               </p>
-              <p *ngIf="disk.inner <= params.wh_rho || disk.outer <= disk.inner" role="alert" style="color:#edbd76">
+              <p *ngIf="circularDisks" style="color:#aaa;font-size:12px">
+                Parte da r = {{ innerRadius(disk) | number:'1.0-2' }} (ultima orbita stabile: 2m). Di v/c conta solo il segno.
+              </p>
+              <p *ngIf="!validRadii(disk)" role="alert" style="color:#edbd76">
                 Serve ρ &lt; raggio interno &lt; raggio esterno.
               </p>
             </ng-container>
