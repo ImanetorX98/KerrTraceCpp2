@@ -157,6 +157,7 @@ export class App implements OnInit, OnDestroy {
     wh_a_tunnel: 0.01,
     wh_mass: 0,
     wh_circular: false,
+    wh_derived_flux: false,
     wh_mouth_yaw: 0,
     wh_mouth_pitch: 0,
     wh_mouth_roll: 0,
@@ -508,6 +509,7 @@ export class App implements OnInit, OnDestroy {
     this.params.wh_a_tunnel = 0.01;
     this.params.wh_mass = 0;
     this.params.wh_circular = false;
+    this.params.wh_derived_flux = false;
     this.params.wh_mouth_yaw = this.params.wh_mouth_pitch = this.params.wh_mouth_roll = 0;
     this.params.anim_frames = 220;
     this.params.anim_fps = 30;
@@ -1131,6 +1133,7 @@ export class App implements OnInit, OnDestroy {
     next.wh_b = { ...diskDefaults(true), ...next.wh_b };
     next.wh_mass ??= 0;
     next.wh_circular ??= false;
+    next.wh_derived_flux ??= false;
     next.wh_mouth_yaw ??= 0;
     next.wh_mouth_pitch ??= 0;
     next.wh_mouth_roll ??= 0;

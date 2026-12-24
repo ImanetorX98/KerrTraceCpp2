@@ -29,12 +29,62 @@ static KT_RAY_INLINE double wormhole_emitter_energy(const WormholeState& hit, co
     return (zamo + v*(t_theta*hit.p_theta + t_phi*hit.L/s)/R)/::sqrt(1-v*v);
 }
 
+// Flux of a steady thin disk on the circular orbits of DNEG with a mass (Page &
+// Thorne 1974, for ds^2 = -N^2 dt^2 + dl^2 + r^2 dphi^2, zero torque at r_in):
+//   F = Mdot/(4 pi N r) (-dOmega/dl)/(E - Omega L)^2 int_in (E - Omega L) dL,
+// with Omega = N sqrt(m/r^3), E - Omega L = N sqrt(1 - m/r), L^2 = m r^2/(r - m).
+// Returned for Mdot = 1. The integral does not depend on r(l) and is tabulated;
+// r' = dr/dl enters as a factor, the annulus being longer than dr.
+struct WormholeFlux {
+    double m = 0, inner = 1, log_step = 1, peak = 1;
+    std::vector<double> integral;
+
+    WormholeFlux() = default;
+    WormholeFlux(const DnegParams& p, double r_in, double r_out)
+        : m(p.mass), inner(r_in), integral(4097) {
+        const int n = int(integral.size())-1;
+        log_step = std::log(r_out/r_in)/n;
+        const auto f = [&](double r) {   // (E - Omega L) dL/dr
+            return 0.5*std::sqrt(m/r)*std::exp(-m/r)*(r-2*m)/(r-m);
+        };
+        peak = 0;
+        double l = std::fabs(p.a);
+        for (int i=0;i<=n;++i) {
+            const double r = r_in*std::exp(i*log_step);
+            if (i>0) {   // Simpson in log r
+                const double a = r_in*std::exp((i-1)*log_step), c = r_in*std::exp((i-.5)*log_step);
+                integral[i] = integral[i-1] + log_step/6*(a*f(a)+4*c*f(c)+r*f(r));
+            }
+            // l(r) by bisection from the previous radius; r grows with l.
+            double lo = l, hi = l+1;
+            while (dneg_profile(hi,p).r < r) hi += hi-l;
+            for (int k=0;k<60;++k) {
+                const double mid = (lo+hi)/2;
+                (dneg_profile(mid,p).r < r ? lo : hi) = mid;
+            }
+            l = lo;
+            peak = std::max(peak,(*this)(r,dneg_profile(l,p).r_prime));
+        }
+    }
+    double operator()(double r, double r_prime) const {
+        const double x = std::log(r/inner)/log_step;
+        if (!(x>0)) return 0;
+        const size_t i = std::min(size_t(x),integral.size()-2);
+        const double w = std::min(x-double(i),1.0);
+        const double sum = integral[i]+w*(integral[i+1]-integral[i]);
+        const double lapse = std::exp(-m/r);
+        return std::fabs(r_prime)*std::sqrt(m/r)/(r*r)*(1.5/r-m/(r*r))
+               /(4*M_PI*lapse*lapse*(1-m/r))*sum;
+    }
+};
+
 struct WormholeMaterial {
     WormholeDisk disk;
     ColorParams cp;
     double flux;
     WormholeRotation plane;
-    explicit WormholeMaterial(const WormholeDisk& d)
+    WormholeFlux orbit_flux;
+    explicit WormholeMaterial(const WormholeDisk& d, const DnegParams& p = DnegParams{})
         : disk(d), cp{}, flux(1), plane(wormhole_tilt(d.tilt,d.tilt_azimuth)) {
         cp.palette = d.palette;
         cp.temp_scale = d.temperature / 6500.;
@@ -46,6 +96,13 @@ struct WormholeMaterial {
         cp.interstellar_physical_profile = false;
         cp.interstellar_omega0 = 0;
         cp.interstellar_edge_transparency = 0.02;
+        if (d.enabled && d.derived_flux) {
+            // The palettes keep their texture; their own radial profile becomes 1.
+            orbit_flux = WormholeFlux(p,d.inner,d.outer);
+            cp.interstellar_physical_profile = true;
+            cp.radial_term_zero_torque = cp.radial_term_r3_decay = false;
+            cp.interstellar_inner_taper_scale = 0;
+        }
         if (d.enabled) flux = disk_flux_reference(d.inner,d.outer,0,cp);
     }
 };
@@ -120,8 +177,17 @@ struct WormholeLayers {
         const double energy = wormhole_emitter_energy(hit,p,m.plane,v);
         if (!(energy>0)) return false;
         const double g = 1/energy;
-        Light c = kt::palette_light(r,phi,g,d.inner,d.outer,d.inner/6.,0,d.inner,m.cp,m.flux);
-        if (d.palette!=DiskPalette::BLACKBODY) {
+        Light c;
+        if (d.derived_flux) {
+            // Bolometric g^4 F; T = T_peak (F/F_peak)^(1/4), so `temperature` is the hottest ring's.
+            const double F = m.orbit_flux(r,dneg_profile(hit.l,p).r_prime)/m.orbit_flux.peak;
+            const RGB tint = blackbody(d.temperature*::sqrt(::sqrt(F))*g);
+            const double I = F*(d.palette==DiskPalette::BLACKBODY ? d.brightness*g*g*g*g : 1.);
+            c = d.palette==DiskPalette::BLACKBODY ? Light{1,1,1}
+                : kt::palette_light(r,phi,g,d.inner,d.outer,d.inner/6.,0,d.inner,m.cp,m.flux);
+            c.r *= I*tint.r/255.; c.g *= I*tint.g/255.; c.b *= I*tint.b/255.;
+        } else c = kt::palette_light(r,phi,g,d.inner,d.outer,d.inner/6.,0,d.inner,m.cp,m.flux);
+        if (!d.derived_flux && d.palette!=DiskPalette::BLACKBODY) {
             const RGB tint = blackbody(d.temperature*g);
             c.r *= tint.r/255.; c.g *= tint.g/255.; c.b *= tint.b/255.;
         }
@@ -136,7 +202,7 @@ static std::vector<RGB> render_wormhole_disks(int W,int H,const FrameParams& fp,
     const IntegratorControls& ctl,double ox,double oy,const BackgroundImage& bg,
     const BackgroundImage* bg_b,const ColorParams& cp,std::vector<LightSample>* output) {
     const auto tracer = make_wormhole_tracer(W,H,fp,ctl,ox,oy,nullptr);
-    const WormholeMaterial sides[]{WormholeMaterial(fp.wh_disks[0]),WormholeMaterial(fp.wh_disks[1])};
+    const WormholeMaterial sides[]{WormholeMaterial(fp.wh_disks[0],tracer.dp),WormholeMaterial(fp.wh_disks[1],tracer.dp)};
     std::vector<RGB> image(size_t(W)*H);
     if (output) output->resize(image.size());
     std::atomic<int> done{0},failed{0};

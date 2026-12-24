@@ -222,6 +222,11 @@
             <mat-option [value]="false">Velocità scelta</mat-option>
             <mat-option [value]="true">Orbite circolari (calcolate)</mat-option>
           </mat-select>
+          <mat-select *ngIf="disksActive && circularDisks" aria-label="Luminosità dei dischi"
+                      [(ngModel)]="params.wh_derived_flux">
+            <mat-option [value]="false">Luminosità della palette</mat-option>
+            <mat-option [value]="true">Luminosità calcolata dalle orbite</mat-option>
+          </mat-select>
           <ng-container *ngFor="let side of diskSides">
             <ng-container *ngIf="activeDisk(side) as disk">
               <hr class="divider">

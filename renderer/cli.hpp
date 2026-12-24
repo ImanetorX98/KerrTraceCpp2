@@ -59,7 +59,7 @@ static int run_cli(int argc, char** argv) {
     WormholeDisk wh_disks[2];
     double wh_mouth_b[3]{};
     double wh_mass = 0;
-    bool wh_circular = false;
+    bool wh_circular = false, wh_derived_flux = false;
     bool wh_mouth_given = false, wh_tilt_given[2]{};
     bool wh_teo = false, wh_spherical = false, spin_given = false;
     double wh_spin = 0;
@@ -437,6 +437,13 @@ static int run_cli(int argc, char** argv) {
             wh_circular = mode=="circular";
             continue;
         }
+        if (arg=="--wh-disk-flux") {
+            const std::string mode = ++i<argc ? argv[i] : "";
+            if (mode!="derived" && mode!="palette")
+                throw std::invalid_argument("Expected --wh-disk-flux derived or palette");
+            wh_derived_flux = mode=="derived";
+            continue;
+        }
         if (arg=="--wh-metric") {
             if (++i>=argc || (std::string(argv[i])!="teo-spherical" && std::string(argv[i])!="teo" && std::string(argv[i])!="dneg"))
                 throw std::invalid_argument("Expected --wh-metric dneg, teo-spherical or teo");
@@ -569,6 +576,9 @@ static int run_cli(int argc, char** argv) {
         throw std::invalid_argument("--wh-mouth-b requires --wormhole");
     if (wh_mass>0 && (arg_spacetime!=Spacetime::DNEG_WORMHOLE || wh_teo || wh_mass>5*arg_wh_rho))
         throw std::invalid_argument("--wh-mass requires --wormhole with the DNEG metric, and at most 5 throat radii");
+    if (wh_derived_flux && !wh_circular)
+        throw std::invalid_argument("--wh-disk-flux derived requires --wh-disk-orbits circular");
+    for (auto& disk:wh_disks) disk.derived_flux = wh_derived_flux;
     if (wh_circular) {
         if (!(wh_mass>0))
             throw std::invalid_argument("--wh-disk-orbits circular requires --wh-mass: without a potential nothing orbits");
