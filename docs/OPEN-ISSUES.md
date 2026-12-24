@@ -19,15 +19,6 @@ Corretto in B2; restano, da togliere solo dopo validazione:
 - **Disco semitrasparente con i fasci di raggi** (C4c): `--bundles` compone ancora
   un solo strato sul cielo; il secondo impatto c'è solo in raggio singolo.
 
-## Tracciatore BL
-
-- **Raggi con L_z = 0 esattamente** (la colonna centrale di un'immagine di
-  larghezza dispari): passano per l'asse, θ in BL diventa negativo e l'impatto
-  col disco a θ = −π/2 non viene visto, il raggio risulta fuggito. Con larghezza
-  pari nessun centro di pixel cade lì. KS e il semi-analitico non ne soffrono.
-  Correzione possibile: cercare gli attraversamenti su cos θ invece che su
-  θ − π/2, ma cambia gli impatti BL al bit e va validata.
-
 ## Backend
 
 - **CUDA** non è mai stato compilato ed eseguito su una GPU NVIDIA: i test

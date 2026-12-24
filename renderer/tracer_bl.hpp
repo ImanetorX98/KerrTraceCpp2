@@ -127,7 +127,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
     double rh=g.r_horizon(), dlam=std::max(ctl.step_init, 1e-10);
     const double rh_cut = rh * 1.03;
     Vec4d fsal=Vec4d::invalid();
-    EquatorCrossings crossings(s.theta - M_PI/2.0);
+    EquatorCrossings crossings(equator_side(s.theta));
     const int max_steps = std::max(1, ctl.max_steps);
     for (int it=0; it<max_steps; ++it) {
         const GeodesicState s_prev = s;
@@ -148,8 +148,9 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
         double disk_redshift_hit = 1.0;
         double disk_phi_hit = 0.0;
 
-        const double q0 = s_prev.theta - M_PI/2.0;
-        const double q1 = s.theta      - M_PI/2.0;
+        const EquatorPlane plane = nearest_equator(s_prev.theta, s.theta);
+        const double q0 = s_prev.theta - plane.theta;
+        const double q1 = s.theta      - plane.theta;
         const bool maybe_equator = sign_change(q0, q1) ||
                                    (std::min(std::abs(q0), std::abs(q1)) < 0.35);
         if (maybe_equator) {
@@ -161,7 +162,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
                          s.pt, s.pphi, dr1,dth1,dpr1,dpth1);
             double alpha = 0.0;
             const bool crossed = first_event_alpha_hermite(
-                    s_prev.theta, s.theta, dth0, dth1, step_used, M_PI/2.0, alpha, 8, 8);
+                    s_prev.theta, s.theta, dth0, dth1, step_used, plane.theta, alpha, 8, 8);
             // A continuation restarts before the hit it continues from: that
             // crossing is not a new event.
             const bool skip = crossed && skip_first_crossing;
@@ -170,7 +171,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
                 const double r_hit = hermite_interp_scalar(
                     s_prev.r, s.r, dr0, dr1, step_used, alpha);
                 if (r_hit>=r_disk_in && r_hit<=r_disk_out) {
-                    const double phi_hit = s_prev.phi + alpha * (s.phi - s_prev.phi);
+                    const double phi_hit = s_prev.phi + alpha * (s.phi - s_prev.phi) + plane.phi_shift;
                     bool pass_through = false;
                     if (cp_ptr && cp_ptr->palette == DiskPalette::STRATIFIED) {
                         pass_through = stratified_disk_tile_transparent(
@@ -234,7 +235,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
                 // the disk again would then find this same crossing a second time.
                 const double th_eps = 1e-6;
                 const double q_dir = (s.theta - s_prev.theta);
-                s_hit.theta = M_PI/2.0 + (q_dir >= 0.0 ? th_eps : -th_eps);
+                s_hit.theta = plane.theta + (q_dir >= 0.0 ? th_eps : -th_eps);
 
                 IntegratorControls tail_ctl = ctl;
                 tail_ctl.step_init = std::max(1e-10, step_used * std::max(1e-3, 1.0 - alpha));
@@ -259,7 +260,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
             sky_direction(g, s, th_esc, ph_esc);
             return {Outcome::ESCAPED, r_escape, 1.0, 0.0, th_esc, ph_esc};
         }
-        crossings.advance(s.theta - M_PI/2.0);
+        crossings.advance(equator_side(s.theta));
     }
     return {Outcome::MAX_STEPS_REACHED, s.r, 0.0};
 }
