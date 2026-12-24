@@ -24,23 +24,6 @@ static KT_RAY_INLINE double doppler_luma_scale(double redshift, const ColorParam
     return cp.doppler_enabled ? doppler_luma_scale_inverted(redshift, cp.doppler_exp) : 1.0;
 }
 
-// Ray-bundle magnification as a luminance factor: OFF by default, because it is
-// not physical for a resolved source.  Liouville's theorem makes I_nu/nu^3 constant
-// along a null geodesic, so the observed surface brightness of the disk is exactly
-// g^4 times the emitted one and does not depend on the bundle's footprint: lensing
-// makes the disk cover more pixels, it does not make each pixel brighter.  The
-// Jacobian |det J| is the footprint area, i.e. a filtering width (which is how DNGR
-// uses it), not a flux correction.  Multiplying by 1/|det J| double-counted the
-// lensing and produced the saturated blob at the photon ring.
-//
-// Kept as an explicit artistic option, reproducing the legacy factor verbatim:
-// the raw Jacobian, clamped. No frame-wide normalisation is applied, so a pixel's
-// colour depends only on that pixel's own geodesic.
-static KT_RAY_INLINE double magnif_luma_scale(double magnif, const ColorParams& cp) {
-    if (!cp.bundle_magnif_luma) return 1.0;
-    return kt::palette_clamp(1.0 / kt::palette_max(magnif, 1e-12), 0.05, kt::palette_max(0.05, cp.bundle_magnif_max));
-}
-
 static KT_RAY_INLINE RGB blackbody(double T) {
     T=kt::palette_clamp(T,800.0,4e4);
     double t=::log10(T/800.0)/::log10(4e4/800.0);
@@ -229,9 +212,9 @@ static KT_RAY_INLINE bool stratified_disk_tile_transparent(double r, double phi,
 // n_rings concentric bands × n_sectors azimuthal slices, each assigned
 // a deterministic warm color (red/orange/yellow, some transparent).
 // Colors are Gaussian-blended across cell boundaries so there are no hard edges.
-// Physical modulation (redshift, selected radial emissivity profile, magnification) applied on top.
+// Physical modulation (redshift, selected radial emissivity profile) applied on top.
 static KT_RAY_INLINE Light disk_light_stratified(double r, double phi,
-                                  double red, double magnif,
+                                  double red,
                                   double r_in, double r_out,
                                   double M, double a, double r_isco,
                                   const ColorParams& cp,
@@ -298,19 +281,18 @@ static KT_RAY_INLINE Light disk_light_stratified(double r, double phi,
     double I = flux / safe_ref;
     I = kt::palette_max(I, inner_emission_floor_value(r, r_isco, r_out, cp));
     I *= doppler_luma_scale(red, cp);
-    I *= magnif_luma_scale(magnif, cp);
     I *= kt::palette_max(0.0, cp.disk_brightness);
 
     const double norm = w_total * 255.0;
     return {acc_r / norm * I, acc_g / norm * I, acc_b / norm * I};
 }
 static KT_RAY_INLINE RGB disk_colour_stratified(double r, double phi,
-                                  double red, double magnif,
+                                  double red,
                                   double r_in, double r_out,
                                   double M, double a, double r_isco,
                                   const ColorParams& cp,
                                   double flux_ref) {
-    return light_to_display(disk_light_stratified(r, phi, red, magnif, r_in, r_out, M, a, r_isco, cp, flux_ref), cp);
+    return light_to_display(disk_light_stratified(r, phi, red, r_in, r_out, M, a, r_isco, cp, flux_ref), cp);
 }
 
 static KT_RAY_INLINE double smoothstep_range(double edge0, double edge1, double x) {
@@ -469,7 +451,7 @@ static KT_RAY_INLINE double interstellar_ramp_position(double r, double r_in, do
 // annulus mask + radial emissivity + differential rotation advection +
 // stretched turbulence + logarithmic radial bands + warm HDR palette.
 static KT_RAY_INLINE Light disk_light_interstellar(double r, double phi,
-                                    double red, double magnif,
+                                    double red,
                                     double r_in, double r_out,
                                     double M, double a, double r_isco,
                                     const ColorParams& cp,
@@ -531,7 +513,6 @@ static KT_RAY_INLINE Light disk_light_interstellar(double r, double phi,
     cg += (out_g - cg) * t2;
     cb += (out_b - cb) * t2;
 
-    const double lens = magnif_luma_scale(magnif, cp);
 
     // Gaussian taper from inner edge to suppress bright ring at r_in.
     const double inner_taper_sigma = kt::palette_max(1e-6, cp.interstellar_inner_taper_scale * r_in);
@@ -541,7 +522,6 @@ static KT_RAY_INLINE Light disk_light_interstellar(double r, double phi,
     double intensity = mask * profile * turbulence * bands * inner_taper;
     // doppler_luma_scale_inverted already mirrors red → pass raw red, not 2-red.
     intensity *= doppler_luma_scale(red, cp);
-    intensity *= lens;
     intensity *= cp.interstellar_hdr_intensity;
     intensity *= kt::palette_max(0.0, cp.disk_brightness);
     if (cp.radial_ring_taper) {
@@ -557,18 +537,18 @@ static KT_RAY_INLINE Light disk_light_interstellar(double r, double phi,
     return {cr * intensity, cg * intensity, cb * intensity};
 }
 static KT_RAY_INLINE RGB disk_colour_interstellar(double r, double phi,
-                                    double red, double magnif,
+                                    double red,
                                     double r_in, double r_out,
                                     double M, double a, double r_isco,
                                     const ColorParams& cp,
                                     double flux_ref) {
-    return light_to_display(disk_light_interstellar(r, phi, red, magnif, r_in, r_out, M, a, r_isco, cp, flux_ref), cp);
+    return light_to_display(disk_light_interstellar(r, phi, red, r_in, r_out, M, a, r_isco, cp, flux_ref), cp);
 }
 
 // NASA Goddard-style accretion disk (Schnittman 2019 visualization).
 // Orange-amber palette, no Doppler (artistic symmetric choice), strong bands.
 static KT_RAY_INLINE Light disk_light_interstellar_nasa(double r, double phi,
-                                         double red, double magnif,
+                                         double red,
                                          double r_in, double r_out,
                                          double r_isco,
                                          const ColorParams& cp) {
@@ -623,7 +603,6 @@ static KT_RAY_INLINE Light disk_light_interstellar_nasa(double r, double phi,
     cg += (out_g - cg) * t2;
     cb += (out_b - cb) * t2;
 
-    const double lens = magnif_luma_scale(magnif, cp);
 
     const double inner_taper_sigma = kt::palette_max(1e-6, cp.interstellar_inner_taper_scale * r_in);
     const double dr_in = kt::palette_max(0.0, r - r_in);
@@ -637,7 +616,6 @@ static KT_RAY_INLINE Light disk_light_interstellar_nasa(double r, double phi,
     double intensity = mask * profile * turbulence * bands * inner_taper;
     intensity *= doppler_luma_scale(red, cp);
     intensity *= kt::palette_max(0.0, cp.nasa_gain);
-    intensity *= lens;
     intensity *= cp.interstellar_hdr_intensity;
     intensity *= kt::palette_max(0.0, cp.disk_brightness);
     if (cp.radial_ring_taper) {
@@ -653,11 +631,11 @@ static KT_RAY_INLINE Light disk_light_interstellar_nasa(double r, double phi,
     return {cr * intensity, cg * intensity, cb * intensity};
 }
 static KT_RAY_INLINE RGB disk_colour_interstellar_nasa(double r, double phi,
-                                         double red, double magnif,
+                                         double red,
                                          double r_in, double r_out,
                                          double r_isco,
                                          const ColorParams& cp) {
-    return light_to_display(disk_light_interstellar_nasa(r, phi, red, magnif, r_in, r_out, r_isco, cp), cp);
+    return light_to_display(disk_light_interstellar_nasa(r, phi, red, r_in, r_out, r_isco, cp), cp);
 }
 
 // Blackbody colour temperature: 6500 K at r = 6M for g = 1, times (6M/r)^exponent
@@ -666,7 +644,7 @@ static KT_RAY_INLINE double disk_colour_temperature(double r, double M, double g
     return 6500.0 * cp.temp_scale * ::pow(6.0*M/kt::palette_max(r, 1e-12), cp.temp_exponent) * g;
 }
 
-static KT_RAY_INLINE Light disk_light(double r, double red, double magnif,
+static KT_RAY_INLINE Light disk_light(double r, double red,
                        double M, double a, double r_isco, double r_disk_out,
                        const ColorParams& cp,
                        double flux_ref) {
@@ -686,7 +664,6 @@ static KT_RAY_INLINE Light disk_light(double r, double red, double magnif,
     double I = flux / safe_ref;
     I = kt::palette_max(I, inner_emission_floor_value(r, r_isco, r_disk_out, cp));
     I *= doppler_luma_scale(red, cp);
-    I *= magnif_luma_scale(magnif, cp);
     I *= kt::palette_max(0.0, cp.disk_brightness);
     if (cp.planck_emission && T > 0.0) {
         // Weight intensity by Planck B(T,λ=550nm) / B(T_ref,λ=550nm).
@@ -712,11 +689,11 @@ static KT_RAY_INLINE Light disk_light(double r, double red, double magnif,
     auto c = blackbody(T);
     return {c.r/255.0*I, c.g/255.0*I, c.b/255.0*I};
 }
-static KT_RAY_INLINE RGB disk_colour(double r, double red, double magnif,
+static KT_RAY_INLINE RGB disk_colour(double r, double red,
                        double M, double a, double r_isco, double r_disk_out,
                        const ColorParams& cp,
                        double flux_ref) {
-    return light_to_display(disk_light(r, red, magnif, M, a, r_isco, r_disk_out, cp, flux_ref), cp);
+    return light_to_display(disk_light(r, red, M, a, r_isco, r_disk_out, cp, flux_ref), cp);
 }
 
 // Truncated-Gaussian sample pattern over the pixel's footprint on the disk.
@@ -742,19 +719,19 @@ KT_RAY_INLINE bool disk_gap(double r, double phi, double rin, double rout, const
     return false;
 }
 
-KT_RAY_INLINE Light palette_light(double rr, double pp, double red, double mag,
+KT_RAY_INLINE Light palette_light(double rr, double pp, double red,
                                   double r_disk_in, double r_disk_out, double M_bh,
                                   double a_bh, double r_isco, const ColorParams& cp, double flux_ref) {
 
     if (cp.palette == DiskPalette::STRATIFIED)
-        return disk_light_stratified(rr, pp, red, mag, r_disk_in, r_disk_out,
+        return disk_light_stratified(rr, pp, red, r_disk_in, r_disk_out,
                                      M_bh, a_bh, r_isco, cp, flux_ref);
     if (cp.palette == DiskPalette::INTERSTELLAR)
-        return disk_light_interstellar(rr, pp, red, mag, r_disk_in, r_disk_out,
+        return disk_light_interstellar(rr, pp, red, r_disk_in, r_disk_out,
                                        M_bh, a_bh, r_isco, cp, flux_ref);
     if (cp.palette == DiskPalette::INTERSTELLAR_NASA)
-        return disk_light_interstellar_nasa(rr, pp, red, mag, r_disk_in, r_disk_out,
+        return disk_light_interstellar_nasa(rr, pp, red, r_disk_in, r_disk_out,
                                             r_isco, cp);
-    return disk_light(rr, red, mag, M_bh, a_bh, r_isco, r_disk_out, cp, flux_ref);
+    return disk_light(rr, red, M_bh, a_bh, r_isco, r_disk_out, cp, flux_ref);
 }
 } // namespace kt

@@ -89,13 +89,6 @@ struct ColorParams {
     bool   doppler_enabled = true; // relativistic Doppler boosting toggle
     double doppler_exp     = 4.0;  // beaming exponent: 4=physical, <4=softer effect
     bool   zero_torque_taper = false; // multiply intensity by (1-sqrt(r_isco/r)): zero at ISCO, physical inner BC
-    // Artificial: let the ray-bundle magnification modulate the disk luminance.
-    // OFF by default because it is not physical for a resolved disk (see
-    // magnif_luma_scale).  No normalisation: |det J| is an area per steradian,
-    // hundreds or more, so 1/|det J| sits on the 0.05 floor for any camera
-    // that is not right next to the disk.
-    bool   bundle_magnif_luma = false;
-    double bundle_magnif_max  = 5.0;   // ceiling of the 1/|det J| factor when on
     // Average the disk emission over the bundle's footprint instead of sampling
     // its centre. This is what the ray bundle is actually for -- DNGR §2.2(iii)
     // integrates the emission over the ellipse, and A.3.1 uses the beam shape to

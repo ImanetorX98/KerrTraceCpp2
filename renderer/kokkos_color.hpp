@@ -96,14 +96,14 @@ struct KsShading {
 
     KOKKOS_INLINE_FUNCTION Light shade(const GeoPixel& p, bool second) const {
         return palette_light(second ? p.second_r : p.r, second ? p.second_phi : p.phi_disk,
-            second ? p.second_redshift : p.redshift, p.magnif, rin, rout, mass, spin, isco, cp, flux);
+            second ? p.second_redshift : p.redshift, rin, rout, mass, spin, isco, cp, flux);
     }
 
     // Legacy RGB averages display bytes; radiance averages before tone mapping.
     KOKKOS_INLINE_FUNCTION Light filtered(const GeoPixel& p, bool bytes) const {
         return filter.average(p.r,p.phi_disk,p.fp_dr_a,p.fp_dphi_a,p.fp_dr_b,p.fp_dphi_b,
             [&](double r, double phi) {
-                const Light l = palette_light(r,phi,p.redshift,p.magnif,rin,rout,mass,spin,isco,cp,flux);
+                const Light l = palette_light(r,phi,p.redshift,rin,rout,mass,spin,isco,cp,flux);
                 if (!bytes) return l;
                 const RGB c = light_to_display(l,cp);
                 return Light{double(c.r),double(c.g),double(c.b)};

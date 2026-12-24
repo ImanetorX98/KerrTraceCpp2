@@ -114,8 +114,6 @@ struct CameraParams {
     int   radial_term_b_denom; // 0 = off, 1 = on (physical NT only)
     int   interstellar_inner_glow; // 0 = off (physical), 1 = artistic exponential decay
     int   interstellar_physical_profile; // 1 = Novikov-Thorne flux, 0 = artistic power law
-    int   bundle_magnif_luma;   // 0 = off (physical), 1 = modulate luminance by 1/magnification
-    float bundle_magnif_max;    // soft ceiling of that factor
     float temp_scale;
     float doppler_exp;
     int   temp_redshift_clamp;
@@ -1856,15 +1854,6 @@ static inline float doppler_intensity_scale(float redshift, int enable_doppler, 
     return pow(clamp(redshift, 0.01f, 10.0f), exponent);
 }
 
-// Mirrors magnif_luma_scale() in main.cpp: off by default, because Liouville's
-// theorem makes the observed surface brightness g^4 times the emitted one,
-// independent of the bundle footprint.
-static inline float magnif_luma_scale_f(float magnif, CameraParams cp) {
-    if (cp.bundle_magnif_luma == 0) return 1.0f;
-    const float cap = max(0.05f, cp.bundle_magnif_max);
-    return clamp(1.0f / max(magnif, 1e-12f), 0.05f, cap);
-}
-
 static inline float robust_disk_redshift(float r_hit,
                                          float pt_cov,
                                          float pphi_cov,
@@ -2157,7 +2146,7 @@ static inline bool disk_tile_pass_through(float r_hit, float phi_hit,
 // What the palettes compute before the tone map (mirrors disk_light_* on
 // the CPU); disk_color_shaded is the colour, light_to_display there.
 static float3 disk_light_shaded(float r_hit, float phi_hit,
-                                  float redshift, float magnif,
+                                  float redshift,
                                   float M, float a, float r_isco, float r_disk_out,
                                   CameraParams cp,
     constant float* cells) {
@@ -2172,7 +2161,6 @@ static float3 disk_light_shaded(float r_hit, float phi_hit,
         float I = disk_flux_norm_f(r_hit, r_isco, a, cp);
         I = max(I, inner_emission_floor_value_f(r_hit, r_isco, r_disk_out, cp));
         I *= doppler_intensity_scale(red, cp.enable_doppler, cp.doppler_exp);
-        I *= magnif_luma_scale_f(magnif, cp);
         I *= max(0.0f, cp.disk_brightness);
         const float3 c = acc / (w_opaque * 255.0f) * I;
         return float3(c.x, c.y, c.z);
@@ -2202,7 +2190,6 @@ static float3 disk_light_shaded(float r_hit, float phi_hit,
         float intensity = mask * profile * turbulence * bands * inner_taper;
         intensity *= doppler_intensity_scale(red, cp.enable_doppler, cp.doppler_exp);
         intensity *= max(0.0f, cp.nasa_gain);
-        intensity *= magnif_luma_scale_f(magnif, cp);
         intensity *= cp.interstellar_hdr_intensity;
         intensity *= max(0.0f, cp.disk_brightness);
         intensity = max(intensity, 0.0f);
@@ -2261,7 +2248,6 @@ static float3 disk_light_shaded(float r_hit, float phi_hit,
         cg += (out_g - cg) * t2;
         cb += (out_b - cb) * t2;
 
-        const float lens = magnif_luma_scale_f(magnif, cp);
 
         const float inner_sigma = max(1e-6f, cp.interstellar_inner_taper_scale * r_in);
         const float inner_dr = max(0.0f, r_hit - r_in);
@@ -2272,7 +2258,6 @@ static float3 disk_light_shaded(float r_hit, float phi_hit,
             ? pow(clamp(red, 0.01f, 10.0f), cp.doppler_exp)
             : 1.0f;
         intensity *= doppler_scale;
-        intensity *= lens;
         intensity *= max(0.0f, cp.interstellar_hdr_intensity);
         intensity *= max(0.0f, cp.disk_brightness);
         intensity = max(intensity, 0.0f);
@@ -2288,7 +2273,6 @@ static float3 disk_light_shaded(float r_hit, float phi_hit,
     float I = disk_flux_norm_f(r_hit, r_isco, a, cp);
     I = max(I, inner_emission_floor_value_f(r_hit, r_isco, r_disk_out, cp));
     I *= doppler_intensity_scale(red, cp.enable_doppler, cp.doppler_exp);
-    I *= magnif_luma_scale_f(magnif, cp);
     I *= max(0.0f, cp.disk_brightness);
     const float4 bb = blackbody_rgb(T);
     const float exposure = max(cp.exposure, 0.0f);
@@ -2297,11 +2281,11 @@ static float3 disk_light_shaded(float r_hit, float phi_hit,
 }
 
 static uint32_t disk_color_shaded(float r_hit, float phi_hit,
-                                  float redshift, float magnif,
+                                  float redshift,
                                   float M, float a, float r_isco, float r_disk_out,
                                   CameraParams cp,
     constant float* cells) {
-    const float3 L = disk_light_shaded(r_hit, phi_hit, redshift, magnif, M, a, r_isco, r_disk_out, cp, cells);
+    const float3 L = disk_light_shaded(r_hit, phi_hit, redshift, M, a, r_isco, r_disk_out, cp, cells);
     const float exposure = max(cp.exposure, 0.0f);
     const float gamma = max(cp.gamma, 1e-6f);
     return pack_abgr(tonemap_ch(L.x, exposure, gamma), tonemap_ch(L.y, exposure, gamma),
@@ -2317,7 +2301,7 @@ static inline uint32_t pack8(float3 v) {
 // The disk colour with the ring-order diagnostics of colorize.hpp: the flat
 // per-order view, or the per-order tint at the same Rec. 709 luminance.
 static uint32_t disk_color_abgr(float r_hit, float phi_hit,
-                                float redshift, float magnif,
+                                float redshift,
                                 float M, float a, float r_isco, float r_disk_out,
                                 CameraParams cp, int ring_order,
     constant float* cells, thread float3& light) {
@@ -2329,7 +2313,7 @@ static uint32_t disk_color_abgr(float r_hit, float phi_hit,
         return pack8(order_colors[n] - 0.5f);
     }
     // The light before the tone map (for --radiance), and the colour from it.
-    light = disk_light_shaded(r_hit, phi_hit, redshift, magnif, M, a, r_isco, r_disk_out, cp, cells);
+    light = disk_light_shaded(r_hit, phi_hit, redshift, M, a, r_isco, r_disk_out, cp, cells);
     const float exposure = max(cp.exposure, 0.0f);
     const float gamma = max(cp.gamma, 1e-6f);
     const uint32_t shaded = pack_abgr(tonemap_ch(light.x, exposure, gamma),
@@ -3120,8 +3104,10 @@ static inline void trace_pixel_impl(
 
         if (c.outcome == 1) {
             float shade_redshift = c.redshift;
-            const float magnif = bundle_disk_magnif(alpha, beta, c, kp, cp, shade_redshift, cells);
-            colour = disk_color_abgr(c.r_hit, c.phi_hit, shade_redshift, magnif,
+            // Four more rays, wanted only for the anti-fireflies redshift cap.
+            if (cp.anti_fireflies != 0)
+                (void)bundle_disk_magnif(alpha, beta, c, kp, cp, shade_redshift, cells);
+            colour = disk_color_abgr(c.r_hit, c.phi_hit, shade_redshift,
                                      M, a, kp.r_isco, kp.r_disk_out, cp, c.ring_order, cells, pl.disk);
             write_pixel(output, light_out, py * width + px, colour, pl, cp);
             return;
@@ -3245,7 +3231,7 @@ static inline void trace_pixel_impl(
 
             const float red = robust_disk_redshift(r_hit_ell, pt, pphi, M, a, Q, L, cp.observer_ut, cp.disk_sense);
             const float phi_hit_ell = (verify.outcome == 1) ? verify.phi_hit : cp.phi_obs;
-            colour = disk_color_abgr(r_hit_ell, phi_hit_ell, red, 1.0f,
+            colour = disk_color_abgr(r_hit_ell, phi_hit_ell, red,
                                      M, a, kp.r_isco, kp.r_disk_out, cp, 0, cells, pl.disk);  // first crossing
             write_pixel(output, light_out, py * width + px, colour, pl, cp);
             return;
@@ -3361,7 +3347,7 @@ static inline void trace_pixel_impl(
                         if (r_hit >= kp.r_isco && r_hit <= kp.r_disk_out &&
                             !disk_tile_pass_through(r_hit, phi_hit, kp.r_isco, kp.r_disk_out, cp, cells)) {
                             const float red = robust_disk_redshift(r_hit, pt, pphi, M, a, Q, L, cp.observer_ut, cp.disk_sense);
-                            colour = disk_color_abgr(r_hit, phi_hit, red, 1.0f,
+                            colour = disk_color_abgr(r_hit, phi_hit, red,
                                                      M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count, cells, pl.disk);
                             done = true;
                             break;
@@ -3475,7 +3461,7 @@ static inline void trace_pixel_impl(
                             KS_covector_to_BL(r_hit, th_hit, ph_hit, a, pXh, pYh, pZh,
                                               pr_hit, pth_hit, pphi_hit);
                             const float red = robust_disk_redshift(r_hit, pT, pphi_hit, M, a, Q, L, cp.observer_ut, cp.disk_sense);
-                            colour = disk_color_abgr(r_hit, ph_hit_bl, red, 1.0f,
+                            colour = disk_color_abgr(r_hit, ph_hit_bl, red,
                                                      M, a, kp.r_isco, kp.r_disk_out, cp, eqc.count, cells, pl.disk);
                             best_alpha = alpha;
                             best_event = 1;
@@ -3543,7 +3529,7 @@ static inline void trace_pixel_impl(
         cp.intersection_mode, cp.integrator_mode,
         cp.max_steps, cp.step_init, cp.integrator_tol, cp, cells);
     if (result.outcome == 1) {
-        colour = disk_color_abgr(result.r_hit, result.phi_hit, result.redshift, 1.0f,
+        colour = disk_color_abgr(result.r_hit, result.phi_hit, result.redshift,
                                  M, a, kp.r_isco, kp.r_disk_out, cp, result.ring_order, cells, pl.disk);
     } else if (result.outcome == 0) {
         const float4 bgc = sky_pixel(bg_tex, bg_samp,
