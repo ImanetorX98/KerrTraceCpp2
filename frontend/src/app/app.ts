@@ -40,7 +40,8 @@ function diskDefaults(remote: boolean): RenderParams['wh_a'] {
     palette: remote ? 'blackbody' : 'interstellar', inner: 1.5, outer: 6,
     temperature: remote ? 14000 : 5000, speed: remote ? -0.35 : 0.35,
     brightness: 2, opacity: remote ? 1 : 0.7,
-    rings: 32, sectors: 128, sigma: 0.5, turbulence: 1
+    rings: 32, sectors: 128, sigma: 0.5, turbulence: 1,
+    tilt: 0, tilt_azimuth: 0
   };
 }
 
@@ -154,6 +155,9 @@ export class App implements OnInit, OnDestroy {
     wh_rho: 1.0,
     wh_M_lens: 1.0,
     wh_a_tunnel: 0.01,
+    wh_mouth_yaw: 0,
+    wh_mouth_pitch: 0,
+    wh_mouth_roll: 0,
     bg_b: '',
     anim: false,
     anim_frames: 60,
@@ -500,6 +504,7 @@ export class App implements OnInit, OnDestroy {
     this.params.wh_rho = 1.0;
     this.params.wh_M_lens = 1.0;
     this.params.wh_a_tunnel = 0.01;
+    this.params.wh_mouth_yaw = this.params.wh_mouth_pitch = this.params.wh_mouth_roll = 0;
     this.params.anim_frames = 220;
     this.params.anim_fps = 30;
     this.params.anim_crf = 18;
@@ -1102,8 +1107,11 @@ export class App implements OnInit, OnDestroy {
     if (typeof (next as any).disk_temp_exponent !== 'number') next.disk_temp_exponent = 0.5;
     if (typeof (next as any).interstellar_ramp_exponent !== 'number') next.interstellar_ramp_exponent = 0;
     next.wh_disks ??= 'none';
-    next.wh_a ??= diskDefaults(false);
-    next.wh_b ??= diskDefaults(true);
+    next.wh_a = { ...diskDefaults(false), ...next.wh_a };
+    next.wh_b = { ...diskDefaults(true), ...next.wh_b };
+    next.wh_mouth_yaw ??= 0;
+    next.wh_mouth_pitch ??= 0;
+    next.wh_mouth_roll ??= 0;
     next.wh_profile ??= next.wh_metric === 'teo' ? 'original' : 'spherical';
     next.wh_metric ??= 'dneg';
     next.wh_spin ??= 0.1;

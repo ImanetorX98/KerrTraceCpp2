@@ -1507,7 +1507,12 @@ app.post('/api/render', (req, res) => {
           !Number.isInteger(d.rings) || !Number.isInteger(d.sectors) ||
           !(d.inner > (p.wh_rho ?? 1) && d.outer > d.inner))
         return res.status(400).json({error: 'Disco '+side.toUpperCase()+': verifica gola < raggio interno < raggio esterno e parametri'});
+      // Presets saved before the tilt existed have neither angle.
+      const tilt = [d.tilt ?? 0, d.tilt_azimuth ?? 0];
+      if (tilt.some(v => !Number.isFinite(v) || Math.abs(v) > 360))
+        return res.status(400).json({error: 'Disco '+side.toUpperCase()+': inclinazione non valida'});
       args.push('--wh-disk-'+side,d.palette,...values.map(String));
+      if (tilt[0] !== 0) args.push('--wh-tilt-'+side,...tilt.map(String));
     }
   }
   // Wormhole: old clients without a selector retain DNEG.
@@ -1527,6 +1532,10 @@ app.post('/api/render', (req, res) => {
     } else if (p.wh_metric !== undefined && p.wh_metric !== 'dneg') {
       return res.status(400).json({error: 'Unknown wormhole metric'});
     }
+    const mouth = [p.wh_mouth_yaw ?? 0, p.wh_mouth_pitch ?? 0, p.wh_mouth_roll ?? 0];
+    if (mouth.some(v => !Number.isFinite(v) || Math.abs(v) > 360))
+      return res.status(400).json({error: 'Orientamento della bocca B non valido'});
+    if (mouth.some(v => v !== 0)) args.push('--wh-mouth-b',...mouth.map(String));
     if (p.wh_rho     !== undefined) args.push('--wh-throat',  String(p.wh_rho));
     if (p.wh_metric !== 'teo' && p.wh_M_lens  !== undefined) args.push('--wh-lensing', String(p.wh_M_lens));
     if (p.wh_metric !== 'teo' && p.wh_a_tunnel !== undefined) args.push('--wh-tunnel',  String(p.wh_a_tunnel));

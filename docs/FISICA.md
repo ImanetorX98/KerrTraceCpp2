@@ -319,6 +319,22 @@ normalizzato alla camera. Per DNEG si usa -E=1 e ω=0.
 Non è una soluzione idrodinamica né una derivazione dell'ISCO.
 La fase delle texture usa il tempo del frame, non ritardi di propagazione.
 
-Ogni attraversamento del piano equatoriale viene composto in ordine
+**Inclinazione.** `--wh-tilt-a <incl> <azimut>` e `--wh-tilt-b` (gradi) mettono
+ogni disco in un piano proprio per il centro, con normale
+n = (sin i cos ψ, sin i sin ψ, cos i). L'elemento a posizione x si muove lungo
+t = n × x con la stessa v(r) rispetto allo ZAMO locale, quindi
+1/g = γ[(−E + ωL)/N + v(t_θ p_θ + t_φ L/sin θ)/(rN)]. Senza spin la metrica è
+sferica e il disco inclinato è esattamente quello equatoriale ruotato. Con spin è
+un'istantanea: il trascinamento lo farebbe precedere e non è modellato, quindi
+non è adatto ad animazioni lunghe.
+
+**Bocca B.** `--wh-mouth-b <imbardata> <beccheggio> <rollio>` (gradi,
+R = Rz Ry Rx) orienta la bocca rispetto alle stelle dell'universo B: una fuga in
+direzione d guarda il cielo in R d. Come sono incollati i due spazi lontani è una
+scelta libera, quindi vale per ogni metrica e ruota solo il cielo B; il disco B
+resta riferito all'asse del wormhole. La direzione ruotata finisce nel `.kgeo`,
+con gli angoli nella provenienza.
+
+Ogni attraversamento del piano di un disco viene composto in ordine
 di profondità. Il rendering è CPU senza esportazione .kgeo/NPY né
 ricolorazione: il buffer geometrico storico non registra questa sequenza.

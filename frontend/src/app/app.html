@@ -179,6 +179,19 @@
               <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg"><span [innerHTML]="bg"></span></mat-option>
             </mat-select>
           </div>
+          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin:8px 0 6px">Orientamento bocca B</div>
+          <div class="param-row">
+            <label>Imbardata</label>
+            <num-input [(value)]="params.wh_mouth_yaw" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
+          </div>
+          <div class="param-row">
+            <label>Beccheggio</label>
+            <num-input [(value)]="params.wh_mouth_pitch" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
+          </div>
+          <div class="param-row">
+            <label>Rollio</label>
+            <num-input [(value)]="params.wh_mouth_roll" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
+          </div>
           <div style="margin-top:6px;color:#555;font-size:11px;line-height:1.4">
             ℓ &gt; 0 → Universe A · ℓ &lt; 0 → Universe B (through throat)
           </div>
@@ -246,6 +259,17 @@
                 <label>Turbolenza</label>
                 <num-input [(value)]="disk.turbulence" [min]="0" [max]="5" [step]="0.1" [decimals]="1"></num-input>
               </div>
+              <div class="param-row">
+                <label>Inclinazione</label>
+                <num-input [(value)]="disk.tilt" [min]="-180" [max]="180" [step]="5" [decimals]="1" unit="°"></num-input>
+              </div>
+              <div class="param-row" *ngIf="disk.tilt !== 0">
+                <label>Verso φ</label>
+                <num-input [(value)]="disk.tilt_azimuth" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
+              </div>
+              <p *ngIf="disk.tilt !== 0 && teoActive && params.wh_spin !== 0" style="color:#aaa;font-size:12px">
+                Con spin è un’istantanea: la precessione del disco non è calcolata.
+              </p>
               <p *ngIf="disk.inner <= params.wh_rho || disk.outer <= disk.inner" role="alert" style="color:#edbd76">
                 Serve ρ &lt; raggio interno &lt; raggio esterno.
               </p>

@@ -80,6 +80,16 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
               'real FFmpeg writes a video with literal special characters in paths')
         check(marker.exists() and not (special / 'frame_00000.png').exists(),
               'successful encoding removes only the consumed frames')
+    disk = ['blackbody', '1.5', '6', '2', '1', '9000', '.3', '32', '128', '.5', '1']
+    small = [binary, '--wormhole', '--custom-res', '8', '6', '--out-dir', str(root)]
+    for extra, good, what in (
+            (['--wh-disk-b', *disk, '--wh-tilt-b', '-30', '45', '--wh-mouth-b', '10', '-20', '30'], True,
+             'negative tilt and mouth angles are accepted'),
+            (['--wh-tilt-a', '30', '0'], False, 'a tilt without its disk is refused'),
+            (['--wh-disk-a', *disk, '--wh-tilt-a', '30'], False, 'a tilt without azimuth is refused'),
+            (['--wh-mouth-b', '10', 'x', '0'], False, 'a mouth angle that is not a number is refused')):
+        run = subprocess.run([*small, *extra], capture_output=True, text=True, timeout=60)
+        check((run.returncode == 0) == good, what)
     # The CLI must not claim a successful geometry save when the path is invalid.
     run = subprocess.run([binary, '--geo-only', '--geo-file', str(root / 'missing/frame.kgeo'),
                           '--custom-res', '4', '4', '--max-steps', '20'],
