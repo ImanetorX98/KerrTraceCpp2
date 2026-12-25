@@ -253,6 +253,26 @@ equation (`kerrtrace.ring_order`).
 - Chan et al. (2013) — GRay: GPU ray-tracing
 - James, von Tunzelmann, Franklin & Thorne (2015) — wormhole DNEG (non in `sources/`: arXiv:1502.03809)
 
+### Come si integra il wormhole DNEG
+
+Con o senza potenziale e rotazione, `K = p_θ² + L²/sin²θ` si conserva: la parte
+angolare di H è K/(2r²) e il trascinamento aggiunge solo un giro attorno all'asse.
+Ogni raggio percorre quindi un cerchio massimo, di un angolo ψ con `dψ/dλ = √K/r²`,
+girato attorno all'asse di `ω(E−ωL)/N²` per unità di λ. Si integrano `l`, `p_l`, ψ e il
+giro (nel riferimento di A e in quello di B); θ e φ seguono in forma chiusa e l'asse
+non è più un punto singolare (`renderer/dneg_ray.hpp`).
+
+L'integratore è DOP853 (Hairer, Nørsett & Wanner, *Solving ODEs I*, II.5–II.6), con la
+sua uscita densa per trovare i piani dei dischi e la sfera del cielo dentro il passo
+(`renderer/dop853.hpp`). Non c'è un passo massimo: il cielo sta a 10⁴ρ. Tolleranza
+predefinita 1e-9; `--rk4` e `--dopri5` non hanno effetto su DNEG. Teo, il cui K non si
+conserva se N dipende da θ, resta su RK4 a passo doppio.
+
+Misure del 25 dicembre 2026 (M = 0,4, spin 0,048, disco in A, 1280×720 a 4 raggi per
+pixel): da 185 a 17,5 s. Il vecchio RK4 a 1e-10 e DOP853 a 1e-9 danno la stessa immagine
+entro un livello di colore su 255; a 1e-7, il vecchio default, RK4 se ne scosta di più.
+Sull'asse (θ = 0) RK4 falliva quasi ovunque, DOP853 no.
+
 ### Wormhole rotante: Teo
 
 Con `--wormhole` il default resta DNEG. Aggiungere `--wh-metric teo`

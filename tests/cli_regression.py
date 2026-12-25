@@ -22,7 +22,9 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
         (['--ks', '--tol', '1e-8'], 'DOPRI5', 1e-8),
         (['--ks', '--rk4', '--integrator-tol', '2e-5'], 'RK4-doubling', 2e-5),
         (['--bl'], 'RK4-doubling', 1e-7),
-        (['--wormhole'], 'RK4-doubling', 1e-7),
+        (['--wormhole'], 'DOP853', 1e-9),
+        (['--wormhole', '--rk4', '--tol', '1e-8'], 'DOP853', 1e-8),
+        (['--wormhole', '--wh-metric', 'teo'], 'RK4-doubling', 1e-7),
     ]):
         run = subprocess.run([binary, '--custom-res', '32', '18', '--out-dir',
                               str(root / str(index)), *args], capture_output=True, text=True, timeout=60)

@@ -27,7 +27,7 @@ quando le due suite (`build/` Metal, `build_rcpu/` CPU) passano.
 | Costante di Carter | ✅ | usata da semi-analitico ed ellittico; manca la classificazione delle orbite (C7) |
 | Solver semi-analitico (`--semi-analytic`) | ✅ | tempo di Mino, ~4× più veloce di BL (A1, PR #2) |
 | Forma chiusa ellittica (`--elliptic-closed`) | ✅ | corretta in B2 (PR #1); ricade sul numerico per il cielo e i casi limite |
-| Wormhole DNEG | ✅ | senza disco, solo CPU |
+| Wormhole DNEG | ✅ | potenziale, rotazione lenta e dischi; CPU e, senza rotazione né dischi, Kokkos; veloce quanto il buco nero (DOP853) |
 | Formato `.kgeo` v5 autodescrittivo con provenienza | ✅ | D2, PR #4 |
 | Gate di verifica: manifest dei binari, confronto impronte, valori golden | ✅ | D1, D3, PR #3 |
 | Navigazione web (server + frontend) | ✅ | |

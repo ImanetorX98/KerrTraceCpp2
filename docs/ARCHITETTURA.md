@@ -33,7 +33,9 @@ KerrTraceCpp2/
 │   ├── tracer_ks.hpp            478  Kerr-Schild Cartesiano
 │   ├── tracer_separable.hpp     303  Kerr separabile (Q=0, Λ=0)
 │   ├── tracer_elliptic.hpp      651  forma chiusa, Carlson + Jacobi
-│   ├── tracer_wormhole.hpp       47  integrazione DNEG di un raggio
+│   ├── tracer_wormhole.hpp      180  integrazione di un raggio, DNEG (DOP853) e Teo (RK4)
+│   ├── dneg_ray.hpp              90  raggio DNEG: tre equazioni più il trascinamento
+│   ├── dop853.hpp               142  Dormand-Prince 8(5,3) con uscita densa
 │   ├── white_hole.hpp            60  buco bianco: g della luce dall'orizzonte passato
 │   ├── colorize.hpp             172  fase 2: GeoPixel → RGB
 │   ├── palettes.hpp             649  palette del disco, profili radiali
