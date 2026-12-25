@@ -430,7 +430,7 @@
                   [class.on]="params.gpu_fp64"
                   [disabled]="params.backend === 'cpu'"></button>
         </div>
-        <div class="switch-row"
+        <div class="switch-row" *ngIf="!dnegWormhole"
              tabindex="0"
              role="switch"
              [attr.aria-checked]="integrationSettings.dopri5"

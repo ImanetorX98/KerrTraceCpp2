@@ -95,7 +95,8 @@ static KGeoProvenance kgeo_provenance(int W, int H, const FrameParams& fp, bool 
     p.set("disk.r_out", fp.disk_out);
     p.set("solver.mode", solver_mode_name(solver_mode));
     p.set("solver.chart", chart == CoordinateChart::KS ? "ks" : chart == CoordinateChart::GKS ? "gks" : "bl");
-    p.set("solver.integrator", intg == Integrator::DOPRI5 ? "dopri5" : "rk4-doubling");
+    p.set("solver.integrator", fp.spacetime == Spacetime::DNEG_WORMHOLE ? (fp.wh_teo ? "rk4-doubling" : "dop853")
+        : intg == Integrator::DOPRI5 ? "dopri5" : "rk4-doubling");
     p.set("solver.tol", ctl.tol);
     p.set("solver.max_steps", ctl.max_steps);
     p.set("solver.step_init", ctl.step_init);

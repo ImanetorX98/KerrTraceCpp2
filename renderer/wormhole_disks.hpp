@@ -217,24 +217,44 @@ struct WormholeLayers {
         return ::sin(s.theta)*(plane.m[2]*::cos(s.phi)+plane.m[5]*::sin(s.phi)) + plane.m[8]*z;
     }
 
+    KT_RAY_INLINE bool active() const { return sides[0].disk.enabled || sides[1].disk.enabled; }
+
+    // The two disks lie in different planes: a step through the throat can cross
+    // both, and the ray meets the side it comes from first.
     KT_RAY_INLINE bool cross(const WormholeState& from, const WormholeState& to,
                              double step, const DnegParams& p) {
-        // The two disks lie in different planes: a step through the throat can
-        // cross both, and the ray meets the side it comes from first.
         const int first = from.l<0 ? 1 : 0;
-        if (cross_side(first,from,to,step,p)) return true;
-        return cross_side(1-first,from,to,step,p);
+        return cross_side(first,from,to,step,p) || cross_side(1-first,from,to,step,p);
+    }
+    /// The same between the fractions a and b of a DNEG step.
+    KT_RAY_INLINE bool cross(DnegStep& step, const WormholeState& from, double a,
+                             const WormholeState& to, double b, const DnegParams& p) {
+        const int first = from.l<0 ? 1 : 0;
+        return cross_side(first,step,from,a,to,b,p) || cross_side(1-first,step,from,a,to,b,p);
     }
 
-    KT_RAY_INLINE bool cross_side(int side, WormholeState from, WormholeState to,
-                                  double step, const DnegParams& p) {
+    KT_RAY_INLINE bool cross_side(int side, DnegStep& step, const WormholeState& from, double a,
+                                  const WormholeState& to, double b, const DnegParams& p) {
+        const auto& m = sides[side];
+        if (!m.disk.enabled || m.disk.opacity<=0 || (side ? from.l>=0 && to.l>=0 : from.l<0 && to.l<0))
+            return false;
         // B's disk lives in B's frame. phi enters no equation of motion, so from
         // here on it can simply be B's azimuth.
-        const bool own_frame = side==1 && p.drag;
-        if (own_frame) { from.phi = from.phi_b; to.phi = to.phi_b; }
+        const auto own = [&](WormholeState s) {
+            if (side==1 && p.drag) s.phi = s.phi_b;
+            return s;
+        };
+        const auto above = [&](const WormholeState& s) { return height(own(s),m.plane); };
+        const double z0 = above(from), z1 = above(to);
+        if ((z0<0)==(z1<0) || ::fabs(z0-z1)<1e-14) return false;
+        return shade(side,own(step.state(step.root(a,z0,b,z1,above))),p);
+    }
+
+    // Between the ends of an RK4 step: Teo.
+    KT_RAY_INLINE bool cross_side(int side, const WormholeState& from, const WormholeState& to,
+                                  double step, const DnegParams& p) {
         const auto& m = sides[side];
-        const auto& d = m.disk;
-        if (!d.enabled || d.opacity<=0) return false;
+        if (!m.disk.enabled || m.disk.opacity<=0) return false;
         const double z0 = height(from,m.plane), z1 = height(to,m.plane);
         if ((z0<0)==(z1<0) || ::fabs(z0-z1)<1e-14) return false;
         // Refine from the accepted step's start, not a linear interpolation
@@ -246,10 +266,16 @@ struct WormholeLayers {
             hit = from;
             rk4_step_wormhole(p,hit,mid*0.5);
             rk4_step_wormhole(p,hit,mid*0.5);
-            if (own_frame) hit.phi = hit.phi_b;
             if ((height(hit,m.plane)<0)==(z0<0)) lo=mid;
             else hi=mid;
         }
+        return shade(side,hit,p);
+    }
+
+    /// The light of the disk of `side` where the ray meets its plane.
+    KT_RAY_INLINE bool shade(int side, const WormholeState& hit, const DnegParams& p) {
+        const auto& m = sides[side];
+        const auto& d = m.disk;
         if ((hit.l<0 ? 1 : 0)!=side) return false;
         const double r = p.teo ? teo_profile(hit.l,p.rho).r : dneg_profile(hit.l,p).r;
         if (!(r>=d.inner && r<=d.outer)) return false;

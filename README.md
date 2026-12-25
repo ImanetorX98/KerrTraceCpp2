@@ -254,7 +254,7 @@ Useful flags:
 
 - `--ks` / `--bl` (or `--chart ks|bl`)
 - `--bundles`
-- `--dopri5` selects adaptive Dormand-Prince 5(4) for standard CPU BL and KS tracing. Standard single-ray CPU Kerr KS defaults to DOPRI5 at 1e-9. Use `--rk4` for the previous RK4 step-doubling default (1e-7). An explicit `--tol` overrides either tolerance. Other charts and GPU defaults are unchanged.
+- `--dopri5` selects adaptive Dormand-Prince 5(4) for standard CPU BL and KS tracing. Standard single-ray CPU Kerr KS defaults to DOPRI5 at 1e-9. Use `--rk4` for the previous RK4 step-doubling default (1e-7). An explicit `--tol` overrides either tolerance. Other charts and GPU defaults are unchanged. The DNEG wormhole always uses DOP853 at 1e-9; only `--tol` applies to it.
 - `--gpu-fp64` / `--cuda-fp64` (strict FP64 mode on GPU: on CUDA this enforces
   device FP64 capability checks; on Metal currently falls back to CPU)
 - `--no-gpu-fp64` / `--no-cuda-fp64`
@@ -529,7 +529,7 @@ are rejected. Omit --kokkos-rays for the usual tracer.
 
 ### Experimental Kokkos DNEG wormhole
 
-The single-ray wormhole path shares the CPU adaptive RK4 integrator and
+The single-ray wormhole path shares the CPU integrators (DOP853 for DNEG, RK4 for Teo) and
 selects the sky from the sign of the exit coordinate. Omit --bg-b to
 reuse Universe A without a second texture upload. Example:
 

@@ -430,7 +430,75 @@ static void mouth_turns_only_b() {
     check(a>50 && b>50);
 }
 
+// The three-equation tracer against the full equations of motion stepped with RK4,
+// which share only the metric: same universe, same direction on the sky.
+static void dneg_against_rk4() {
+    for (double mass : {0.,.5}) for (double spin : {0.,.05}) for (double side : {1.,-1.}) for (double polar : {70.,3.}) {
+        DnegParams p{1,.2,.6,false,0,false,mass};
+        p.drag=dneg_drag(p,spin);
+        const int W=15,H=9; const double sky=100;
+        const WormholeCamera camera(12*side,polar,40,60,W,H);
+        double worst=0; int through=0;
+        for (int y=0;y<H;++y) for (int x=0;x<W;++x) {
+            const auto start=camera.pixel_ray(x,y,p,.3,.2);
+            const auto hit=trace_single_wormhole(start,p,sky,{20000,1,1e-10});
+            auto s=start, last=s;
+            s.phi_b=s.phi;
+            double h=.1;
+            for (int i=0;i<200000 && std::abs(s.l)<sky;++i) { last=s; rk4_adaptive_wormhole(p,s,h,1e-11); }
+            // Land on the sphere: bisect the length of the last step.
+            double lo=0,hi=100;
+            for (int i=0;i<50;++i) {
+                const double m=(lo+hi)/2; s=last;
+                for (int j=0;j<8;++j) rk4_step_wormhole(p,s,m/8);
+                (std::abs(s.l)<sky ? lo : hi)=m;
+            }
+            check(hit.out==(s.l<0 ? Outcome::ESCAPED_B : Outcome::ESCAPED));
+            through+=s.l*side<0;
+            const double phi=s.l<0 && p.drag ? s.phi_b : s.phi;
+            const double cosine=std::cos(hit.theta_esc)*std::cos(s.theta)
+                +std::sin(hit.theta_esc)*std::sin(s.theta)*std::cos(hit.phi_esc-phi);
+            worst=std::max(worst,std::sqrt(std::max(0.,2-2*cosine)));
+        }
+        std::cout<<"DNEG vs RK4, m "<<mass<<" spin "<<spin<<" side "<<side<<" theta "<<polar
+                 <<": "<<through<<" through, direction within "<<worst<<'\n';
+        check(through>3 && worst<1e-6);
+    }
+    // On the axis nothing is singular: every ray arrives.
+    const DnegParams p{1,.01,1};
+    const WormholeCamera camera(8,0,0,60,15,9);
+    for (int y=0;y<9;++y) for (int x=0;x<15;++x) {
+        const auto out=trace_single_wormhole(camera.pixel_ray(x,y,p),p,1e4,{500,1,1e-9}).out;
+        check(out==Outcome::ESCAPED || out==Outcome::ESCAPED_B);
+    }
+}
+
+// Disks: the light found with the steps of DOP853 and with those of RK4.
+static void disks_against_rk4() {
+    const DnegParams p{1,.01,.5,false,0,false,.6};
+    WormholeDisk d; d.enabled=true; d.opacity=.6; d.palette=DiskPalette::BLACKBODY; d.inner=2; d.outer=8; d.edge=.25;
+    d.tilt=30; d.tilt_azimuth=20;
+    const WormholeMaterial a(d,p);
+    d.tilt=70; d.tilt_azimuth=100; d.inner=1.5; d.speed=-d.speed;
+    const WormholeMaterial sides[]{a,WormholeMaterial(d,p,1)};
+    const int W=41,H=25; const WormholeCamera camera(20,75,10,40,W,H);
+    int hits=0,wrong=0;
+    for (int y=0;y<H;++y) for (int x=0;x<W;++x) {
+        const auto ray=camera.pixel_ray(x,y,p,.3,.2);
+        WormholeLayers now{sides,0},rk4{sides,0};
+        trace_wormhole_path(ray,p,200,{20000,1,1e-9},now);
+        trace_teo_path(ray,p,200,{20000,1,1e-10},rk4);
+        hits+=now.remaining<1;
+        wrong+=std::abs(now.remaining-rk4.remaining)>1e-5
+            || std::abs(now.light.g-rk4.light.g)>1e-4*(1e-3+rk4.light.g);
+    }
+    std::cout<<"Tilted disks vs RK4: "<<hits<<" hits, "<<wrong<<" differ\n";
+    check(hits>300 && wrong<=2);
+}
+
 int main() {
+    dneg_against_rk4();
+    disks_against_rk4();
     emitter_against_metric();
     tilt_is_a_rotation();
     potential();

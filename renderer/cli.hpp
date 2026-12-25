@@ -772,6 +772,9 @@ static int run_cli(int argc, char** argv) {
         if (!explicit_tol && intg == Integrator::DOPRI5) int_ctl.tol = 1e-9;
         backend_request.intg = intg;
     }
+    // DNEG has its own integrator, whatever --rk4 or --dopri5 say.
+    const bool dneg = arg_spacetime == Spacetime::DNEG_WORMHOLE && !wh_teo;
+    if (dneg && !explicit_tol) int_ctl.tol = 1e-9;
     auto integration_mode_tag = [&]()->std::string {
         const CoordinateChart eff_chart = effective_chart_for_naming(chart);
         const char* out_chart_tag = (chart == CoordinateChart::GKS)
@@ -886,8 +889,8 @@ static int run_cli(int argc, char** argv) {
         }
         std::cout << "Mode: " << (is_wormhole?"wormhole":use_bundles?"ray bundles":"single ray")
                   << "  chart=" << (is_wormhole ? "wormhole" : chart_label(chart))
-                  << "  " << (intg==Integrator::DOPRI5?"DOPRI5":"RK4-doubling")
-                  << "  " << (is_wormhole?"rk4-adaptive":solver_mode_name(solver_mode))
+                  << "  " << (dneg?"DOP853":intg==Integrator::DOPRI5&&!is_wormhole?"DOPRI5":"RK4-doubling")
+                  << "  " << solver_mode_name(solver_mode)
                   << "  backend=" << backend_tag
                   << "  intersection=" << intersection_mode_name(intersection_mode)
                   << "  elliptic-fallback-black=" << (elliptic_fallback_black ? "on" : "off")

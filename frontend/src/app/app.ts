@@ -585,8 +585,15 @@ export class App implements OnInit, OnDestroy {
       Math.abs(p.q) <= 1e-15 && Math.abs(p.lambda) <= 1e-15;
   }
 
+  // DNEG has one integrator, fast enough that even a preview runs it at 1e-9.
+  private dnegSettings = { dopri5: false, integrator_tol: 1e-9 };
+
+  get dnegWormhole(): boolean {
+    return this.params.wormhole && this.params.wh_metric === 'dneg';
+  }
+
   get integrationSettings(): Pick<RenderParams, 'dopri5' | 'integrator_tol'> {
-    return this.standardCpuKs ? this.ksSettings : this.params;
+    return this.standardCpuKs ? this.ksSettings : this.dnegWormhole ? this.dnegSettings : this.params;
   }
 
   toggleIntegrator() {
@@ -1171,6 +1178,8 @@ export class App implements OnInit, OnDestroy {
       this.params.dopri5 = false;
       this.params.integrator_tol = 2e-5;
     }
+    // Scenes saved before DOP853 carry the loose tolerance of the RK4 previews.
+    if (this.dnegWormhole) this.dnegSettings.integrator_tol = Math.min(1e-9, next.integrator_tol ?? 1e-9);
     if (!this.params.bundles) this.params.anti_fireflies = false;
   }
 
