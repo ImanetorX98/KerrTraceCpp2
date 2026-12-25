@@ -41,6 +41,7 @@
 //    dp_ℓ/dλ   = (r′/r³)·(p_θ² + L²/sin²θ)          ← lensing force
 //    dp_θ/dλ   = L²·cosθ / (r²·sin²θ·sinθ)           ← centrifugal term
 // ============================================================
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <memory>
@@ -154,6 +155,17 @@ inline const DnegDrag* dneg_drag(const DnegParams& p, double spin) {
         d.dw = dw.data();
     }
     return &table->drag;
+}
+
+/// Fastest dragging on the equator, omega r/N in units of c. The metric leaves out
+/// corrections of the order of its square, so it means little unless this is small.
+inline double dneg_drag_speed(const DnegParams& p) {
+    double top = 0;
+    for (int i=0;p.drag && i<=2000;++i) {
+        const double l = p.rho*::sinh(i*0.002), r = dneg_profile(l,p).r;   // to 27 rho
+        top = std::max(top,std::fabs(p.drag->at(l))*r/dneg_lapse(r,p));
+    }
+    return top;
 }
 
 // Circular equatorial geodesics of DNEG with a mass and, if any, spin. The speed for

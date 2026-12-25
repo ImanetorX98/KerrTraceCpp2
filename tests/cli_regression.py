@@ -94,6 +94,8 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
               '--wh-disk-flux', 'derived'], True, 'a derived flux on circular orbits is accepted'),
             (['--wh-disk-a', *disk, '--wh-mass', '.8', '--wh-disk-flux', 'derived'], False,
              'a derived flux on chosen speeds is refused'),
+            (['--wh-disk-a', *disk, '--wh-disk-edge', '.25'], True, 'fading rims are accepted'),
+            (['--wh-disk-a', *disk, '--wh-disk-edge', '.7'], False, 'rims wider than the disk are refused'),
             (['--wh-spin', '.2'], True, 'DNEG accepts a spin'),
             (['--wh-spin', '.2', '--wh-disk-a', *disk, '--wh-mass', '.8', '--wh-disk-orbits',
               'circular', '--wh-disk-flux', 'derived'], True, 'a spinning DNEG has derived disks'),

@@ -284,9 +284,16 @@ struct WormholeLayers {
             const RGB tint = blackbody(d.temperature*g);
             c.r *= tint.r/255.; c.g *= tint.g/255.; c.b *= tint.b/255.;
         }
-        const double w = remaining*d.opacity;
+        // A rim that no longer shines but still blocks the light behind it draws
+        // dark sheets with hard edges over the higher-order images.
+        double opacity = d.opacity;
+        if (d.edge>0) {
+            const double width = d.edge*(d.outer-d.inner);
+            opacity *= smoothstep_range(0,width,r-d.inner)*smoothstep_range(0,width,d.outer-r);
+        }
+        const double w = remaining*opacity;
         light.r += w*c.r; light.g += w*c.g; light.b += w*c.b;
-        remaining *= 1-d.opacity;
+        remaining *= 1-opacity;
         return remaining < 1e-6;
     }
 };

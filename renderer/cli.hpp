@@ -60,6 +60,7 @@ static int run_cli(int argc, char** argv) {
     double wh_mouth_b[3]{};
     double wh_mass = 0;
     bool wh_circular = false, wh_derived_flux = false;
+    double wh_edge = 0;
     bool wh_mouth_given = false, wh_tilt_given[2]{};
     bool wh_teo = false, wh_spherical = false, spin_given = false;
     double wh_spin = 0;
@@ -437,6 +438,12 @@ static int run_cli(int argc, char** argv) {
             wh_circular = mode=="circular";
             continue;
         }
+        if (arg=="--wh-disk-edge") {
+            wh_edge = ++i<argc ? std::stod(argv[i]) : -1;
+            if (!(wh_edge>=0 && wh_edge<=0.5))
+                throw std::invalid_argument("Expected --wh-disk-edge <fraction of the disk's width, 0 to 0.5>");
+            continue;
+        }
         if (arg=="--wh-disk-flux") {
             const std::string mode = ++i<argc ? argv[i] : "";
             if (mode!="derived" && mode!="palette")
@@ -578,7 +585,7 @@ static int run_cli(int argc, char** argv) {
         throw std::invalid_argument("--wh-mass requires --wormhole with the DNEG metric, and at most 5 throat radii");
     if (wh_derived_flux && !wh_circular)
         throw std::invalid_argument("--wh-disk-flux derived requires --wh-disk-orbits circular");
-    for (auto& disk:wh_disks) disk.derived_flux = wh_derived_flux;
+    for (auto& disk:wh_disks) { disk.derived_flux = wh_derived_flux; disk.edge = wh_edge; }
     if (wh_circular) {
         if (!(wh_mass>0))
             throw std::invalid_argument("--wh-disk-orbits circular requires --wh-mass: without a potential nothing orbits");
@@ -606,6 +613,15 @@ static int run_cli(int argc, char** argv) {
         || !std::isfinite(wh_spin) || std::abs(wh_spin)>1
         || (wh_teo && (!std::isfinite(arg_wh_rho) || arg_wh_rho<=0)))
         throw std::invalid_argument("--wh-metric teo and --wh-spin require --wormhole, positive throat and spin in [-1,1]");
+    if (arg_spacetime == Spacetime::DNEG_WORMHOLE && !wh_teo && wh_spin != 0) {
+        DnegParams dneg{arg_wh_rho,arg_wh_a,arg_wh_M,false,0,false,wh_mass};
+        dneg.drag = dneg_drag(dneg,wh_spin);
+        const double speed = dneg_drag_speed(dneg);
+        if (speed > 0.5)
+            std::cerr << "Warning: --wh-spin " << wh_spin << " drags space at " << speed
+                      << " c near the throat. This metric holds for slow rotation (well below 1 c);"
+                         " the image is not physically reliable.\n";
+    }
     // ── Derived constants ────────────────────────────────────
     const double M_bh=1.0;
     const double Q_bh=arg_Q, Lam=arg_Lam;

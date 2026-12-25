@@ -319,6 +319,11 @@ normalizzato alla camera. Per DNEG si usa -E=1 e ω=0.
 Non è una soluzione idrodinamica né una derivazione dell'ISCO.
 La fase delle texture usa il tempo del frame, non ritardi di propagazione.
 
+**Bordi.** `--wh-disk-edge f` (0–0,5; default 0) sfuma l'opacità di ogni disco sulla
+frazione f della larghezza, a entrambi i bordi. Senza, un bordo che non emette più
+(coppia nulla) resta opaco e copre le immagini di ordine superiore con falde scure
+dal margine netto. È una scelta di resa, non un profilo di densità ricavato.
+
 **Verso.** Spin e velocità positivi girano in senso antiorario visti da sopra
 (θ = 0), come a > 0 per il buco nero: la materia ci viene incontro a sinistra, il lato
 luminoso. Sullo schermo la φ del codice cresce verso sinistra, perciò
@@ -381,6 +386,12 @@ L'equazione (tφ) senza correnti di materia, (r⁴ω′/N)′ = 0, dà per ogni 
 ω(ℓ) è tabulata. Come per Φ, è una scelta esplicita: r(ℓ) e N restano quelli del
 wormhole fermo, senza le correzioni di ordine J². Solo CPU.
 
+**Validità: solo rotazione lenta.** Le correzioni trascurate sono dell'ordine di
+(ωr/N)², il quadrato della velocità di trascinamento. Con massa 1,2, ρ = 1 e lensing
+0,5 quella velocità alla gola è 0,33 c per spin 0,05, 0,66 c per 0,1 e 3,3 c per
+0,5. Sopra 0,5 c il programma avvisa: l'immagine non è affidabile. Lo spin è J/ρ²,
+non l'a/M di Kerr.
+
 - **Lato B:** visto da B il wormhole gira nel verso opposto. Cielo e disco di B
   sono descritti nel riferimento fermo lontano in B, φ_B = φ − ω_B t, che coincide con
   φ all'istante della camera (t = 0). Mentre la luce arriva dalla gola il cielo B
@@ -400,9 +411,9 @@ max(N/r ∓ ω); trascinamento del raggio con L = 0 contro la quadratura; simmet
 A ↔ B con J → −J; energia irradiata.
 
 ```sh
-build_rcpu/kerr_tracer --wormhole --wh-lensing 0.5 --wh-mass 1.2 --wh-spin 0.1 \
-  --wh-disk-orbits circular --wh-disk-flux derived --theta 80 --r-obs 25 --fov 40 \
-  --wh-disk-a interstellar 1.05 14 4 0.75 7000 0.35 32 128 0.5 1
+build_rcpu/kerr_tracer --wormhole --wh-lensing 0.5 --wh-mass 0.6 --wh-spin 0.05 --wh-disk-edge 0.25 \
+  --wh-disk-orbits circular --wh-disk-flux derived --theta 80 --r-obs 40 --fov 34 \
+  --wh-disk-a interstellar 3 8 5 0.75 7000 0.35 32 128 0.5 1
 ```
 
 **Bocca B.** `--wh-mouth-b <imbardata> <beccheggio> <rollio>` (gradi,

@@ -318,6 +318,9 @@ static void rotation() {
              <<", shadow edges "<<shadow<<", drag "<<drag<<", mirror "<<mirror<<", slow limit "<<limit<<'\n';
     check(table<1e-9 && field<1e-5 && force<1e-7 && orbit<1e-12 && shadow<1e-7 && drag<1e-5 && mirror<1e-7 && limit<1e-5);
 
+    // At the throat omega = far_b/2 is known; it is where the dragging is fastest here.
+    check(std::abs(dneg_drag_speed(p)/(p.drag->far_b/2*std::exp(1.5))-1)<1e-12 && dneg_drag_speed(rest)==0);
+
     // Flux: what it radiates is what the orbits lose, on both sides and both ways round.
     for (int side : {0,1}) for (double sense : {1.,-1.}) {
         WormholeDisk d; d.inner=1.1; d.outer=3e4; d.speed=sense;
@@ -376,6 +379,28 @@ static void turns_the_right_way() {
     }
 }
 
+// With an edge the opacity vanishes at both rims and is whole in the middle, so a
+// ray just inside a rim sees what is behind; without one it is the same everywhere.
+static void rims_fade() {
+    const DnegParams p{1,.01,1};
+    for (double edge : {0.,.25}) {
+        WormholeDisk d; d.enabled=true; d.opacity=.8; d.inner=4; d.outer=8; d.edge=edge;
+        d.palette=DiskPalette::BLACKBODY;
+        const WormholeMaterial sides[]{WormholeMaterial(d),WormholeMaterial(d)};
+        const auto left=[&](double r) {
+            WormholeLayers layers{sides,0};
+            WormholeState from{dneg_l(r,p),M_PI/2-1e-6,0,0,1,1,0};
+            auto to=from;
+            rk4_step_wormhole(p,to,1e-4);
+            layers.cross(from,to,1e-4,p);
+            return layers.remaining;
+        };
+        check(std::abs(left(6)-.2)<1e-12);
+        for (double r : {4.001,7.999}) check(edge>0 ? left(r)>.999 : std::abs(left(r)-.2)<1e-12);
+        if (edge>0) check(std::abs(left(4.5)-.6)<1e-3 && std::abs(left(7.5)-.6)<1e-3);
+    }
+}
+
 static void mouth_turns_only_b() {
     const auto yaw=wormhole_rotation(90,0,0), any=wormhole_rotation(20,-50,130);
     double th=1, ph=.5;
@@ -412,6 +437,7 @@ int main() {
     derived_flux();
     rotation();
     turns_the_right_way();
+    rims_fade();
     mouth_turns_only_b();
     for (bool teo : {false,true}) for (bool sphere : {false,true}) {
         const DnegParams p{1,.01,1,teo,.1,sphere};
