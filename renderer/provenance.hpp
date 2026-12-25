@@ -66,7 +66,7 @@ static KGeoProvenance kgeo_provenance(int W, int H, const FrameParams& fp, bool 
         if (fp.wh_teo) {
             p.set("wormhole.spin", fp.wh_spin);
             p.set("wormhole.profile", fp.wh_spherical ? "spherical" : "original");
-        }
+        } else if (fp.wh_spin != 0) p.set("wormhole.spin", fp.wh_spin);
         p.set("wormhole.rho", fp.wh_rho);
         p.set("wormhole.a_tunnel", fp.wh_a_tunnel);
         p.set("wormhole.M_lens", fp.wh_M_lens);

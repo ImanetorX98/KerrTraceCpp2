@@ -156,6 +156,7 @@ export class App implements OnInit, OnDestroy {
     wh_M_lens: 1.0,
     wh_a_tunnel: 0.01,
     wh_mass: 0,
+    wh_dneg_spin: 0,
     wh_circular: false,
     wh_derived_flux: false,
     wh_mouth_yaw: 0,
@@ -470,7 +471,7 @@ export class App implements OnInit, OnDestroy {
     this.params.scene_mode = mode === 'wormhole' ? 'wormhole' : 'black_hole';
     this.setWhiteHole(mode === 'white_hole');
     this.params.wormhole = (mode === 'wormhole');
-    if (this.teoActive || this.disksActive) this.setBackend('cpu');
+    if (this.cpuWormhole) this.setBackend('cpu');
     // The throat shows the whole local sky in a ring and the whole remote sky
     // inside, so a mirrored background puts its fold in view and doubles every
     // feature left and right. Off on entering the wormhole; still selectable.
@@ -508,6 +509,7 @@ export class App implements OnInit, OnDestroy {
     this.params.wh_M_lens = 1.0;
     this.params.wh_a_tunnel = 0.01;
     this.params.wh_mass = 0;
+    this.params.wh_dneg_spin = 0;
     this.params.wh_circular = false;
     this.params.wh_derived_flux = false;
     this.params.wh_mouth_yaw = this.params.wh_mouth_pitch = this.params.wh_mouth_roll = 0;
@@ -637,7 +639,8 @@ export class App implements OnInit, OnDestroy {
 
   // Circular orbits start at the ISCO, r = 2m, or farther out if asked.
   innerRadius(d: RenderParams['wh_a']) {
-    return this.circularDisks ? Math.max(d.inner, 2 * this.params.wh_mass) : d.inner;
+    // With spin the renderer finds the stable edge, different for A and B.
+    return this.circularDisks && !this.spinningWormhole ? Math.max(d.inner, 2 * this.params.wh_mass) : d.inner;
   }
 
   validRadii(d: RenderParams['wh_a']) {
@@ -647,6 +650,20 @@ export class App implements OnInit, OnDestroy {
 
   get teoActive() {
     return this.params.wormhole && this.params.wh_metric === 'teo';
+  }
+
+  // Either metric turning: the spin of the one that is selected.
+  get spinningWormhole() {
+    return this.params.wormhole && (this.teoActive ? this.params.wh_spin : this.params.wh_dneg_spin) !== 0;
+  }
+
+  get cpuWormhole() {
+    return this.teoActive || this.disksActive || this.spinningWormhole;
+  }
+
+  setDnegSpin(spin: number) {
+    this.params.wh_dneg_spin = spin;
+    if (this.cpuWormhole) this.setBackend('cpu');
   }
 
   restoreWormholeView() {
@@ -660,11 +677,11 @@ export class App implements OnInit, OnDestroy {
     this.params.wh_metric = metric;
     this.params.wh_spin ??= 0.1;
     this.params.wh_profile ??= 'spherical';
-    if (this.teoActive || this.disksActive) this.setBackend('cpu');
+    if (this.cpuWormhole) this.setBackend('cpu');
   }
 
   setBackend(b: string) {
-    if ((this.params.white_hole || this.teoActive || this.disksActive) && b !== 'cpu') return;
+    if ((this.params.white_hole || this.cpuWormhole) && b !== 'cpu') return;
     this.params.backend = b;
     this.params.save_geo = b === 'cpu';
   }
@@ -1132,6 +1149,7 @@ export class App implements OnInit, OnDestroy {
     next.wh_a = { ...diskDefaults(false), ...next.wh_a };
     next.wh_b = { ...diskDefaults(true), ...next.wh_b };
     next.wh_mass ??= 0;
+    next.wh_dneg_spin ??= 0;
     next.wh_circular ??= false;
     next.wh_derived_flux ??= false;
     next.wh_mouth_yaw ??= 0;
@@ -1145,7 +1163,7 @@ export class App implements OnInit, OnDestroy {
       this.wormholeBackground = next.background;
     }
     this.params = next;
-    if (this.disksActive) this.setBackend('cpu');
+    if (this.cpuWormhole) this.setBackend('cpu');
     this.setWhiteHole(next.scene_mode !== 'wormhole' && next.white_hole);
     this.enforceSolverConstraints();
     if (this.standardCpuKs) {

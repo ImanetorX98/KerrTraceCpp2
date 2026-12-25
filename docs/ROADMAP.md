@@ -59,8 +59,9 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 **Fatto finora:** Teo rotante, dischi nei due universi con velocità prescritte
 (PR #45), inclinazione di ogni disco e orientamento della bocca B (PR #58), potenziale Φ con
 dischi su orbite circolari dall'ISCO (`--wh-mass`, `--wh-disk-orbits circular`, PR
-#59) e flusso di Page–Thorne ricavato (`--wh-disk-flux derived`). **Manca** la forma
-DNEG con rotazione (punto 3).
+#59), flusso di Page–Thorne ricavato (`--wh-disk-flux derived`, PR #60) e DNEG
+rotante (`--wh-spin`, punto 3). **Restano** le immagini finali (punto 5) e la
+verifica che siano una novità.
 
 Obiettivo: un'immagine da pubblicare del wormhole di Interstellar (metrica DNEG,
 `wormhole_metric.hpp`) che ruota, con un disco di accrescimento da questa parte e

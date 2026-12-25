@@ -1495,6 +1495,13 @@ app.post('/api/render', (req, res) => {
   if (!Number.isFinite(whMass) || whMass < 0 || whMass > 5 * (p.wh_rho ?? 1))
     return res.status(400).json({error: 'Massa del wormhole non valida (0 ≤ m ≤ 5ρ)'});
   const circular = whMass > 0 && p.wh_circular === true;
+  const dnegSpin = p.wormhole && p.wh_metric !== 'teo' ? (p.wh_dneg_spin ?? 0) : 0;
+  if (!Number.isFinite(dnegSpin) || Math.abs(dnegSpin) > 1)
+    return res.status(400).json({error: 'Spin del wormhole non valido (|J/ρ²| ≤ 1)'});
+  if (dnegSpin !== 0 && (!BINARY_CPU || (p.backend ?? 'cpu') !== 'cpu' || p.gpu_geometry))
+    return res.status(400).json({error: 'Il wormhole DNEG rotante richiede la CPU'});
+  // With spin the renderer finds the stable edge of each disk itself.
+  const stableEdge = circular && dnegSpin === 0 ? 2 * whMass : 0;
   if (disks !== 'none') {
     if (!BINARY_CPU || (p.backend ?? 'cpu') !== 'cpu' || p.gpu_geometry)
       return res.status(400).json({error: 'Wormhole disks require CPU'});
@@ -1509,8 +1516,8 @@ app.post('/api/render', (req, res) => {
                       [1,512],[1,2048],[.05,3],[0,5]];
       if (values.some((v,i)=>!Number.isFinite(v) || v<ranges[i][0] || v>ranges[i][1]) ||
           !Number.isInteger(d.rings) || !Number.isInteger(d.sectors) ||
-          !(Math.max(d.inner, circular ? 2 * whMass : 0) > (p.wh_rho ?? 1) &&
-            d.outer > Math.max(d.inner, circular ? 2 * whMass : 0)))
+          !(Math.max(d.inner, stableEdge) > (p.wh_rho ?? 1) &&
+            d.outer > Math.max(d.inner, stableEdge)))
         return res.status(400).json({error: 'Disco '+side.toUpperCase()+': verifica gola < raggio interno < raggio esterno e parametri'});
       // Presets saved before the tilt existed have neither angle.
       const tilt = [d.tilt ?? 0, d.tilt_azimuth ?? 0];
@@ -1537,6 +1544,7 @@ app.post('/api/render', (req, res) => {
     } else if (p.wh_metric !== undefined && p.wh_metric !== 'dneg') {
       return res.status(400).json({error: 'Unknown wormhole metric'});
     }
+    if (dnegSpin !== 0) args.push('--wh-spin', String(dnegSpin));
     if (whMass > 0) args.push('--wh-mass', String(whMass));
     if (circular && disks !== 'none') args.push('--wh-disk-orbits', 'circular');
     if (circular && disks !== 'none' && p.wh_derived_flux === true) args.push('--wh-disk-flux', 'derived');

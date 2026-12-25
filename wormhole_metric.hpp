@@ -41,9 +41,16 @@
 //    dp_ℓ/dλ   = (r′/r³)·(p_θ² + L²/sin²θ)          ← lensing force
 //    dp_θ/dλ   = L²·cosθ / (r²·sin²θ·sinθ)           ← centrifugal term
 // ============================================================
+#include <algorithm>
 #include <cmath>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <tuple>
+#include <vector>
 
 // ── Physical parameters ───────────────────────────────────────
+struct DnegDrag;
 struct DnegParams {
     double rho    = 1.0;  ///< throat areal radius  [geometric units, G=c=1]
     double a      = 0.0;  ///< half-length of cylindrical tunnel  [same units]
@@ -52,6 +59,7 @@ struct DnegParams {
     double spin = 0.0; // J/rho^2
     bool spherical = false; // N=K=1, same b and omega as Teo (26)
     double mass = 0;        // DNEG only: g_tt = -N^2, N = exp(-mass/r(l)); 0 = the paper's Phi = 0
+    const DnegDrag* drag = nullptr;  // DNEG with spin: see dneg_drag(); host only
 };
 
 // DNEG with a gravitational potential Phi = -m/r, the same on both sides:
@@ -84,6 +92,92 @@ KT_RAY_INLINE DnegProfile dneg_profile(double l, const DnegParams& p) {
     // NOTE: the 1/M of dx/d|ℓ| cancels against the M prefactor of r(ℓ); do NOT divide by M here.
     const double r_prime = sgn * atan_x * (2.0 / M_PI);
     return {r, r_prime};
+}
+
+// Rotation of DNEG: dphi -> dphi - omega(l) dt. The (t phi) equation without matter
+// currents, (r^4 omega'/N)' = 0, gives omega' = -6 J N/r^4 for any r(l), omega = 0 far
+// away in universe A and `far_b` far away in B: seen from B the wormhole
+// turns the other way about the same axis. J = spin rho^2, as for Teo; far away
+// omega -> 2J/r^3.
+struct DnegDrag {
+    double J = 0, far_b = 0, scale = 1, dx = 1;
+    int n = 0;                              // intervals of the table
+    const double *w = nullptr, *dw = nullptr;   // omega and d omega/dx for l >= 0, l = scale sinh(x)
+
+    KT_RAY_INLINE double slope(double l, const DnegParams& p) const {
+        const double r = dneg_profile(l,p).r;
+        return -6*J*dneg_lapse(r,p)/(r*r*r*r);
+    }
+    KT_RAY_INLINE double at(double l) const {
+        const double x = ::asinh(::fabs(l)/scale)/dx;
+        double v = 0;
+        if (x < double(n)) {   // cubic Hermite: the slope is exact at the nodes
+            const int i = int(x);
+            const double t = x-double(i), s = 1-t;
+            v = s*s*((1+2*t)*w[i]+t*dx*dw[i]) + t*t*((3-2*t)*w[i+1]-s*dx*dw[i+1]);
+        }
+        return l >= 0 ? v : far_b-v;
+    }
+    /// omega for an observer far away on the side of l.
+    KT_RAY_INLINE double local(double l) const { return l >= 0 ? at(l) : at(l)-far_b; }
+};
+
+/// The drag table for these parameters; built once and kept for the program's life.
+inline const DnegDrag* dneg_drag(const DnegParams& p, double spin) {
+    if (spin == 0) return nullptr;
+    static std::mutex lock;
+    struct Table { DnegDrag drag; std::vector<double> w, dw; };
+    static std::map<std::tuple<double,double,double,double,double>,std::unique_ptr<Table>> tables;
+    const std::lock_guard<std::mutex> guard(lock);
+    auto& table = tables[{p.rho,p.a,p.M_lens,p.mass,spin}];
+    if (!table) {
+        table = std::make_unique<Table>();
+        DnegDrag& d = table->drag;
+        const int n = 8192;
+        d.J = spin*p.rho*p.rho;
+        d.scale = p.rho;
+        d.dx = ::asinh(1e7)/n;
+        d.n = n;
+        auto& w = table->w;
+        auto& dw = table->dw;
+        w.assign(size_t(n)+1,0);
+        dw.assign(size_t(n)+1,0);
+        const auto f = [&](double x) { return d.slope(d.scale*::sinh(x),p)*d.scale*::cosh(x); };
+        // From the far end in, where omega is 2J/r^3 and negligible; Boole's rule.
+        for (int i=n;i>=0;--i) {
+            const double x = i*d.dx, h = d.dx/4;
+            dw[size_t(i)] = f(x);
+            if (i < n) w[size_t(i)] = w[size_t(i)+1]
+                - d.dx/90*(7*f(x)+32*f(x+h)+12*f(x+2*h)+32*f(x+3*h)+7*f(x+4*h));
+        }
+        d.far_b = 2*w[0];
+        d.w = w.data();
+        d.dw = dw.data();
+    }
+    return &table->drag;
+}
+
+/// Fastest dragging on the equator, omega r/N in units of c. The metric leaves out
+/// corrections of the order of its square, so it means little unless this is small.
+inline double dneg_drag_speed(const DnegParams& p) {
+    double top = 0;
+    for (int i=0;p.drag && i<=2000;++i) {
+        const double l = p.rho*::sinh(i*0.002), r = dneg_profile(l,p).r;   // to 27 rho
+        top = std::max(top,std::fabs(p.drag->at(l))*r/dneg_lapse(r,p));
+    }
+    return top;
+}
+
+// Circular equatorial geodesics of DNEG with a mass and, if any, spin. The speed for
+// the local zero-angular-momentum observer solves v^2 + 6J/(r^2 r') v - m/r = 0,
+// r' = dr/dl with its sign: `sense` is the sign of v. v = sqrt(m/r) without spin.
+KT_RAY_INLINE double dneg_orbit_speed(double r, double r_prime, double sense, const DnegParams& p) {
+    const double base = p.mass/r;
+    if (!p.drag) return ::copysign(::sqrt(base),sense);
+    const double b = 3*p.drag->J/(r*r*r_prime), root = ::sqrt(b*b+base);
+    // The root without cancellation.
+    if (sense >= 0) return b >= 0 ? base/(b+root) : root-b;
+    return b >= 0 ? -b-root : -base/(root-b);
 }
 
 // Teo (1998), eqs. 26,28. Set x = signed sqrt(r/rho - 1);
@@ -170,6 +264,7 @@ struct WormholeState {
     double p_theta;  ///< momentum conjugate to θ
     double E;        ///< conserved energy  (−p_t; signed for Teo)
     double L;        ///< conserved angular momentum  (p_φ)
+    double phi_b = 0; ///< DNEG with spin: azimuth in the frame at rest far away in B, phi - far_b t
 };
 
 // ── Hamiltonian RHS  ──────────────────────────────────────────
@@ -202,6 +297,16 @@ KT_RAY_INLINE void geodesic_rhs_wormhole(const WormholeState& s, const DnegParam
         dp_theta = inv*(L2*cos_t*sin_t/(r2*sin2g*sin2g) + common*f.N_theta);
         return;
     }
+    if (p.drag) {
+        // 2H = p_l^2 + K/r^2 - (E - omega L)^2/N^2, E signed as for Teo.
+        const double N = dneg_lapse(r,p), u = (s.E-p.drag->at(s.l)*s.L)/N, K = s.p_theta*s.p_theta+L2/sin2g;
+        dl = s.p_l;
+        dtheta = s.p_theta/r2;
+        dphi = s.L/(r2*sin2g) + p.drag->at(s.l)*u/N;
+        dp_l = (rp/r3)*K - u*p.drag->slope(s.l,p)*s.L/N - u*u*p.mass*rp/r2;
+        dp_theta = L2*cos_t/(r2*sin2g*(::fabs(sin_t) > 1e-10 ? sin_t : 1e-10));
+        return;
+    }
     dl       = s.p_l;
     dtheta   = s.p_theta / r2;
     dphi     = s.L / (r2 * sin2g);
@@ -225,7 +330,7 @@ inline double wormhole_hamiltonian(const WormholeState& s, const DnegParams& p) 
     const double r2sq = r2 * r2;
     const double _s2t = std::sin(s.theta) * std::sin(s.theta);
     const double sin2 = _s2t > 1e-20 ? _s2t : 1e-20;
-    const double u = s.E/dneg_lapse(r2,p);
+    const double u = (s.E-(p.drag ? p.drag->at(s.l)*s.L : 0))/dneg_lapse(r2,p);
     return 0.5 * (-u * u + s.p_l * s.p_l
                   + s.p_theta * s.p_theta / r2sq
                   + s.L * s.L / (r2sq * sin2));
@@ -233,6 +338,19 @@ inline double wormhole_hamiltonian(const WormholeState& s, const DnegParams& p) 
 
 // ── Classic RK4 single step ───────────────────────────────────
 KT_RAY_INLINE void rk4_step_wormhole(const DnegParams& p, WormholeState& s, double h) {
+    if (p.drag) {
+        // B's azimuth is integrated beside A's: dphi_b = dphi - far_b dt, so that
+        // omega vanishes along the far leg and nothing large is subtracted.
+        double y[] = {s.l, s.theta, s.phi, s.p_l, s.p_theta, s.phi_b};
+        kt::rk4_advance<true>(y, h, [&](const double* x, double* k) {
+            const WormholeState stage{x[0], x[1], x[2], x[3], x[4], s.E, s.L};
+            geodesic_rhs_wormhole(stage, p, k[0], k[1], k[2], k[3], k[4]);
+            const double N = dneg_lapse(dneg_profile(x[0],p).r,p);
+            k[5] = k[2] - p.drag->far_b*(s.E-p.drag->at(x[0])*s.L)/(N*N);
+        });
+        s = {y[0], y[1], y[2], y[3], y[4], s.E, s.L, y[5]};
+        return;
+    }
     double y[] = {s.l, s.theta, s.phi, s.p_l, s.p_theta};
     kt::rk4_advance<true>(y, h, [&](const double* x, double* k) {
         const WormholeState stage{x[0], x[1], x[2], x[3], x[4], s.E, s.L};
@@ -262,7 +380,8 @@ KT_RAY_INLINE bool rk4_adaptive_wormhole(const DnegParams& p, WormholeState& s,
         },
         [&](const WormholeState& sA, const WormholeState& sB) {
             return ::sqrt(
-                (p.teo ? (sA.phi-sB.phi)*(sA.phi-sB.phi) : 0.0) +
+                (p.teo || p.drag ? (sA.phi-sB.phi)*(sA.phi-sB.phi) : 0.0) +
+                (p.drag ? (sA.phi_b-sB.phi_b)*(sA.phi_b-sB.phi_b) : 0.0) +
                 (sA.l       - sB.l)       * (sA.l       - sB.l)       +
                 (sA.theta   - sB.theta)   * (sA.theta   - sB.theta)   +
                 (sA.p_l     - sB.p_l)     * (sA.p_l     - sB.p_l)     +
@@ -334,6 +453,12 @@ struct WormholeCamera {
             const auto f = teo_fields(r_obs_eff,theta_obs,p);
             const double R = r_obs_eff*f.N, L = R*sin_obs_g*n_phi;
             return {l_obs,theta_obs,phi_obs,n_l,R*n_th,f.omega*L-f.N,L};
+        }
+        if (p.drag) {
+            // As for Teo: into the past, for the observer with zero angular momentum.
+            const double L = r_obs_eff*sin_obs_g*n_phi;
+            return {l_obs,theta_obs,phi_obs,n_l,r_obs_eff*n_th,
+                    p.drag->at(l_obs)*L-dneg_lapse(r_obs_eff,p),L,phi_obs};
         }
         // Covariant momenta: unit energy for the static observer, so E = N(camera),
         // 1 without a potential; null condition satisfied

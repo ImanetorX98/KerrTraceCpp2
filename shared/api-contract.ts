@@ -109,6 +109,7 @@ export interface RenderParams {
   wh_rho: number;
   wh_M_lens: number;
   wh_a_tunnel: number;
+  wh_dneg_spin: number;     // DNEG J/rho^2, 0 = at rest; wh_spin is Teo's
   wh_mass: number;          // DNEG potential -m/r, 0 = none
   wh_circular: boolean;     // disks on circular geodesics instead of a chosen speed
   wh_derived_flux: boolean; // their brightness from those orbits, not the palette

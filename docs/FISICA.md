@@ -319,6 +319,18 @@ normalizzato alla camera. Per DNEG si usa -E=1 e ω=0.
 Non è una soluzione idrodinamica né una derivazione dell'ISCO.
 La fase delle texture usa il tempo del frame, non ritardi di propagazione.
 
+**Bordi.** `--wh-disk-edge f` (0–0,5; default 0) sfuma l'opacità di ogni disco sulla
+frazione f della larghezza, a entrambi i bordi. Senza, un bordo che non emette più
+(coppia nulla) resta opaco e copre le immagini di ordine superiore con falde scure
+dal margine netto. È una scelta di resa, non un profilo di densità ricavato.
+
+**Verso.** Spin e velocità positivi girano in senso antiorario visti da sopra
+(θ = 0), come a > 0 per il buco nero: la materia ci viene incontro a sinistra, il lato
+luminoso. Sullo schermo la φ del codice cresce verso sinistra, perciò
+`make_wormhole_tracer` e `wormhole_screen_material` cambiano segno a entrambi prima
+di tracciare. Fino alla PR #60 mancava: le immagini di Teo e dei dischi giravano al
+contrario del valore dichiarato.
+
 **Inclinazione.** `--wh-tilt-a <incl> <azimut>` e `--wh-tilt-b` (gradi) mettono
 ogni disco in un piano proprio per il centro, con normale
 n = (sin i cos ψ, sin i sin ψ, cos i). L'elemento a posizione x si muove lungo
@@ -365,6 +377,44 @@ Interstellar e Stratificata tengono la loro trama e i loro colori, che restano
 artistici. Verifica: l'energia irradiata è 1 − E(r_in), dall'ISCO
 1 − √2 e^(−1/2) = 14,2% della massa a riposo (Schwarzschild: 5,7%). Non c'è la
 radiazione che ricade sul disco o arriva dall'altro universo.
+
+**Rotazione (DNEG).** `--wh-spin j` (|j| ≤ 1, J = jρ²) sostituisce dφ con dφ − ω(ℓ)dt.
+L'equazione (tφ) senza correnti di materia, (r⁴ω′/N)′ = 0, dà per ogni r(ℓ)
+
+ω′ = −6JN/r⁴, con ω = 0 lontano in A e ω = ω_B lontano in B.
+
+ω(ℓ) è tabulata. Come per Φ, è una scelta esplicita: r(ℓ) e N restano quelli del
+wormhole fermo, senza le correzioni di ordine J². Solo CPU.
+
+**Validità: solo rotazione lenta.** Le correzioni trascurate sono dell'ordine di
+(ωr/N)², il quadrato della velocità di trascinamento. Con massa 1,2, ρ = 1 e lensing
+0,5 quella velocità alla gola è 0,33 c per spin 0,05, 0,66 c per 0,1 e 3,3 c per
+0,5. Sopra 0,5 c il programma avvisa: l'immagine non è affidabile. Lo spin è J/ρ²,
+non l'a/M di Kerr.
+
+- **Lato B:** visto da B il wormhole gira nel verso opposto. Cielo e disco di B
+  sono descritti nel riferimento fermo lontano in B, φ_B = φ − ω_B t, che coincide con
+  φ all'istante della camera (t = 0). Mentre la luce arriva dalla gola il cielo B
+  ruota: anche uno spin piccolo lo sposta, in proporzione alla distanza.
+- **Camera:** osservatore a momento angolare nullo, come per Teo.
+- **Orbite circolari:** v² + 6J v/(r²r′) − m/r = 0 (r′ con segno, v rispetto
+  all'osservatore locale a momento angolare nullo), Ω = ω + N v/r. L'ultima orbita
+  stabile si trova numericamente. Contro la rotazione è oltre 2m; a favore è più
+  interna e, sopra una soglia di J, le orbite sono stabili fino alla gola: il
+  disco parte allora dal raggio chiesto.
+- **Due dischi con lo stesso segno di velocità:** uno gira a favore e uno contro.
+- **Flusso:** la stessa formula di sopra, con E, L e Ω di queste orbite.
+
+Verifiche: ω contro la soluzione esatta 2J/(ρ+|ℓ|)³; forza contro la derivata di H;
+orbite e stabilità contro il potenziale efficace; bordi dell'ombra contro
+max(N/r ∓ ω); trascinamento del raggio con L = 0 contro la quadratura; simmetria
+A ↔ B con J → −J; energia irradiata.
+
+```sh
+build_rcpu/kerr_tracer --wormhole --wh-lensing 0.5 --wh-mass 0.6 --wh-spin 0.05 --wh-disk-edge 0.25 \
+  --wh-disk-orbits circular --wh-disk-flux derived --theta 80 --r-obs 40 --fov 34 \
+  --wh-disk-a interstellar 3 8 5 0.75 7000 0.35 32 128 0.5 1
+```
 
 **Bocca B.** `--wh-mouth-b <imbardata> <beccheggio> <rollio>` (gradi,
 R = Rz Ry Rx) orienta la bocca rispetto alle stelle dell'universo B: una fuga in
