@@ -346,6 +346,36 @@ static void rotation() {
     }
 }
 
+// Seen from above the equator, what turns anticlockwise comes towards us on the left:
+// the disk is brighter there, and light can pass closer to the throat.
+static void turns_the_right_way() {
+    const int W=160;
+    IntegratorControls c; c.tol=1e-8;
+    for (bool teo : {false,true}) for (double sense : {1.,-1.}) {
+        FrameParams fp;
+        fp.spacetime=Spacetime::DNEG_WORMHOLE;
+        fp.wh_rho=1; fp.wh_a_tunnel=.01; fp.wh_M_lens=.5; fp.wh_teo=teo; fp.wh_spherical=true;
+        fp.wh_mass=teo?0:1.2; fp.wh_spin=.2*sense;
+        fp.r_obs=20; fp.theta=80; fp.phi=0; fp.fov=34;
+        fp.wh_disks[0].enabled=true; fp.wh_disks[0].palette=DiskPalette::BLACKBODY;
+        fp.wh_disks[0].inner=4; fp.wh_disks[0].outer=5; fp.wh_disks[0].speed=.4*sense;
+        const auto tracer=make_wormhole_tracer(W,3,fp,c,0,0,nullptr);
+        const WormholeMaterial sides[]{wormhole_screen_material(fp,tracer.dp,0),wormhole_screen_material(fp,tracer.dp,1)};
+        int hole[2]{}; double light[2]{};
+        for (int x=0;x<W;++x) {
+            const auto s=tracer.cam.pixel_ray(x,1,tracer.dp);
+            hole[x>=W/2]+=trace_single_wormhole(s,tracer.dp,400,c).out==Outcome::ESCAPED_B;
+            WormholeLayers layers{sides,0};
+            trace_wormhole_path(s,tracer.dp,400,c,layers);
+            light[x>=W/2]+=layers.light.r;
+        }
+        const int toward=sense>0?0:1;   // left half for a positive sense
+        std::cout<<(teo?"teo":"dneg")<<" sense "<<sense<<": opening "<<hole[0]<<" | "<<hole[1]
+                 <<", light "<<light[0]<<" | "<<light[1]<<'\n';
+        check(hole[toward]<hole[1-toward] && light[toward]>1.2*light[1-toward]);
+    }
+}
+
 static void mouth_turns_only_b() {
     const auto yaw=wormhole_rotation(90,0,0), any=wormhole_rotation(20,-50,130);
     double th=1, ph=.5;
@@ -381,6 +411,7 @@ int main() {
     potential();
     derived_flux();
     rotation();
+    turns_the_right_way();
     mouth_turns_only_b();
     for (bool teo : {false,true}) for (bool sphere : {false,true}) {
         const DnegParams p{1,.01,1,teo,.1,sphere};

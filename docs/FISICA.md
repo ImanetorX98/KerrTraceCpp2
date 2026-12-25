@@ -319,6 +319,13 @@ normalizzato alla camera. Per DNEG si usa -E=1 e ω=0.
 Non è una soluzione idrodinamica né una derivazione dell'ISCO.
 La fase delle texture usa il tempo del frame, non ritardi di propagazione.
 
+**Verso.** Spin e velocità positivi girano in senso antiorario visti da sopra
+(θ = 0), come a > 0 per il buco nero: la materia ci viene incontro a sinistra, il lato
+luminoso. Sullo schermo la φ del codice cresce verso sinistra, perciò
+`make_wormhole_tracer` e `wormhole_screen_material` cambiano segno a entrambi prima
+di tracciare. Fino alla PR #60 mancava: le immagini di Teo e dei dischi giravano al
+contrario del valore dichiarato.
+
 **Inclinazione.** `--wh-tilt-a <incl> <azimut>` e `--wh-tilt-b` (gradi) mettono
 ogni disco in un piano proprio per il centro, con normale
 n = (sin i cos ψ, sin i sin ψ, cos i). L'elemento a posizione x si muove lungo

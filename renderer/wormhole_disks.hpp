@@ -291,11 +291,19 @@ struct WormholeLayers {
     }
 };
 
+// A disk of the frame as the tracer sees it: turned like the spin, see
+// make_wormhole_tracer.
+static WormholeMaterial wormhole_screen_material(const FrameParams& fp, const DnegParams& p, int side) {
+    WormholeDisk d = fp.wh_disks[side];
+    d.speed = -d.speed;
+    return WormholeMaterial(d,p,side);
+}
+
 static std::vector<RGB> render_wormhole_disks(int W,int H,const FrameParams& fp,
     const IntegratorControls& ctl,double ox,double oy,const BackgroundImage& bg,
     const BackgroundImage* bg_b,const ColorParams& cp,std::vector<LightSample>* output) {
     const auto tracer = make_wormhole_tracer(W,H,fp,ctl,ox,oy,nullptr);
-    const WormholeMaterial sides[]{WormholeMaterial(fp.wh_disks[0],tracer.dp),WormholeMaterial(fp.wh_disks[1],tracer.dp,1)};
+    const WormholeMaterial sides[]{wormhole_screen_material(fp,tracer.dp,0),wormhole_screen_material(fp,tracer.dp,1)};
     std::vector<RGB> image(size_t(W)*H);
     if (output) output->resize(image.size());
     std::atomic<int> done{0},failed{0};
