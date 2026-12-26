@@ -4,7 +4,16 @@
 // Part of the single-translation-unit renderer included by main.cpp;
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
+#include "camera_sweep.hpp"
 #include "render.hpp"
+
+// --motion-blur auto: one instant for every BLUR_STEP pixels that the picture moves
+// while the shutter is open. The fewest keep the edges smooth when the camera rests.
+static constexpr double BLUR_STEP = 1;
+static constexpr int BLUR_FEWEST = 8, BLUR_MOST = 256;
+static int blur_instants(double sweep) {
+    return int(std::clamp(std::ceil(sweep/BLUR_STEP), double(BLUR_FEWEST), double(BLUR_MOST)));
+}
 
 // `at(x)` is the scene at the time x, in frames. The shutter is open for `shutter`
 // frames around `frame`. Every instant looks through its own point of the pixel, so

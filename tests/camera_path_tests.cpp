@@ -2,6 +2,7 @@
 #include "stb_image.h"
 #include "renderer/wormhole_disks.hpp"
 #include "renderer/camera_path.hpp"
+#include "renderer/motion_blur.hpp"
 #include <cstdio>
 
 static int failures = 0;
@@ -121,6 +122,48 @@ int main() {
     check(area, "solid angles scale with the square of the Doppler factor");
     check(moving_null, "the moving camera's rays are null");
     check(comoving, "a camera riding the disk sees the light beside it unshifted");
+
+    // --motion-blur auto: how far the picture goes while the shutter is open.
+    FrameParams pose;
+    pose.spacetime = Spacetime::DNEG_WORMHOLE;
+    pose.wh_carried = true;
+    pose.wh_M_lens = .5;
+    pose.theta = 90; pose.phi = 0; pose.r_obs = 5; pose.fov = 60;
+    bool as_traced = true;
+    for (double l : {5., -5.}) for (bool carried : {true, false}) for (double look : {0., 35.}) {
+        FrameParams fp = pose;
+        fp.r_obs = l; fp.wh_carried = carried; fp.wh_look_deg = look;
+        fp.camera_beta[0] = -.3; fp.camera_beta[1] = .2; fp.camera_beta[2] = .5;
+        WormholeCamera camera(l, 90, 0, 60, W, H, look, carried);
+        std::copy_n(fp.camera_beta, 3, camera.velocity);
+        const double r = camera_areal_radius(fp);
+        for (int y = 0; y < H; y += 6) for (int x = 0; x < W; x += 5) {
+            const auto ray = camera.pixel_ray(x, y, still);
+            const auto n = camera_look(fp, x, y, W, H);
+            as_traced &= std::fabs(n[0]-ray.p_l) + std::fabs(n[2]+ray.p_theta/r) + std::fabs(n[1]-ray.L/r) < 1e-12;
+        }
+    }
+    check(as_traced, "the sweep looks through the pixels as the traced camera does");
+    const auto sweep = [&](auto move) {
+        return camera_sweep([&](double x) { FrameParams fp = pose; move(fp, x); return fp; }, 0, 1, W, H);
+    };
+    const double pixels_per_degree = (W-1)/60.;
+    const auto near_to = [](double x, double y, double tolerance) { return std::fabs(x/y - 1) < tolerance; };
+    check(sweep([](FrameParams&, double) {}) == 0, "a camera at rest sweeps nothing");
+    check(near_to(sweep([](FrameParams& fp, double x) { fp.wh_look_deg = 6*x; }), 6*pixels_per_degree, 1e-3),
+          "a turn sweeps its angle");
+    check(near_to(sweep([](FrameParams& fp, double x) { fp.wh_look_deg = 6*std::sin(M_PI*x); }), 12*pixels_per_degree, .01),
+          "there and back count both");
+    check(near_to(sweep([](FrameParams& fp, double x) { fp.spacetime = Spacetime::KNDS; fp.r_obs = 60; fp.phi = 358+6*x; }),
+                  6*pixels_per_degree, .01), "an orbit sweeps the sky behind the hole");
+    const double corner = std::sin(std::acos(std::cos(M_PI/6)*std::cos(M_PI/10)))*180/M_PI;
+    check(near_to(sweep([](FrameParams& fp, double x) { fp.spacetime = Spacetime::KNDS; fp.r_obs = 60-.6*x; }),
+                  .01*corner*pixels_per_degree/std::cos(M_PI/10), .01), "an approach opens the corners of the picture");
+    check(sweep([](FrameParams& fp, double x) { fp.r_obs = .01-.02*x; }) < 1, "nothing jumps at the throat");
+    check(sweep([](FrameParams& fp, double x) { fp.camera_beta[2] = .2*x; }) > 5, "aberration moves the picture too");
+    check(blur_instants(0) == BLUR_FEWEST && blur_instants(20.5*BLUR_STEP) == 21 && blur_instants(1e9) == BLUR_MOST,
+          "one instant per step, between the fewest and the most");
+
     double same[3], blue[3], red[3];
     sky_doppler_gain(1, same); sky_doppler_gain(1.5, blue); sky_doppler_gain(1/1.5, red);
     check(same[0] == 1 && same[1] == 1 && same[2] == 1 && blue[2] > blue[1] && blue[1] > blue[0] && blue[0] > 1

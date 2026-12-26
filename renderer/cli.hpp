@@ -7,6 +7,7 @@
 #include "provenance.hpp"
 #include "camera_path.hpp"
 #include "motion_blur.hpp"
+#include <numeric>
 #include "../tools/kgeo_npy.hpp"
 
 // ── File I/O ──────────────────────────────────────────────────
@@ -130,6 +131,7 @@ static int run_cli(int argc, char** argv) {
     bool anim_frames_given=false, wh_carried=false;
     double camera_beta[3]{}, camera_top_speed=0;
     int blur_samples=0;       // --motion-blur; 0: not given
+    bool blur_auto=false;     // --motion-blur auto: blur_samples chosen frame by frame
     double shutter=-1;        // --shutter, in frames
     std::string arg_out_dir;   // --out-dir
 
@@ -480,12 +482,14 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--motion-blur" || arg=="--shutter") {
             const bool samples = arg=="--motion-blur";
             const std::string token = ++i<argc ? argv[i] : "";
+            if (samples) blur_auto = token=="auto";
+            if (samples && blur_auto) { blur_samples=BLUR_FEWEST; continue; }
             size_t used=0;
             double value=0;
             try { value=std::stod(token,&used); } catch (const std::exception&) { used=0; }
             const bool ok = used!=0 && used==token.size() && (samples ? value>=1 && value<=1024 && value==std::floor(value)
                                                                       : value>0 && value<=1);
-            if (!ok) throw std::invalid_argument(samples ? "Expected --motion-blur <instants per frame, 1 to 1024>"
+            if (!ok) throw std::invalid_argument(samples ? "Expected --motion-blur <instants per frame, 1 to 1024, or auto>"
                                                          : "Expected --shutter <open fraction of a frame, above 0 and at most 1>");
             if (samples) blur_samples=int(value); else shutter=value;
             continue;
@@ -1177,7 +1181,8 @@ static int run_cli(int argc, char** argv) {
     if (a_start!=a_end)              tag_ss<<"_a"<<a_start<<"-"<<a_end;
     tag_ss<<"_"<<mode_backend_tag;
     tag_ss<<"_"<<anim_frames<<"f"<<anim_fps<<"fps";
-    if (blur_samples>1)              tag_ss<<"_blur"<<blur_samples;
+    if (blur_auto)                   tag_ss<<"_blurauto";
+    else if (blur_samples>1)         tag_ss<<"_blur"<<blur_samples;
     std::string anim_tag=tag_ss.str();
 
     std::string frames_dir = anim_frames_dir.empty()
@@ -1238,6 +1243,22 @@ static int run_cli(int argc, char** argv) {
         return fp;
     };
 
+    // Instants of every frame, known before starting: the time left counts them.
+    std::vector<int> instants(size_t(anim_frames), std::max(1,blur_samples));
+    std::vector<double> sweep(blur_auto ? size_t(anim_frames) : 0);
+    if (blur_auto) {
+        for (int frame=0; frame<anim_frames; ++frame) {
+            sweep[frame]=camera_sweep(frame_at, frame-0.5*shutter, frame+0.5*shutter, W, H);
+            instants[frame]=blur_instants(sweep[frame]);
+        }
+        const auto [fewest,most]=std::minmax_element(instants.begin(),instants.end());
+        std::cout<<"Motion blur: "<<*fewest<<" to "<<*most<<" instants per frame, "
+                 <<std::accumulate(instants.begin(),instants.end(),0L)<<" in all\n";
+        if (*std::max_element(sweep.begin(),sweep.end())>BLUR_MOST*BLUR_STEP)
+            std::cout<<"  the fastest frames would need more than "<<BLUR_MOST<<" instants\n";
+    }
+    long instants_done=0;
+
     for (int frame=0; frame<anim_frames; ++frame) {
         char fname[512];
         std::snprintf(fname,sizeof(fname),"%s/frame_%05d.png",frames_dir.c_str(),frame);
@@ -1256,15 +1277,18 @@ static int run_cli(int argc, char** argv) {
         if (path) std::cout<<"  look="<<std::setprecision(1)<<fp.wh_look_deg<<"°  fov="<<fp.fov<<"°";
         if (fp.camera_moves()) std::cout<<"  v="<<std::setprecision(3)
             <<std::hypot(fp.camera_beta[0],fp.camera_beta[1],fp.camera_beta[2])<<"c";
+        if (blur_auto) std::cout<<"  sweep="<<std::setprecision(1)<<sweep[frame]<<"px  instants="<<instants[frame];
         std::cout<<" ...\n"<<std::flush;
 
-        auto image=render_open_shutter(blur_samples, shutter, frame, frame_at, W, H, bg, options);
+        auto image=render_open_shutter(instants[frame], shutter, frame, frame_at, W, H, bg, options);
         std::cout << "Backend used: " << last_render_backend << "\n";
         write_png(fname,image,W,H);
 
         double dt=get_time()-t_frame;
         ++rendered;
-        double eta=(rendered>0)?(get_time()-t_total)/rendered*(anim_frames-frame-1):0.0;
+        instants_done+=instants[frame];
+        const long instants_left=std::accumulate(instants.begin()+frame+1,instants.end(),0L);
+        double eta=(get_time()-t_total)/instants_done*instants_left;
         std::cout<<"  → "<<fname<<"  ("<<std::setprecision(1)<<dt<<"s"
                  <<"  ETA "<<(int)(eta/60)<<"m"<<(int)std::fmod(eta,60)<<"s)\n";
     }

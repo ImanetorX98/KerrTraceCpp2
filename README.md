@@ -300,7 +300,8 @@ Useful flags:
   velocity, in units of c; aberration and Doppler) and `--camera-top-speed B` (the
   same along a `--camera-path`, whose fastest point moves at B)
 - `--motion-blur N` (animations: each frame is the mean of N instants, so it costs N
-  frames; 8-16 for slow moves, more for fast ones) and `--shutter F` (how much of a
+  frames; 8-16 for slow moves, more for fast ones; `auto` chooses N frame by frame from
+  how far the camera's motion carries the picture, 8 to 256) and `--shutter F` (how much of a
   frame the shutter stays open, 0 to 1; 0.5 by default, as in film)
 - `--wh-camera carried` (still frames past the throat, `--r-obs` < 0, as seen by
   a camera that came through it; `--camera-path` always uses it)
