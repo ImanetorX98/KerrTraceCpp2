@@ -207,6 +207,7 @@ struct WormholeLayers {
     double time;
     Light light{};
     double remaining = 1;
+    double doppler = 1;   // of the camera's own motion, see WormholeCamera::velocity
 
     KT_RAY_INLINE void reset() { light = {}; remaining = 1; }
 
@@ -295,7 +296,7 @@ struct WormholeLayers {
         if (kt::disk_gap(r,phi,d.inner,d.outer,m.cp)) return false;
         const double energy = wormhole_emitter_energy(hit,p,m.plane,v);
         if (!(energy>0)) return false;
-        const double g = 1/energy;
+        const double g = doppler/energy;
         Light c;
         if (d.derived_flux) {
             // Bolometric g^4 F; T = T_peak (F/F_peak)^(1/4), so `temperature` is the hottest ring's.
@@ -328,6 +329,15 @@ static WormholeMaterial wormhole_screen_material(const FrameParams& fp, const Dn
     return WormholeMaterial(d,p,side);
 }
 
+// The sky seen by a moving camera. A photograph has no spectrum: its light is taken
+// as that of a black body at 6500 K, which a Doppler factor D turns into one at
+// D x 6500 K, dimmer or brighter included. The gain is the ratio of the two Planck
+// laws at the wavelengths of the three channels (610, 550 and 465 nm).
+static KT_RAY_INLINE void sky_doppler_gain(double doppler, double* gain) {
+    const double x[]{3.6287, 4.0246, 4.7602};   // hc/(lambda k 6500 K)
+    for (int i=0;i<3;++i) gain[i] = doppler==1 ? 1 : ::expm1(x[i])/::expm1(x[i]/doppler);
+}
+
 static std::vector<RGB> render_wormhole_disks(int W,int H,const FrameParams& fp,
     const IntegratorControls& ctl,double ox,double oy,const BackgroundImage& bg,
     const BackgroundImage* bg_b,const ColorParams& cp,std::vector<LightSample>* output) {
@@ -341,7 +351,7 @@ static std::vector<RGB> render_wormhole_disks(int W,int H,const FrameParams& fp,
     parallel_rows(H,[&](int y) {
         for (int x=0;x<W;++x) {
             WormholeLayers layers{sides,fp.wh_time};
-            const auto ray=tracer.cam.pixel_ray(x,y,tracer.dp,ox,oy);
+            const auto ray=tracer.cam.pixel_ray(x,y,tracer.dp,ox,oy,&layers.doppler);
             const auto hit=trace_wormhole_path(ray,tracer.dp,tracer.escape_radius,ctl,layers);
             LightSample sample{};
             sample.disk=layers.light;
@@ -350,15 +360,17 @@ static std::vector<RGB> render_wormhole_disks(int W,int H,const FrameParams& fp,
                 const auto& sky=hit.out==Outcome::ESCAPED_B && bg_b && bg_b->w>0 ? *bg_b : bg;
                 double th=hit.theta_esc, ph=hit.phi_esc;
                 if (hit.out==Outcome::ESCAPED_B) tracer.mouth_b.apply_angles(th,ph);
+                double gain[3];
+                sky_doppler_gain(layers.doppler,gain);
                 if (sky.hdr && !sky.light.empty()) {
                     double rgb[3];
                     sky.sample_light(th,ph,rgb);
-                    sample.disk.r+=w*rgb[0]; sample.disk.g+=w*rgb[1]; sample.disk.b+=w*rgb[2];
+                    sample.disk.r+=w*gain[0]*rgb[0]; sample.disk.g+=w*gain[1]*rgb[1]; sample.disk.b+=w*gain[2]*rgb[2];
                 } else if (!sky.px.empty()) {
                     const auto c=sky.sample(th,ph);
-                    sample.sky[0]=w*sky_linear(c.r,cp.gamma);
-                    sample.sky[1]=w*sky_linear(c.g,cp.gamma);
-                    sample.sky[2]=w*sky_linear(c.b,cp.gamma);
+                    sample.sky[0]=w*gain[0]*sky_linear(c.r,cp.gamma);
+                    sample.sky[1]=w*gain[1]*sky_linear(c.g,cp.gamma);
+                    sample.sky[2]=w*gain[2]*sky_linear(c.b,cp.gamma);
                 }
             } else if (hit.out!=Outcome::DISK_HIT) {
                 ++failed;

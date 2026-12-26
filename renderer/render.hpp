@@ -459,9 +459,9 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     }
 
     if (fp.spacetime==Spacetime::DNEG_WORMHOLE &&
-        (fp.wh_disks[0].enabled || fp.wh_disks[1].enabled)) {
+        (fp.wh_disks[0].enabled || fp.wh_disks[1].enabled || fp.camera_moves())) {
         if (ctl.kokkos_rays || geo_out)
-            throw std::invalid_argument("Wormhole disks require CPU rendering without geometry export");
+            throw std::invalid_argument("Wormhole disks and a moving camera require CPU rendering without geometry export");
         return render_wormhole_disks(W,H,fp,ctl,pixel_offset_x,pixel_offset_y,bg,bg_b,cp,light_out);
     }
     (void)metal_kernel_mode;

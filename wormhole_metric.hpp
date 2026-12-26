@@ -412,6 +412,9 @@ struct WormholeCamera {
     bool   carried;         ///< one camera carried through the throat, not one of each universe:
                             ///< boresight from –ê_ℓ on both sides, so nothing jumps or mirrors at ℓ=0
 
+    double velocity[3]{};   ///< the camera's velocity along ê_ℓ, ê_θ, ê_φ, in units of c, for
+                            ///< the local observer at rest (of zero angular momentum with spin)
+
     WormholeCamera(double l_obs_, double theta_deg, double phi_deg,
                    double fov_deg, int w, int h,
                    double boresight_deg = 0.0, bool carried_ = false)
@@ -423,7 +426,8 @@ struct WormholeCamera {
         , width(w), height(h), carried(carried_) {}
 
     KT_RAY_INLINE WormholeState pixel_ray(int px, int py, const DnegParams& p,
-                            double offset_x = 0.0, double offset_y = 0.0) const
+                            double offset_x = 0.0, double offset_y = 0.0,
+                            double* doppler = nullptr) const
     {
         const int    span  = (width  > 1) ? (width - 1) : 1;
         const double xf    = double(px) + offset_x;
@@ -443,9 +447,25 @@ struct WormholeCamera {
         // (a camera of that universe). Carried through from A it keeps −ê_ℓ, which is
         // then the way on into B, and the handedness it had in A.
         const double b_sign = (l_obs >= 0.0 || carried) ? -1.0 : +1.0;
-        const double n_l   = b_sign * ca * cb;
-        const double n_th  = -sb;
-        const double n_phi = -sa * cb;
+        double n_l   = b_sign * ca * cb;
+        double n_th  = -sb;
+        double n_phi = -sa * cb;
+
+        // A moving camera: the pixel's direction is the one it sees; the ray needs that
+        // of the observer at rest beside it (aberration). The light arrives with
+        // doppler times the frequency that observer measures.
+        const double b2 = velocity[0]*velocity[0] + velocity[1]*velocity[1] + velocity[2]*velocity[2];
+        double shift = 1;
+        if (b2 > 0) {
+            const double gamma = 1/::sqrt(1-b2);
+            const double along = velocity[0]*n_l + velocity[1]*n_th + velocity[2]*n_phi;
+            shift = 1/(gamma*(1-along));
+            const double k = gamma*gamma/(gamma+1)*along - gamma;
+            n_l   = (n_l   + k*velocity[0])*shift;
+            n_th  = (n_th  + k*velocity[1])*shift;
+            n_phi = (n_phi + k*velocity[2])*shift;
+        }
+        if (doppler) *doppler = shift;
 
         // Effective r at observer
         const double r_obs_eff = p.teo ? teo_profile(l_obs,p.rho).r : dneg_profile(l_obs, p).r;

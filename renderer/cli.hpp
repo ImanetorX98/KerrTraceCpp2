@@ -127,6 +127,7 @@ static int run_cli(int argc, char** argv) {
     double anim_orbits=0.0;
     std::string anim_output, anim_frames_dir, camera_path_file;
     bool anim_frames_given=false, wh_carried=false;
+    double camera_beta[3]{}, camera_top_speed=0;
     std::string arg_out_dir;   // --out-dir
 
     std::optional<double> anim_theta_start, anim_theta_end;
@@ -452,6 +453,27 @@ static int run_cli(int argc, char** argv) {
             wh_carried = mode=="carried";
             continue;
         }
+        if (arg=="--camera-velocity") {
+            double b2=0;
+            for (double& b : camera_beta) {
+                const std::string token = ++i<argc ? argv[i] : "";
+                size_t used=0;
+                try { b=std::stod(token,&used); } catch (const std::exception&) { used=0; }
+                if (used==0 || used!=token.size()) b=NAN;
+                b2 += b*b;
+            }
+            if (!(b2<=0.99*0.99))
+                throw std::invalid_argument("Expected --camera-velocity <r> <theta> <phi>, in units of c and at most 0.99 in all");
+            continue;
+        }
+        if (arg=="--camera-top-speed") {
+            const std::string token = ++i<argc ? argv[i] : "";
+            size_t used=0;
+            try { camera_top_speed=std::stod(token,&used); } catch (const std::exception&) { used=0; }
+            if (used==0 || used!=token.size() || !(camera_top_speed>=0 && camera_top_speed<=0.99))
+                throw std::invalid_argument("Expected --camera-top-speed <fraction of c, 0 to 0.99>");
+            continue;
+        }
         if (arg=="--camera-path") {
             if (++i>=argc) throw std::invalid_argument("Expected --camera-path <file>");
             camera_path_file = argv[i];
@@ -608,6 +630,14 @@ static int run_cli(int argc, char** argv) {
 
     if (wh_carried && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-camera requires --wormhole");
+    const bool camera_moves = camera_top_speed>0 || camera_beta[0]!=0 || camera_beta[1]!=0 || camera_beta[2]!=0;
+    if (camera_moves && (arg_spacetime!=Spacetime::DNEG_WORMHOLE || int_ctl.kokkos_rays || geo_only
+                         || !geo_file.empty() || !npy_prefix.empty() || cp.gpu_geometry))
+        throw std::invalid_argument("A moving camera requires --wormhole on CPU without geometry export");
+    if (camera_top_speed>0 && camera_path_file.empty())
+        throw std::invalid_argument("--camera-top-speed requires --camera-path; use --camera-velocity for one frame");
+    if (camera_moves && camera_top_speed==0 && !camera_path_file.empty())
+        throw std::invalid_argument("--camera-path moves the camera itself: give --camera-top-speed, not --camera-velocity");
     if (wh_mouth_given && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-mouth-b requires --wormhole");
     if ((cp.disk_edge>0 || cp.disk_temperature>0) && arg_spacetime==Spacetime::DNEG_WORMHOLE)
@@ -875,6 +905,7 @@ static int run_cli(int argc, char** argv) {
     base_frame.wh_M_lens = arg_wh_M;
     base_frame.wh_look_deg = arg_wh_look;
     base_frame.wh_carried = wh_carried;
+    std::copy_n(camera_beta,3,base_frame.camera_beta);
     base_frame.wh_sky_dist = arg_wh_sky;
 
     if (!anim_mode) {
@@ -1064,6 +1095,31 @@ static int run_cli(int argc, char** argv) {
         if (!anim_frames_given) anim_frames = std::max(2, int(std::lround(path->duration()*anim_fps)));
     }
 
+    // Velocity along the path at a phase of the film, per unit phase, measured by
+    // the local observers at rest; --camera-top-speed says what the fastest point is.
+    const auto path_velocity=[&](double phase) {
+        const double h=1e-4, p0=std::max(0.0,phase-h), p1=std::min(1.0,phase+h);
+        const auto at=[&](double p) { return path->at(anim_ease?smooth_step(p):p); };
+        const auto a=at(p0), b=at(p1), here=at(phase);
+        const DnegParams shape{arg_wh_rho,arg_wh_a,arg_wh_M,wh_teo,wh_spin,wh_spherical,wh_mass};
+        const double l=here[CameraPath::R], theta=here[CameraPath::THETA]*M_PI/180;
+        double r=dneg_profile(l,shape).r;
+        if (wh_teo) { r=teo_profile(l,arg_wh_rho).r; r*=teo_fields(r,theta,shape).N; }
+        const double angle=r*M_PI/180/(p1-p0);
+        return std::array<double,3>{(b[CameraPath::R]-a[CameraPath::R])/(p1-p0),
+                                    (b[CameraPath::THETA]-a[CameraPath::THETA])*angle,
+                                    (b[CameraPath::PHI]-a[CameraPath::PHI])*angle*std::sin(theta)};
+    };
+    double speed_scale=0;
+    if (camera_top_speed>0) {
+        double top=0;
+        for (int k=0;k<=2000;++k) {
+            const auto v=path_velocity(k/2000.0);
+            top=std::max(top,std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]));
+        }
+        if (top>0) speed_scale=camera_top_speed/top;
+    }
+
     auto resolve=[](const std::optional<double>& v, double fb){ return v.value_or(fb); };
 
     double theta_start    = resolve(anim_theta_start,    arg_theta);
@@ -1136,6 +1192,10 @@ static int run_cli(int argc, char** argv) {
             fp.phi   = pose[CameraPath::PHI];
             fp.fov   = pose[CameraPath::FOV];
             fp.wh_look_deg = pose[CameraPath::LOOK];
+            if (speed_scale>0) {
+                const auto v=path_velocity(phase);
+                for (int k=0;k<3;++k) fp.camera_beta[k]=v[k]*speed_scale;
+            }
         } else {
             fp.theta = theta_start+(theta_end-theta_start)*t;
             fp.r_obs = (r_start+(r_end-r_start)*t)*M_bh;
@@ -1152,6 +1212,8 @@ static int run_cli(int argc, char** argv) {
                  <<"°  r="<<std::setprecision(2)<<fp.r_obs
                  <<"  a="<<std::setprecision(4)<<fp.a;
         if (path) std::cout<<"  look="<<std::setprecision(1)<<fp.wh_look_deg<<"°  fov="<<fp.fov<<"°";
+        if (fp.camera_moves()) std::cout<<"  v="<<std::setprecision(3)
+            <<std::hypot(fp.camera_beta[0],fp.camera_beta[1],fp.camera_beta[2])<<"c";
         std::cout<<" ...\n"<<std::flush;
 
         auto image=render_image(W, H, fp, bg, options);
