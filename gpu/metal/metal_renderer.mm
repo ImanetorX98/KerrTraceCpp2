@@ -45,6 +45,41 @@ static MetalMath resolve_math()
     return MetalMath::RELAXED;
 }
 
+static NSString* load_shader(NSString* file)
+{
+    NSError* err = nil;
+    // The executable's real directory: argv[0] holds no directory when the
+    // binary is found on the PATH, and an installed one (Homebrew) is reached
+    // through a symlink.
+    NSString* exeDir = [[[[NSBundle mainBundle] executablePath]
+                          stringByResolvingSymlinksInPath] stringByDeletingLastPathComponent];
+    // In the repository: build*/kerr_tracer -> gpu/metal/tracer.metal, loaded
+    // from source so an edit takes effect on the next run. Installed
+    // (cmake --install, Homebrew): bin/kerr_tracer -> share/kerrtrace/tracer.metal.
+    NSString* shaderPath = [exeDir stringByAppendingPathComponent:[@"../gpu/metal/" stringByAppendingString:file]];
+    NSString* src = [NSString stringWithContentsOfFile:shaderPath
+                                              encoding:NSUTF8StringEncoding
+                                                 error:&err];
+    if (!src) {
+        shaderPath = [exeDir stringByAppendingPathComponent:[@"../share/kerrtrace/" stringByAppendingString:file]];
+        src = [NSString stringWithContentsOfFile:shaderPath
+                                        encoding:NSUTF8StringEncoding
+                                           error:&err];
+    }
+    if (!src) {
+        shaderPath = [[[NSBundle mainBundle] resourcePath]
+                        stringByAppendingPathComponent:file];
+        src = [NSString stringWithContentsOfFile:shaderPath
+                                        encoding:NSUTF8StringEncoding
+                                           error:&err];
+    }
+    if (!src)
+        throw std::runtime_error(
+            std::string("Cannot load ") + [file UTF8String] + ": " +
+            [err.localizedDescription UTF8String]);
+    return src;
+}
+
 static void ensure_metal_cache(MetalMath math)
 {
     if (g_cache_valid && g_cache.math == math) return;
@@ -55,35 +90,7 @@ static void ensure_metal_cache(MetalMath math)
     if (!device)
         throw std::runtime_error("No Metal-capable GPU found");
 
-    // The executable's real directory: argv[0] holds no directory when the
-    // binary is found on the PATH, and an installed one (Homebrew) is reached
-    // through a symlink.
-    NSString* exeDir = [[[[NSBundle mainBundle] executablePath]
-                          stringByResolvingSymlinksInPath] stringByDeletingLastPathComponent];
-    // In the repository: build*/kerr_tracer -> gpu/metal/tracer.metal, loaded
-    // from source so an edit takes effect on the next run. Installed
-    // (cmake --install, Homebrew): bin/kerr_tracer -> share/kerrtrace/tracer.metal.
-    NSString* shaderPath = [exeDir stringByAppendingPathComponent:@"../gpu/metal/tracer.metal"];
-    NSString* src = [NSString stringWithContentsOfFile:shaderPath
-                                              encoding:NSUTF8StringEncoding
-                                                 error:&err];
-    if (!src) {
-        shaderPath = [exeDir stringByAppendingPathComponent:@"../share/kerrtrace/tracer.metal"];
-        src = [NSString stringWithContentsOfFile:shaderPath
-                                        encoding:NSUTF8StringEncoding
-                                           error:&err];
-    }
-    if (!src) {
-        shaderPath = [[[NSBundle mainBundle] resourcePath]
-                        stringByAppendingPathComponent:@"tracer.metal"];
-        src = [NSString stringWithContentsOfFile:shaderPath
-                                        encoding:NSUTF8StringEncoding
-                                           error:&err];
-    }
-    if (!src)
-        throw std::runtime_error(
-            std::string("Cannot load tracer.metal: ") +
-            [err.localizedDescription UTF8String]);
+    NSString* src = load_shader(@"tracer.metal");
 
     MTLCompileOptions* opts = [[MTLCompileOptions alloc] init];
     opts.languageVersion = MTLLanguageVersion2_4;
@@ -592,4 +599,68 @@ std::vector<uint32_t> metal_render(
         std::memcpy(geo->data(), [geoBuf contents], npix * GEO_WORDS * sizeof(uint32_t));
     }
     return pixels;
+}
+
+const WormholePath_C* metal_trace_wormhole(const WormholeParams_C& params, const std::vector<float>& drag,
+                                           const std::vector<WormholeStart_C>& starts)
+{
+    static id<MTLDevice> device = nil;
+    static id<MTLComputePipelineState> pso = nil;
+    static id<MTLCommandQueue> queue = nil;
+    static id<MTLBuffer> in = nil, out = nil;
+    @autoreleasepool {
+        NSError* err = nil;
+        if (!pso) {
+            device = MTLCreateSystemDefaultDevice();
+            if (!device) throw std::runtime_error("No Metal-capable GPU found");
+            MTLCompileOptions* opts = [[MTLCompileOptions alloc] init];
+            opts.languageVersion = MTLLanguageVersion2_4;
+            if (@available(macOS 15.0, *)) {
+                opts.mathMode = resolve_math() == MetalMath::SAFE ? MTLMathModeSafe : MTLMathModeRelaxed;
+            } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+                opts.fastMathEnabled = NO;
+#pragma clang diagnostic pop
+            }
+            id<MTLLibrary> lib = [device newLibraryWithSource:load_shader(@"wormhole.metal") options:opts error:&err];
+            if (!lib) throw std::runtime_error(std::string("Metal compile error: ") + [err.localizedDescription UTF8String]);
+            id<MTLComputePipelineState> built =
+                [device newComputePipelineStateWithFunction:[lib newFunctionWithName:@"trace_wormhole"] error:&err];
+            if (!built) throw std::runtime_error(std::string("Metal kernel trace_wormhole: ") + [err.localizedDescription UTF8String]);
+            queue = [device newCommandQueue];
+            pso = built;
+        }
+        const NSUInteger n = starts.size();
+        // Kept between calls: a band of a large frame is tens of megabytes.
+        if (!in || in.length < n*sizeof(WormholeStart_C)) {
+            in = [device newBufferWithLength:n*sizeof(WormholeStart_C) options:MTLResourceStorageModeShared];
+            out = [device newBufferWithLength:n*sizeof(WormholePath_C) options:MTLResourceStorageModeShared];
+            if (!in || !out) { in = out = nil; throw std::runtime_error("Metal: not enough memory for the rays"); }
+        }
+        std::memcpy([in contents], starts.data(), n*sizeof(WormholeStart_C));
+        static const float none[2] = {0.0f, 0.0f};
+        id<MTLBuffer> dragBuf = [device newBufferWithBytes:drag.empty() ? none : drag.data()
+                                                    length:drag.empty() ? sizeof(none) : drag.size()*sizeof(float)
+                                                   options:MTLResourceStorageModeShared];
+        id<MTLCommandBuffer> cmd = [queue commandBuffer];
+        id<MTLComputeCommandEncoder> enc = [cmd computeCommandEncoder];
+        [enc setComputePipelineState:pso];
+        [enc setBuffer:in offset:0 atIndex:0];
+        [enc setBytes:&params length:sizeof(params) atIndex:1];
+        [enc setBuffer:dragBuf offset:0 atIndex:2];
+        [enc setBuffer:out offset:0 atIndex:3];
+        [enc dispatchThreads:MTLSizeMake(n, 1, 1)
+            threadsPerThreadgroup:MTLSizeMake(std::min<NSUInteger>(64, pso.maxTotalThreadsPerThreadgroup), 1, 1)];
+        [enc endEncoding];
+        [cmd commit];
+        [cmd waitUntilCompleted];
+        if (cmd.status != MTLCommandBufferStatusCompleted)
+            throw std::runtime_error(std::string("Metal wormhole command failed: ") +
+                (cmd.error ? [cmd.error.localizedDescription UTF8String] : "unknown failure"));
+        if (std::getenv("KERR_METAL_STATS"))
+            std::fprintf(stderr, "[METAL STATS] wormhole: %lu rays, gpu %.3fs\n", (unsigned long)n,
+                         cmd.GPUEndTime - cmd.GPUStartTime);
+        return static_cast<const WormholePath_C*>([out contents]);
+    }
 }

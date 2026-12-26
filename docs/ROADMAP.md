@@ -27,7 +27,7 @@ quando le due suite (`build/` Metal, `build_rcpu/` CPU) passano.
 | Costante di Carter | ✅ | usata da semi-analitico ed ellittico; manca la classificazione delle orbite (C7) |
 | Solver semi-analitico (`--semi-analytic`) | ✅ | tempo di Mino, ~4× più veloce di BL (A1, PR #2) |
 | Forma chiusa ellittica (`--elliptic-closed`) | ✅ | corretta in B2 (PR #1); ricade sul numerico per il cielo e i casi limite |
-| Wormhole DNEG | ✅ | potenziale, rotazione lenta e dischi; CPU e, senza rotazione né dischi, Kokkos; veloce quanto il buco nero (DOP853) |
+| Wormhole DNEG | ✅ | potenziale, rotazione lenta e dischi; CPU, Metal e, senza rotazione né dischi, Kokkos; veloce quanto il buco nero (DOP853) |
 | Formato `.kgeo` v5 autodescrittivo con provenienza | ✅ | D2, PR #4 |
 | Gate di verifica: manifest dei binari, confronto impronte, valori golden | ✅ | D1, D3, PR #3 |
 | Navigazione web (server + frontend) | ✅ | |
@@ -50,7 +50,7 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 | C6 | wormhole con potenziale, disco, rotazione | L / XL | **priorità per un'immagine da pubblicare**: studio sotto |
 | C7 | cambio di carta, classificazione di Carter, disco spesso, spettri | XL | |
 | C8 | buco bianco | M | fatto su CPU (`--white-hole`, Schwarzschild e Kerr, PR #40), interfaccia con "Buco bianco" e "Disco di accrescimento" (PR #41). Resta: Metal, l'orizzonte dietro un disco semitrasparente |
-| E3 | camera in movimento e video | L | fatti percorso a fotogrammi chiave (`--camera-path`) e camera che attraversa la gola (`--wh-camera carried`), aberrazione e Doppler della camera per wormhole e buco nero (`--camera-velocity`, `--camera-top-speed`; il buco nero anche su Metal). Restano: il wormhole su Metal, sfocatura di movimento, percorso nell'interfaccia |
+| E3 | camera in movimento e video | L | fatti percorso a fotogrammi chiave (`--camera-path`) e camera che attraversa la gola (`--wh-camera carried`), aberrazione e Doppler della camera per wormhole e buco nero (`--camera-velocity`, `--camera-top-speed`), anche su Metal. Restano: sfocatura di movimento, percorso nell'interfaccia |
 | E1 | modalità interattiva nativa | XL | piano sotto |
 
 ---

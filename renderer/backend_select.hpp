@@ -111,7 +111,19 @@ struct BackendRequest {
     bool gpu_fp64;
     bool export_geo;   ///< a .kgeo is written alongside the image
     bool camera_moves = false;
+    bool teo = false;  ///< the wormhole is Teo's, not DNEG's
 };
+
+/// A DNEG frame whose rays Metal traces (wormhole.metal), the CPU colouring them.
+static bool metal_wormhole(const BackendRequest& rq) {
+#if defined(USE_METAL)
+    return rq.spacetime == Spacetime::DNEG_WORMHOLE && !rq.teo && !rq.export_geo &&
+           !rq.use_bundles && !rq.gpu_fp64;
+#else
+    (void)rq;
+    return false;
+#endif
+}
 
 #if defined(USE_METAL)
 struct MetalPlan {
@@ -181,6 +193,7 @@ static const char* planned_backend(const BackendRequest& rq, const ColorParams& 
     // Phase 1 on its own runs on the CPU, or with --gpu-geometry on Metal.
     BackendRequest export_rq = rq;
     export_rq.export_geo = export_rq.export_geo || geo_only;
+    if (metal_wormhole(export_rq)) return "gpu-metal";
     const MetalPlan plan = plan_metal(export_rq, cp);
     if (plan.gpu_geometry) return "gpu-metal-geo";
     if (geo_only) return "cpu";

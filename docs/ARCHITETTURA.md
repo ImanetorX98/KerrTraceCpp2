@@ -52,13 +52,14 @@ KerrTraceCpp2/
 │
 ├── gpu/metal/
 │   ├── tracer.metal            3079  shader MSL: rispecchia renderer/, float32
+│   ├── wormhole.metal           327  raggi del wormhole DNEG, float32: li colora la CPU
 │   ├── metal_renderer.mm        374  ponte Objective-C++
 │   └── metal_renderer.hpp        81  struct dei parametri, gemella di quella MSL
 ├── gpu/cuda/
 │   ├── tracer.cu                624  kernel CUDA + launcher
 │   └── tracer.cuh                26
 │
-├── tests/                             39 test per build, tutti via ctest
+├── tests/                             44 test per build, tutti via ctest
 │   ├── core_tests.cpp           124  unità pure
 │   ├── bump_detector.cpp        324  self-test
 │   ├── spin_orientation_regression.cpp   268
@@ -315,6 +316,17 @@ double e passata come `buffer(6)`.
   strati da 27 s a 0,8 s. L'errore FP32 rispetto alla CPU è di circa 1e-4 (r, direzione di fuga),
   fino a 1e-3 accanto all'anello di fotoni: per `.kgeo` di riferimento resta la CPU
   in FP64 (`kerrtrace.metal_geometry`).
+- **Wormhole DNEG** (`wormhole.metal`, libreria e kernel a parte): la CPU prepara i
+  raggi in FP64 (camera, velocità, `DnegRay`), Metal li traccia in FP32 e restituisce
+  gli incontri con i dischi (fino a 8) e il punto d'uscita, la CPU li colora con lo
+  stesso `WormholeLayers::shade` di un frame CPU. Così camera e palette non hanno una
+  copia nello shader. I raggi non risolti, con troppi incontri o che la CPU non trova
+  coperti si rifanno sulla CPU ("traced again on the CPU"). La scelta è in
+  `metal_wormhole`: il binario Metal lo usa sempre, tranne che per Teo, l'export della
+  geometria e `--gpu-fp64`. Tolleranza minima 1e-6: contro 1e-9 in FP64 lo scarto sulla
+  direzione d'uscita è sotto 0,05 pixel nel 99,9% dei raggi a 1080p. Su un M2 Max, a 1080p, da
+  8 a 0,3 s per frame senza dischi e da circa 10 a 1,1 s con due dischi, massa e spin
+  (0,6 s di raggi, il resto è colore e PNG). Verifica: `kerrtrace.metal_wormhole`.
 - CUDA restituisce `GeoPixel[]` e condivide la fase colore CPU; la funzione
   realmente chiamata dal kernel è confrontata con la CPU anche nei test host.
 - I test Metal compilano lo shader e confrontano frame BL/KS sulla GPU reale;
@@ -350,8 +362,8 @@ sulla CPU. Ora è la casella "Salva geometria", attiva di default solo con il ba
 ## Build e test
 
 **Installazione** (`cmake --install`, base della formula Homebrew):
-`bin/kerr_tracer` (con Metal se `USE_METAL`), `bin/kgeo_to_npy` e lo shader in
-`share/kerrtrace/tracer.metal`, dove il binario installato lo cerca (dalla repo lo
+`bin/kerr_tracer` (con Metal se `USE_METAL`), `bin/kgeo_to_npy` e gli shader (`tracer.metal`, `wormhole.metal`) in
+`share/kerrtrace/`, dove il binario installato li cerca (dalla repo li
 carica invece da `gpu/metal/`). Il binario trova la propria cartella dal percorso
 reale dell'eseguibile, non da `argv[0]`: lanciato dal PATH attraverso un link
 simbolico, come fa Homebrew, `argv[0]` non ha cartella. Le uscite vanno in
@@ -363,7 +375,7 @@ la cartella corrente). Test: `kerrtrace.install`.
 cmake -B build_rcpu -DUSE_METAL=OFF && cmake --build build_rcpu -j8   # CPU + kerr_tracer_metal
 cmake -B build      -DUSE_METAL=ON  && cmake --build build -j8        # Metal: kerr_tracer
 cmake -B build      -DUSE_CUDA=ON   && cmake --build build -j8        # CUDA (Linux/Windows, nvcc)
-ctest --test-dir build_rcpu && ctest --test-dir build                 # 39 test ciascuna
+ctest --test-dir build_rcpu && ctest --test-dir build                 # 44 test ciascuna
 ```
 
 **CI** (`.github/workflows/ci.yml`, Ubuntu e macOS a ogni push e PR): guardarla

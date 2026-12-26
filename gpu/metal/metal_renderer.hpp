@@ -137,3 +137,25 @@ std::vector<uint32_t> metal_render(
     // --gpu-geometry (cp.geo_export = 1): per pixel the 80-byte GeoPixel
     // (render_data.hpp) as 20 words; the colour buffer is then left black.
     std::vector<uint32_t>* geo = nullptr);
+
+// ── The DNEG wormhole's rays (wormhole.metal) ─────────────────
+// Twins of the structs in that file.
+struct WormholeDisk_C { float inner, outer, edge, opacity, nx, ny, nz; int enabled; };
+struct WormholeParams_C {
+    float rho, a, M_lens, mass;
+    float J, far_b, scale, dx;
+    int   drag_n;
+    float l_obs, escape_radius, tol, step_init;
+    int   max_steps;
+    WormholeDisk_C disk[2];
+};
+struct WormholeStart_C { float p_l, E, L, phi, st, ct, K, q, e_theta, e_phi; };
+struct WormholeHit_C { float l, theta, phi, p_theta; };
+/// outcome 0: sky of A, 1: sky of B, 2: stopped by the disks, 3: not resolved.
+struct WormholePath_C { int outcome, hits; float theta, phi; WormholeHit_C hit[8]; };
+
+/// Traces `starts` and returns what each ray met. `drag`: omega and slope at each
+/// node of DnegDrag, empty without spin. FAST math counts as RELAXED
+/// here. The result lives until the next call. Throws std::runtime_error if Metal cannot run it.
+const WormholePath_C* metal_trace_wormhole(const WormholeParams_C& params, const std::vector<float>& drag,
+                                           const std::vector<WormholeStart_C>& starts);
