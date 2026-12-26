@@ -331,6 +331,12 @@ e tipo in `render.service.ts`). Un preset salvato prima di un'opzione nuova la r
 dalla migrazione in `app.ts`: per le opzioni che cambiano il colore, con il valore
 che riproduce il vecchio aspetto.
 
+Il pannello Render ha sei schede (`sections` in `app.ts`): Scena, Disco, Camera e
+cielo, Qualità, Animazione, Avanzate. Un controllo nuovo va nella scheda del suo
+argomento; preset e pulsante Render restano sempre visibili. "Stile del disco" è
+Standard (la palette com'è, il default) o Wormhole (`--disk-edge 0.25
+--disk-temperature 7000`, luminosità ×3): non cambia la palette scelta.
+
 **Il `.kgeo` costa la GPU.** Scrivere la geometria richiede la CPU, e il pianificatore
 manda allora tutto il frame alla CPU, salvo `--gpu-geometry` (casella "Geometria
 sulla GPU" con il backend Metal, spenta di default). Fino a dicembre 2026 il server aggiungeva

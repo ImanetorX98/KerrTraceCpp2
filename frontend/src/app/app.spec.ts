@@ -25,6 +25,19 @@ describe('App', () => {
     expect(app.params.background).toBe('black.png');
   });
 
+  it('keeps the standard disk by default and gives it back after the wormhole style', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    app.params.disk_palette = 'interstellar';
+    app.params.disk_brightness = 1.5;
+    const standard = { ...app.params };
+    expect(app.diskStyle).toBe('standard');
+    app.setDiskStyle('wormhole');
+    expect([app.params.disk_edge, app.params.disk_temperature, app.params.disk_brightness]).toEqual([0.25, 7000, 4.5]);
+    expect(app.params.disk_palette).toBe('interstellar');
+    app.setDiskStyle('standard');
+    expect(app.params).toEqual(standard);
+  });
+
   it('should create the app', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;
