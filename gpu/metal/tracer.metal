@@ -136,6 +136,7 @@ struct CameraParams {
     float sky_exposure;               // scale of that light (--sky-exposure)
     int   geo_export;                 // 1 = write GeoPixel records only (--gpu-geometry)
     int   disk_layers;                // disk hits a semi-transparent disk records (--disk-layers)
+    float disk_edge;                  // width fraction of the fading rims (--disk-edge)
 };
 
 struct RenderParams {
@@ -2151,6 +2152,11 @@ static inline bool disk_tile_pass_through(float r_hit, float phi_hit,
                                           float r_isco, float r_disk_out,
                                           CameraParams cp,
     constant float* cells) {
+    if (cp.disk_edge > 0.0f) {   // an invisible rim, see kt::disk_gap
+        const float width = cp.disk_edge*(r_disk_out - r_isco);
+        if (smoothstep(0.0f, width, r_hit - r_isco) * smoothstep(0.0f, width, r_disk_out - r_hit) < 1e-3f)
+            return true;
+    }
     if (cp.disk_palette == 1)
         return stratified_tile_transparent_f(r_hit, phi_hit, r_isco, r_disk_out, cp, cells);
     if (cp.disk_palette == 2 || cp.disk_palette == 3) {   // Interstellar, NASA
@@ -3583,7 +3589,7 @@ kernel void trace_pixel_geometry(
     const float beta  = cp.fov_h*(0.5f*(height-1) - pyf) / float(span);
     // A semi-transparent disk: record one hit, or two, and go on through it.
     DiskLayers lay{};
-    lay.layers = cp.disk_opacity < 1.0f - 1e-6f ? max(cp.disk_layers, 1) : 0;
+    lay.layers = cp.disk_opacity < 1.0f - 1e-6f || cp.disk_edge > 0.0f ? max(cp.disk_layers, 1) : 0;
     lay.behind = 2;
     const RayTraceResultBL c = (cp.chart == 1 && abs(kp.Lambda) <= 1e-8f)
         ? trace_standard_ks_layered<true>(alpha, beta, kp.M, kp.a, kp.Q, kp.Lambda,

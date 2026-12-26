@@ -52,6 +52,14 @@ struct ColorParams {
     // next hit behind it (the ring seen through the disk), opt-in for images.
     // The disk itself is opaque by default (disk_opacity = 1): one layer.
     int    disk_layers = 1;
+    // Fraction of the disk's width over which its opacity fades to zero at each
+    // rim, 0 = sharp rims. Same rule as WormholeDisk::edge. The rims are then
+    // translucent, so a ray records at least two layers.
+    double disk_edge = 0.0;
+    // Temperature in K of the disk's brightest ring, 0 = the palette's own colours.
+    // T = disk_temperature (F/F_peak)^(1/4) g, as for the wormhole's disks: the
+    // Blackbody palette takes it as its temperature, the others as a tint.
+    double disk_temperature = 0.0;
     // Interstellar/NASA texture noise: false = integer lattice hash (same bits on
     // CPU and Metal), true = the pre-v0.3 sin hash, CPU only, for older frames.
     bool   legacy_noise_hash = false;

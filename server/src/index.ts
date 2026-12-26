@@ -1488,6 +1488,18 @@ app.post('/api/render', (req, res) => {
     }
   }
 
+  // Rims and temperature of the disk: the black hole's, or the wormhole's edge.
+  const edge = (p.wormhole ? p.wh_disk_edge : p.disk_edge) ?? 0;
+  const diskT = p.wormhole ? 0 : (p.disk_temperature ?? 0);
+  if (!Number.isFinite(edge) || edge < 0 || edge > 0.5)
+    return res.status(400).json({error: 'Sfumatura del bordo non valida (da 0 a 0,5)'});
+  if (!Number.isFinite(diskT) || (diskT !== 0 && (diskT < 800 || diskT > 40000)))
+    return res.status(400).json({error: 'Temperatura del disco non valida (0, oppure da 800 a 40000 K)'});
+  if (!p.wormhole && edge > 0 && p.bundles)
+    return res.status(400).json({error: 'I bordi sfumati non funzionano con i fasci di raggi'});
+  if (!p.wormhole && edge > 0) args.push('--disk-edge', String(edge));
+  if (diskT > 0) args.push('--disk-temperature', String(diskT));
+
   const disks = p.wormhole ? (p.wh_disks ?? 'none') : 'none';
   if (!['none','a','b','both'].includes(disks))
     return res.status(400).json({error: 'Invalid wormhole disk selection'});
@@ -1503,6 +1515,7 @@ app.post('/api/render', (req, res) => {
   // With spin the renderer finds the stable edge of each disk itself.
   const stableEdge = circular && dnegSpin === 0 ? 2 * whMass : 0;
   if (disks !== 'none') {
+    if (edge > 0) args.push('--wh-disk-edge', String(edge));
     if (!BINARY_CPU || (p.backend ?? 'cpu') !== 'cpu' || p.gpu_geometry)
       return res.status(400).json({error: 'Wormhole disks require CPU'});
     for (const side of ['a','b'] as const) {

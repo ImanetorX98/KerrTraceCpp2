@@ -493,7 +493,8 @@ static void kokkos_shading_tests() {
     bg.light = {.1f,.2f,.3f,1.f,2.f,3.f,4.f,5.f,6.f,.5f,.8f,1.3f};
     bg.sky_exposure = .7;
     int errors = 0;
-    for (bool beams : {false,true})
+    for (bool beams : {false,true})   // outermost: it changes the rays
+    for (double edge : {0.,.25})
     for (auto palette : {DiskPalette::BLACKBODY, DiskPalette::STRATIFIED,
                          DiskPalette::INTERSTELLAR, DiskPalette::INTERSTELLAR_NASA})
     for (bool hdr : {false,true})
@@ -502,6 +503,8 @@ static void kokkos_shading_tests() {
         ColorParams cp;
         cp.palette = palette;
         cp.disk_opacity = .4;
+        cp.disk_edge = edge;
+        cp.disk_temperature = edge > 0 ? 7000 : 0;
         cp.radiance = mode == 1;
         cp.ring_tint = mode == 2;
         std::vector<LightSample> light;
@@ -569,13 +572,15 @@ int main() {
         }
         check(!differences && hits && sky, "Kokkos KS parity including partial tile");
         if (spin == .998) {
+            for (double edge : {0.,.25})
             for (int layers : {1,2})
             for (auto palette : {DiskPalette::INTERSTELLAR, DiskPalette::STRATIFIED}) {
                 cp.palette = palette;
                 cp.disk_sigma = .15;
                 cp.interstellar_edge_transparency = .35;
                 cp.disk_layers = layers;
-                cp.disk_opacity = .4;
+                cp.disk_edge = edge;
+                cp.disk_opacity = edge > 0 ? 1 : .4;
                 auto expected = run(false);
                 auto actual = run(true);
                 int gaps = 0, behind = 0, secondary = 0, errors = 0;
@@ -593,7 +598,7 @@ int main() {
                         a.second_phi != b.second_phi || a.second_redshift != b.second_redshift ||
                         a.second_ring_order != b.second_ring_order;
                 }
-                check(!errors && gaps && behind && (layers == 2 ? secondary > 0 : secondary == 0),
+                check(!errors && gaps && behind && (layers == 2 || edge > 0 ? secondary > 0 : secondary == 0),
                       "Kokkos disk gaps, sky and requested layer count");
             }
         }

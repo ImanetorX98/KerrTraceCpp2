@@ -644,7 +644,7 @@ static TraceResult trace_single_elliptic_closed(GeodesicState s_bl, const KNdSMe
         : trace_single(s_bl, g, r_disk_in, r_disk_out, r_escape, intg, ctl, cp_ptr);
     if (reason == EllipticFallbackReason::NONE &&
         (verify.out == Outcome::DISK_HIT || verify.out == Outcome::ESCAPED)) {
-        if (!cp_ptr || (cp_ptr->palette == DiskPalette::BLACKBODY && cp_ptr->disk_opacity >= 1.-1e-9))
+        if (!cp_ptr || (cp_ptr->palette == DiskPalette::BLACKBODY && !kt::disk_translucent(*cp_ptr)))
             return {Outcome::DISK_HIT, r, disk_redshift(r, s_bl.pt, s_bl.pphi, g, observer_frequency)};
         reason = EllipticFallbackReason::DIRECT_OUTSIDE_DISK;
     }

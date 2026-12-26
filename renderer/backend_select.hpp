@@ -13,8 +13,8 @@
     if (cp.legacy_noise_hash &&
         (cp.palette == DiskPalette::INTERSTELLAR || cp.palette == DiskPalette::INTERSTELLAR_NASA))
         return "--legacy-noise is implemented on the CPU only";
-    if (cp.disk_opacity < 1.0 - 1e-9) return "disk transparency requires CPU compositing";
-    if (cp.nt_gaussian_taper || cp.planck_emission || cp.radial_ring_taper || cp.zero_torque_taper)
+    if (kt::disk_translucent(cp)) return "disk transparency requires CPU compositing";
+    if (cp.disk_temperature > 0.0 || cp.nt_gaussian_taper || cp.planck_emission || cp.radial_ring_taper || cp.zero_torque_taper)
         return "the selected emission/taper controls require CPU shading";
     if (cp.white_hole) return "--white-hole is implemented on the CPU only";
     return nullptr;
@@ -87,7 +87,7 @@ static const char* metal_kernel_mode_name(MetalKernelMode mode) {
         return "the CUDA kernel does not count ring orders";
     if (solver != RaySolverMode::STANDARD) return "the selected solver requires CPU integration";
     if (integrator != Integrator::RK4_DOUBLING) return "DOPRI5 requires CPU integration";
-    if (cp.disk_opacity < 1.0 - 1e-9) return "disk transparency requires CPU compositing";
+    if (kt::disk_translucent(cp)) return "disk transparency requires CPU compositing";
     if (cp.white_hole) return "--white-hole is implemented on the CPU only";
     if (cp.palette != DiskPalette::BLACKBODY)
         return "procedural disk visibility requires CPU integration";

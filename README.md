@@ -275,6 +275,14 @@ Useful flags:
 - `--disk-interstellar-ramp-exponent q` (Interstellar colour ramp placed by a
   temperature `T ∝ r^-q`, default `0.75`, keeping the white near the inner edge;
   `0` restores the old linear ramp)
+- `--disk-edge f` (black hole: the disk's opacity fades to zero over the fraction
+  `f` of its width at each rim, 0 to 0.5, default `0` = sharp rims. `0.25` removes
+  the dark hard inner rim and shows the sky, or the disk again, behind it. Coloured
+  on the CPU; not with `--bundles`. The wormhole's disks have `--wh-disk-edge`)
+- `--disk-temperature K` (black hole: colour from the temperature of the disk's
+  brightest ring, `T = K (F/F_peak)^(1/4) g`, 800 to 40000, as for the wormhole's
+  disks: the temperature itself with Blackbody, a tint with the other palettes;
+  default `0` = the palette's colours. The tint darkens: raise `--disk-brightness`)
 - `--ring-order-view` (CPU and Metal: colour each disk pixel by its photon-ring order,
   0 direct image orange, 1 cyan, 2 magenta, 3+ white; prints the pixel counts)
 - `--ring-tint` (CPU and Metal, diagnostic: shade normally, then recolour the photon-ring

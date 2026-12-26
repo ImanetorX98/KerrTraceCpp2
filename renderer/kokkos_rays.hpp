@@ -16,11 +16,15 @@ struct KerrRayKernel {
         return g.frequency_shift(r,pt,pp,frequency,omega);
     }
 
+    KOKKOS_INLINE_FUNCTION bool opaque(double r) const {
+        return disk_alpha(r,frame.r_disk_in,frame.r_disk_out,colors) >= 1.-1e-9;
+    }
+
     // BL primary rays and disk continuations share an iterative state machine.
     KOKKOS_INLINE_FUNCTION void trace_bl(GeoPixel& out, GeodesicState ray,
             double h, double frequency, bool primary) const {
         const auto& g = frame.metric;
-        bool search = primary || colors.disk_layers >= 2;
+        bool search = primary || disk_layer_count(colors) >= 2;
         bool skip = !primary && search;
         EquatorCrossings crossings(equator_side(ray.theta));
         Vec4d cache{};
@@ -92,9 +96,9 @@ struct KerrRayKernel {
                     out.phi_disk = float(phi);
                     out.redshift = float(shift(radius,ray.pt,ray.pphi,frequency));
                     out.ring_order = uint8_t(crossings.count > 255 ? 255 : crossings.count);
-                    if (colors.disk_opacity >= 1.-1e-9) return;
+                    if (opaque(radius)) return;
                     primary = false;
-                    if (colors.disk_layers >= 2) {
+                    if (disk_layer_count(colors) >= 2) {
                         ray = prev;
                         h = ::fmax(1e-10,used);
                         cache = Vec4d{};
@@ -110,6 +114,10 @@ struct KerrRayKernel {
                     out.second_redshift = float(shift(radius,ray.pt,ray.pphi,frequency));
                     const int order = out.ring_order + crossings.count;
                     out.second_ring_order = uint8_t(order > 255 ? 255 : order);
+                    if (opaque(radius)) {
+                        out._pad[1] = 2;
+                        return;
+                    }
                 }
                 // Restart beyond the final disk hit. Invalidate FSAL after interpolation.
                 ray.r = prev.r + u*(ray.r-prev.r);
@@ -152,7 +160,7 @@ struct KerrRayKernel {
                                           frame.r_escape,r);
         auto pixel = numerical(px,py);
         if (reason == EllipticFallbackReason::NONE && (pixel.outcome == 0 || pixel.outcome == 1)) {
-            if (colors.palette == DiskPalette::BLACKBODY && colors.disk_opacity >= 1.-1e-9) {
+            if (colors.palette == DiskPalette::BLACKBODY && !disk_translucent(colors)) {
                 store_single_ray({Outcome::DISK_HIT,r,shift(r,ray.pt,ray.pphi,frequency)},pixel);
             } else reason = EllipticFallbackReason::DIRECT_OUTSIDE_DISK;
         }
@@ -209,8 +217,8 @@ struct KerrRayKernel {
                 out.phi_disk = float(hit.phi);
                 out.ring_order = uint8_t(crossings.count > 255 ? 255 : crossings.count);
                 out.redshift = float(shift(hit.r,hit.pt,hit.pphi,frequency));
-                if (colors.disk_opacity < 1.-1e-9) {
-                    const bool search = colors.disk_layers >= 2;
+                if (!opaque(hit.r)) {
+                    const bool search = disk_layer_count(colors) >= 2;
                     const double u = clamp01(alpha);
                     const double h = search ? used : used*::fmax(1e-3,1.-u);
                     trace_bl(out,disk_restart(g,before,s,u,search),::fmax(1e-10,h),frequency,false);

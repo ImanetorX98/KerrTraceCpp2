@@ -481,7 +481,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     const bool solver_gpu_supported = plan.solver_supported;
     const bool base_can_use_gpu = plan.base_can_use_gpu;
     const bool metal_fp64_supported = false; // Current Metal kernel path is FP32 only.
-    const bool alpha_composite_cpu_only = cp.disk_opacity < (1.0 - 1e-9);
+    const bool alpha_composite_cpu_only = kt::disk_translucent(cp);
     const char* cpu_reason = plan.cpu_reason;
     const bool can_use_gpu = plan.can_use_gpu;
     const bool gpu_geometry = plan.gpu_geometry;
@@ -497,7 +497,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     if (alpha_composite_cpu_only) {
         static std::atomic<bool> warned_alpha_composite_cpu{false};
         if (!warned_alpha_composite_cpu.exchange(true, std::memory_order_relaxed)) {
-            std::cerr << "Info: disk-opacity < 1 enables true alpha compositing behind the disk; "
+            std::cerr << "Info: a translucent disk (--disk-opacity, --disk-edge) needs true alpha compositing behind the disk; "
                          "using CPU path for parity.\n";
         }
     }
@@ -575,7 +575,8 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
                            bg.hdr ? 1 : 0,
                            (float)bg.sky_exposure,
                            gpu_geometry ? 1 : 0,
-                           cp.disk_layers};
+                           kt::disk_layer_count(cp),
+                           (float)cp.disk_edge};
         const uint8_t* bg_ptr = bg.px.empty() ? nullptr : bg.px.data();
         const int bg_w = bg.px.empty() ? 0 : bg.w;
         const int bg_h = bg.px.empty() ? 0 : bg.h;

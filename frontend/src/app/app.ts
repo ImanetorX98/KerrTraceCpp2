@@ -117,6 +117,8 @@ export class App implements OnInit, OnDestroy {
     disk_radial_profile: 'page_thorne',
     disk_brightness: 1.0,
     disk_opacity: 1.0,
+    disk_edge: 0,
+    disk_temperature: 0,
     doppler_enabled: true,
     disk_inner_emission_floor: 0.0,
     disk_inner_emission_floor_width: 0.25,
@@ -159,6 +161,7 @@ export class App implements OnInit, OnDestroy {
     wh_dneg_spin: 0,
     wh_circular: false,
     wh_derived_flux: false,
+    wh_disk_edge: 0,
     wh_mouth_yaw: 0,
     wh_mouth_pitch: 0,
     wh_mouth_roll: 0,
@@ -574,6 +577,11 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
+  // Off, or a warm yellow to start from.
+  toggleDiskTemperature() {
+    this.params.disk_temperature = this.params.disk_temperature > 0 ? 0 : 7000;
+  }
+
   // Saving the .kgeo needs the CPU geometry pipeline, so on a GPU backend it
   // would silently send the whole frame to the CPU: off by default there.
   private ksSettings = { dopri5: true, integrator_tol: 1e-9 };
@@ -610,6 +618,7 @@ export class App implements OnInit, OnDestroy {
       snapshot.save_geo = false;
       snapshot.gpu_geometry = false;
     }
+    if (snapshot.bundles) snapshot.disk_edge = 0;   // beams are not followed behind the disk
     snapshot.dopri5 = this.integrationSettings.dopri5;
     snapshot.integrator_tol = this.integrationSettings.integrator_tol;
     return snapshot;
@@ -1159,6 +1168,9 @@ export class App implements OnInit, OnDestroy {
     next.wh_dneg_spin ??= 0;
     next.wh_circular ??= false;
     next.wh_derived_flux ??= false;
+    next.wh_disk_edge ??= 0;
+    next.disk_edge ??= 0;
+    next.disk_temperature ??= 0;
     next.wh_mouth_yaw ??= 0;
     next.wh_mouth_pitch ??= 0;
     next.wh_mouth_roll ??= 0;

@@ -68,6 +68,8 @@ export interface RenderParams {
   disk_radial_profile: 'page_thorne' | 'physical_nt';
   disk_brightness: number;
   disk_opacity: number;
+  disk_edge: number;           // --disk-edge, fraction of the width, 0 = sharp rims
+  disk_temperature: number;    // --disk-temperature, K of the brightest ring, 0 = the palette's colours
   doppler_enabled: boolean;
   disk_inner_emission_floor: number;
   disk_inner_emission_floor_width: number;
@@ -113,6 +115,7 @@ export interface RenderParams {
   wh_mass: number;          // DNEG potential -m/r, 0 = none
   wh_circular: boolean;     // disks on circular geodesics instead of a chosen speed
   wh_derived_flux: boolean; // their brightness from those orbits, not the palette
+  wh_disk_edge: number;     // --wh-disk-edge, both disks
   wh_mouth_yaw: number;     // deg: mouth B against the stars of universe B
   wh_mouth_pitch: number;
   wh_mouth_roll: number;
