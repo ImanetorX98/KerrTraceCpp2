@@ -462,8 +462,8 @@ export class App implements OnInit, OnDestroy {
   }
 
   readonly scenes = [
-    { id: 'black_hole', label: 'Black Hole' },
-    { id: 'white_hole', label: 'White Hole' },
+    { id: 'black_hole', label: 'Buco nero' },
+    { id: 'white_hole', label: 'Buco bianco' },
     { id: 'wormhole', label: 'Wormhole' },
   ] as const;
 
@@ -823,7 +823,7 @@ export class App implements OnInit, OnDestroy {
           this.eta.set(0);
           this.startStatusPolling();
         } else {
-          this.logLines.update(l => [...l.slice(-49), `Queued render job #${rsp.jobId ?? '?'} (pos ${rsp.queuePosition ?? '?'})`]);
+          this.logLines.update(l => [...l.slice(-49), `Render in coda #${rsp.jobId ?? '?'} (posizione ${rsp.queuePosition ?? '?'})`]);
         }
         this.loadQueueState();
       },
@@ -996,7 +996,7 @@ export class App implements OnInit, OnDestroy {
           this.elapsed.set(0);
           this.eta.set(0);
         } else {
-          this.logLines.update(l => [...l.slice(-49), `Queued colorize job #${rsp.jobId ?? '?'} (pos ${rsp.queuePosition ?? '?'})`]);
+          this.logLines.update(l => [...l.slice(-49), `Ricolorazione in coda #${rsp.jobId ?? '?'} (posizione ${rsp.queuePosition ?? '?'})`]);
         }
         this.loadQueueState();
       },
@@ -1099,20 +1099,20 @@ export class App implements OnInit, OnDestroy {
 
   historyTypeLabel(type: string): string {
     if (type === 'all') return 'Tipo: tutti';
-    if (type === 'single_ray') return 'Tipo: single-ray';
-    if (type === 'ray_bundle') return 'Tipo: ray-bundle';
+    if (type === 'single_ray') return 'Tipo: raggio singolo';
+    if (type === 'ray_bundle') return 'Tipo: fasci di raggi';
     if (type === 'standard_rk4') return 'Tipo: standard (RK4 o DOPRI5)';
-    if (type === 'semi_analytic') return 'Tipo: semi-analytic';
-    if (type === 'elliptic_closed') return 'Tipo: elliptic-closed';
+    if (type === 'semi_analytic') return 'Tipo: semi-analitico';
+    if (type === 'elliptic_closed') return 'Tipo: ellittico chiuso';
     return `Tipo: ${type}`;
   }
 
   queueStatusLabel(status: QueueJobState['status']): string {
-    if (status === 'queued') return 'Queued';
-    if (status === 'running') return 'Running';
-    if (status === 'done') return 'Done';
-    if (status === 'failed') return 'Failed';
-    if (status === 'cancelled') return 'Cancelled';
+    if (status === 'queued') return 'In coda';
+    if (status === 'running') return 'In corso';
+    if (status === 'done') return 'Finito';
+    if (status === 'failed') return 'Fallito';
+    if (status === 'cancelled') return 'Annullato';
     return status;
   }
 
@@ -1134,7 +1134,7 @@ export class App implements OnInit, OnDestroy {
   retryRecentJob(jobId: number) {
     this.svc.retryRecentJob(jobId).subscribe({
       next: rsp => {
-        this.logLines.update(l => [...l.slice(-49), `Retry queued #${rsp.jobId ?? '?'} from recent #${jobId}`]);
+        this.logLines.update(l => [...l.slice(-49), `Riprova in coda #${rsp.jobId ?? '?'}, dal render #${jobId}`]);
         this.loadQueueState();
       },
       error: err => console.error(err),
@@ -1144,7 +1144,7 @@ export class App implements OnInit, OnDestroy {
   duplicateRecentJob(jobId: number) {
     this.svc.duplicateRecentJob(jobId).subscribe({
       next: rsp => {
-        this.logLines.update(l => [...l.slice(-49), `Duplicate queued #${rsp.jobId ?? '?'} from recent #${jobId}`]);
+        this.logLines.update(l => [...l.slice(-49), `Copia in coda #${rsp.jobId ?? '?'}, dal render #${jobId}`]);
         this.loadQueueState();
       },
       error: err => console.error(err),

@@ -3,6 +3,7 @@ export interface ApiInfo {
   resolutionSizes?: Record<string, { w: number; h: number }>;
   backgrounds: string[];
   backends: string[];
+  version?: string;
 }
 
 export interface ApiStatus {

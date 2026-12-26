@@ -4,19 +4,19 @@
   <header class="app-header">
     <div>
       <h1 class="app-title">KNdS Ray Tracer</h1>
-      <div class="app-subtitle">Kerr-Newman-de Sitter relativistic renderer</div>
+      <div class="app-subtitle">Render relativistico di Kerr-Newman-de Sitter</div>
     </div>
     <div class="header-side">
       <div class="app-meta">
-        <div><strong>Author</strong> Iman Rosignoli</div>
-        <div><strong>Version</strong> v0.2.12 — physical Doppler (exact g formula), Page-Thorne r<sup>-p</sup> profile, Metal shader sync</div>
-        <div><strong>Layout</strong> {{ isMobileView() ? 'Smartphone' : 'Desktop' }}</div>
+        <div><strong>Autore</strong> Iman Rosignoli</div>
+        <div *ngIf="info?.version"><strong>Versione</strong> {{ info?.version }}</div>
+        <div><strong>Vista</strong> {{ isMobileView() ? 'Smartphone' : 'Desktop' }}</div>
       </div>
       <span class="status-chip" [class]="status()">
-        <span *ngIf="status()==='idle'">Idle</span>
-        <span *ngIf="status()==='running'">Rendering</span>
-        <span *ngIf="status()==='done'">Done</span>
-        <span *ngIf="status()==='error'">Error</span>
+        <span *ngIf="status()==='idle'">Pronto</span>
+        <span *ngIf="status()==='running'">In corso</span>
+        <span *ngIf="status()==='done'">Finito</span>
+        <span *ngIf="status()==='error'">Errore</span>
       </span>
     </div>
   </header>
@@ -29,11 +29,11 @@
     </button>
     <button class="tab-btn" [class.active]="postProcessTab==='recolor'"
             (click)="postProcessTab='recolor'">
-      <mat-icon>tune</mat-icon>Re-colorize
+      <mat-icon>tune</mat-icon>Ricolora
     </button>
     <button class="tab-btn" [class.active]="postProcessTab==='navigate'"
             (click)="postProcessTab='navigate'">
-      <mat-icon>360</mat-icon>Navigate
+      <mat-icon>360</mat-icon>Naviga
     </button>
   </div>
 
@@ -70,7 +70,7 @@
               </num-input>
             </div>
             <div class="param-row">
-              <label>Charge <i>Q/M</i></label>
+              <label>Carica <i>Q/M</i></label>
               <num-input [value]="params.q"
                          (valueChange)="setCharge($event)"
                          [min]="-1" [max]="1" [step]="0.01" [decimals]="3">
@@ -85,7 +85,7 @@
             </div>
 
             <ng-container *ngIf="params.white_hole">
-              <small>White Hole · CPU</small>
+              <small>Buco bianco · CPU</small>
               <div class="param-row"
                    matTooltip="Temperatura della materia che esce dal buco bianco. Al centro si vede circa il doppio (più azzurra), al bordo un quarto (rossa).">
                 <label>Temperatura</label>
@@ -104,7 +104,7 @@
 
           <!-- Wormhole params -->
           <div *ngIf="params.scene_mode === 'wormhole'">
-            <div class="scene-picker" role="group" aria-label="Wormhole metric">
+            <div class="scene-picker" role="group" aria-label="Metrica del wormhole">
               <button class="backend-btn" [class.active]="!teoActive" [attr.aria-pressed]="!teoActive"
                       (click)="selectWormholeMetric('dneg')">DNEG</button>
               <button class="backend-btn" [class.active]="teoActive" [attr.aria-pressed]="teoActive"
@@ -126,13 +126,13 @@
               <num-input [(value)]="params.wh_spin" [min]="-1" [max]="1" [step]="0.05" [decimals]="3"></num-input>
             </div>
             <div class="param-row">
-              <label>Throat ρ</label>
+              <label>Gola ρ</label>
               <num-input [(value)]="params.wh_rho"
                          [min]="0.1" [max]="10" [step]="0.1" [decimals]="2" unit="M">
               </num-input>
             </div>
             <div class="param-row" *ngIf="!teoActive">
-              <label>Lensing M</label>
+              <label>Lente M</label>
               <num-input [(value)]="params.wh_M_lens"
                          [min]="0.1" [max]="10" [step]="0.1" [decimals]="2" unit="M">
               </num-input>
@@ -170,7 +170,7 @@
               <num-input [(value)]="params.wh_mouth_roll" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
             </div>
             <div style="margin-top:6px;color:#555;font-size:11px;line-height:1.4">
-              ℓ &gt; 0 → Universe A · ℓ &lt; 0 → Universe B (through throat)
+              ℓ &gt; 0 → universo A · ℓ &lt; 0 → universo B (oltre la gola)
             </div>
           </div>
       </div>
@@ -188,7 +188,7 @@
         </div>
         <ng-container *ngIf="params.disk_visible">
           <div class="param-row" *ngIf="params.disk_visible">
-            <label>Disk r<sub>out</sub></label>
+            <label>Raggio esterno</label>
             <num-input [(value)]="params.disk_out"
                        [min]="6" [max]="60" [step]="0.5" [decimals]="1" unit="M">
             </num-input>
@@ -233,10 +233,10 @@
             </div>
           </ng-container>
           <div class="param-group-label">Palette</div>
-          <div style="display:flex;gap:6px;margin-bottom:10px">
+          <div class="scene-picker">
             <button class="backend-btn"
                     [class.active]="params.disk_palette === 'blackbody'"
-                    (click)="params.disk_palette = 'blackbody'">Blackbody</button>
+                    (click)="params.disk_palette = 'blackbody'">Corpo nero</button>
             <button class="backend-btn"
                     [class.active]="params.disk_palette === 'stratified'"
                     (click)="params.disk_palette = 'stratified'">Stratificata</button>
@@ -245,13 +245,13 @@
                     (click)="params.disk_palette = 'interstellar'">Interstellar</button>
           </div>
           <div class="param-row" style="margin-bottom:10px">
-            <label>Disk brightness ×</label>
+            <label>Luminosità ×</label>
             <num-input [(value)]="params.disk_brightness"
                        [min]="0.0" [max]="100.0" [step]="0.1" [decimals]="2">
             </num-input>
           </div>
           <div class="param-row" style="margin-bottom:10px">
-            <label>Disk opacity</label>
+            <label>Opacità</label>
             <num-input [(value)]="params.disk_opacity"
                        [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
             </num-input>
@@ -271,32 +271,32 @@
             <summary>Dettagli della palette</summary>
             <div *ngIf="params.disk_palette === 'blackbody'" class="param-row"
                  matTooltip="Temperatura di colore T ∝ (6M/r)^q. 0.75 è la legge del disco sottile; 0.5 riproduce le immagini precedenti.">
-              <label>Esponente temperatura q</label>
+              <label>Esponente colore q</label>
               <num-input [(value)]="params.disk_temp_exponent"
                          [min]="0.0" [max]="2.0" [step]="0.05" [decimals]="2">
               </num-input>
             </div>
             <div *ngIf="params.disk_palette === 'stratified'">
               <div class="param-row">
-                <label>Rings</label>
+                <label>Corone</label>
                 <num-input [(value)]="params.disk_rings"
                            [min]="1" [max]="32" [step]="1" [decimals]="0">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Sectors</label>
+                <label>Settori</label>
                 <num-input [(value)]="params.disk_sectors"
                            [min]="1" [max]="256" [step]="1" [decimals]="0">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Blend σ</label>
+                <label>Sfumatura σ</label>
                 <num-input [(value)]="params.disk_sigma"
                            [min]="0.1" [max]="2.0" [step]="0.05" [decimals]="2">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Hue offset</label>
+                <label>Tinta iniziale</label>
                 <num-input [(value)]="params.disk_hue_offset"
                            [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
                 </num-input>
@@ -317,7 +317,7 @@
                 </num-input>
               </div>
               <div class="param-row">
-                <label>p (radial)</label>
+                <label>p (radiale)</label>
                 <num-input [(value)]="params.interstellar_p"
                            [min]="0.1" [max]="8.0" [step]="0.1" [decimals]="2">
                 </num-input>
@@ -330,11 +330,11 @@
                    (click)="params.interstellar_physical_profile = !params.interstellar_physical_profile"
                    (keydown.enter)="params.interstellar_physical_profile = !params.interstellar_physical_profile"
                    (keydown.space)="$event.preventDefault(); params.interstellar_physical_profile = !params.interstellar_physical_profile">
-                <label>Physical radial profile</label>
+                <label>Profilo radiale fisico</label>
                 <button class="switch" type="button" tabindex="-1" [class.on]="params.interstellar_physical_profile"></button>
               </div>
               <div class="param-row" [style.opacity]="params.interstellar_physical_profile ? 0.45 : 1">
-                <label>Artistic exponent p</label>
+                <label>Esponente artistico</label>
                 <num-input [(value)]="params.interstellar_p"
                            [min]="0.1" [max]="6.0" [step]="0.1" [decimals]="2">
                 </num-input>
@@ -347,83 +347,83 @@
                    (click)="params.interstellar_inner_glow = !params.interstellar_inner_glow"
                    (keydown.enter)="params.interstellar_inner_glow = !params.interstellar_inner_glow"
                    (keydown.space)="$event.preventDefault(); params.interstellar_inner_glow = !params.interstellar_inner_glow">
-                <label>Inner glow (artistic)</label>
+                <label>Bagliore interno (artistico)</label>
                 <button class="switch" type="button" tabindex="-1" [class.on]="params.interstellar_inner_glow"></button>
               </div>
               <div class="param-row" [style.opacity]="params.interstellar_inner_glow ? 1 : 0.45">
-                <label>Inner falloff</label>
+                <label>Calo interno</label>
                 <num-input [(value)]="params.interstellar_inner_falloff_scale"
                            [min]="0.01" [max]="20.0" [step]="0.05" [decimals]="2">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Band strength</label>
+                <label>Forza bande</label>
                 <num-input [(value)]="params.interstellar_band_strength"
                            [min]="0.0" [max]="2.0" [step]="0.01" [decimals]="2">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Band frequency</label>
+                <label>Frequenza bande</label>
                 <num-input [(value)]="params.interstellar_band_frequency"
                            [min]="0.0" [max]="80.0" [step]="0.5" [decimals]="2">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Band warp</label>
+                <label>Curvatura bande</label>
                 <num-input [(value)]="params.interstellar_band_warp"
                            [min]="0.0" [max]="10.0" [step]="0.1" [decimals]="2">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Turbulence</label>
+                <label>Turbolenza</label>
                 <num-input [(value)]="params.interstellar_turbulence_strength"
                            [min]="0.0" [max]="4.0" [step]="0.05" [decimals]="2">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>HDR intensity</label>
+                <label>Intensità HDR</label>
                 <num-input [(value)]="params.interstellar_hdr_intensity"
                            [min]="0.0" [max]="100.0" [step]="0.1" [decimals]="2">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Softness in</label>
+                <label>Sfumatura interna</label>
                 <num-input [(value)]="params.interstellar_softness_in_scale"
                            [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Softness out</label>
+                <label>Sfumatura esterna</label>
                 <num-input [(value)]="params.interstellar_softness_out_scale"
                            [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Edge transparency</label>
+                <label>Trasparenza bordi</label>
                 <num-input [(value)]="params.interstellar_edge_transparency"
                            [min]="0.0" [max]="0.3" [step]="0.005" [decimals]="3">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Outer color R</label>
+                <label>Colore esterno R</label>
                 <num-input [(value)]="params.interstellar_outer_r"
                            [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Outer color G</label>
+                <label>Colore esterno G</label>
                 <num-input [(value)]="params.interstellar_outer_g"
                            [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Outer color B</label>
+                <label>Colore esterno B</label>
                 <num-input [(value)]="params.interstellar_outer_b"
                            [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
                 </num-input>
               </div>
               <div class="param-row">
-                <label>Time phase</label>
+                <label>Fase temporale</label>
                 <num-input [(value)]="params.interstellar_time"
                            [min]="-10000" [max]="10000" [step]="0.1" [decimals]="2">
                 </num-input>
@@ -441,17 +441,17 @@
               <button class="backend-btn"
                       [class.active]="params.disk_radial_profile === 'physical_nt'"
                       (click)="params.disk_radial_profile = 'physical_nt'">
-                Physical NT
+                NT fisico
               </button>
             </div>
             <div class="param-row">
-              <label>Inner floor (norm)</label>
+              <label>Minimo interno</label>
               <num-input [(value)]="params.disk_inner_emission_floor"
                          [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
               </num-input>
             </div>
             <div class="param-row" style="margin-bottom:10px">
-              <label>Inner floor width</label>
+              <label>Larghezza minimo</label>
               <num-input [(value)]="params.disk_inner_emission_floor_width"
                          [min]="0.01" [max]="2.0" [step]="0.01" [decimals]="3">
               </num-input>
@@ -464,7 +464,7 @@
                  (click)="params.radial_term_zero_torque = !params.radial_term_zero_torque"
                  (keydown.enter)="params.radial_term_zero_torque = !params.radial_term_zero_torque"
                  (keydown.space)="$event.preventDefault(); params.radial_term_zero_torque = !params.radial_term_zero_torque">
-              <label>Term: zero-torque (1-√rISCO/r)</label>
+              <label>Termine: coppia nulla (1-√rISCO/r)</label>
               <button class="switch" type="button" tabindex="-1" [class.on]="params.radial_term_zero_torque"></button>
             </div>
             <div class="switch-row"
@@ -475,7 +475,7 @@
                  (click)="params.radial_term_r3_decay = !params.radial_term_r3_decay"
                  (keydown.enter)="params.radial_term_r3_decay = !params.radial_term_r3_decay"
                  (keydown.space)="$event.preventDefault(); params.radial_term_r3_decay = !params.radial_term_r3_decay">
-              <label>Term: radial decay (1/r³)</label>
+              <label>Termine: calo radiale (1/r³)</label>
               <button class="switch" type="button" tabindex="-1" [class.on]="params.radial_term_r3_decay"></button>
             </div>
             <div class="switch-row"
@@ -488,7 +488,7 @@
                  (click)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_relativistic = !params.radial_term_relativistic)"
                  (keydown.enter)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_relativistic = !params.radial_term_relativistic)"
                  (keydown.space)="$event.preventDefault(); params.disk_radial_profile === 'physical_nt' && (params.radial_term_relativistic = !params.radial_term_relativistic)">
-              <label>Term: relativistic √(C/A)</label>
+              <label>Termine: relativistico √(C/A)</label>
               <button class="switch"
                       type="button"
                       tabindex="-1"
@@ -505,7 +505,7 @@
                  (click)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_b_denom = !params.radial_term_b_denom)"
                  (keydown.enter)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_b_denom = !params.radial_term_b_denom)"
                  (keydown.space)="$event.preventDefault(); params.disk_radial_profile === 'physical_nt' && (params.radial_term_b_denom = !params.radial_term_b_denom)">
-              <label>Term: 1/B denominator</label>
+              <label>Termine: denominatore 1/B</label>
               <button class="switch"
                       type="button"
                       tabindex="-1"
@@ -569,7 +569,7 @@
             <hr class="divider">
             <h2>Disco {{side.toUpperCase()}} · {{(params.r_obs >= 0) === (side === 'a') ? 'locale' : 'remoto'}}</h2>
             <mat-select [(ngModel)]="disk.palette" [attr.aria-label]="'Palette '+side">
-              <mat-option value="blackbody">Blackbody</mat-option>
+              <mat-option value="blackbody">Corpo nero</mat-option>
               <mat-option value="stratified">Stratificata</mat-option>
               <mat-option value="interstellar">Interstellar</mat-option>
             </mat-select>
@@ -641,13 +641,13 @@
       <div class="panel" role="tabpanel" *ngIf="section === 'camera'" style="margin-bottom:14px">
         <h2>Camera</h2>
         <div class="param-row">
-          <label>Inclination θ</label>
+          <label>Inclinazione θ</label>
           <num-input [(value)]="params.theta"
                      [min]="1" [max]="89" [step]="1" [decimals]="0" unit="°">
           </num-input>
         </div>
         <div class="param-row">
-          <label>Azimuth φ</label>
+          <label>Azimut φ</label>
           <num-input [(value)]="params.phi"
                      [min]="-180" [max]="180" [step]="5" [decimals]="0" unit="°">
           </num-input>
@@ -665,11 +665,11 @@
           </num-input>
         </div>
         <hr class="divider">
-        <h2>{{ params.wormhole ? 'Universe A background' : 'Background HDRI' }}</h2>
-        <mat-select [(ngModel)]="params.background" placeholder="Black"
+        <h2>{{ params.wormhole ? 'Sfondo universo A' : 'Sfondo' }}</h2>
+        <mat-select [(ngModel)]="params.background" placeholder="Nero"
                     style="width:100%;font-size:13px">
           <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg">
-            <span [innerHTML]="bg === 'black.png' ? 'Black' : bg"></span>
+            <span [innerHTML]="bg === 'black.png' ? 'Nero' : bg"></span>
           </mat-option>
         </mat-select>
         <div class="switch-row" style="margin-top:8px"
@@ -690,13 +690,13 @@
         </div>
         <ng-container *ngIf="params.scene_mode === 'wormhole'">
           <div style="margin-top:8px">
-            <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:6px">Universe B background</div>
+            <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:6px">Sfondo universo B</div>
             <div *ngIf="!params.bg_b && params.background === 'black.png'" style="color:#e5b459;font-size:12px">
               Entrambi i cieli sono neri. Scegli uno sfondo per l’universo A o B.
             </div>
-            <mat-select [(ngModel)]="params.bg_b" placeholder="Same as A"
+            <mat-select [(ngModel)]="params.bg_b" placeholder="Come A"
                         style="width:100%;font-size:13px">
-              <mat-option value="">Same as Universe A ({{ params.background === 'black.png' ? 'Black' : params.background }})</mat-option>
+              <mat-option value="">Come universo A ({{ params.background === 'black.png' ? 'Nero' : params.background }})</mat-option>
               <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg"><span [innerHTML]="bg"></span></mat-option>
             </mat-select>
           </div>
@@ -739,7 +739,7 @@
           </mat-select>
         </div>
         <div style="margin:-4px 0 8px;color:#787c84;font-size:12px;line-height:1.35">
-          Multi-pass subpixel AA (stile KerrTrace Python). Più alto = meno sgranatura, ma render più lento.
+          Più raggi per ogni pixel. Più alto = meno sgranatura, ma render più lento.
           <span *ngIf="raysPerFrame() !== null" style="display:block;margin-top:3px"
                 [innerHTML]="'Raggi/frame stimati: ' + fmtInt(raysPerFrame()!) + ' (' + fmtInt(currentResolutionSize()!.w) + '×' + fmtInt(currentResolutionSize()!.h) + ' × ' + params.camera_spp + ')'">
           </span>
@@ -755,7 +755,7 @@
         </ng-container>
         <hr class="divider">
         <div style="margin-bottom:14px">
-          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Compute backend</div>
+          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Calcolo su</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button *ngFor="let b of (info?.backends ?? ['cpu'])"
                     class="backend-btn"
@@ -800,35 +800,35 @@
              (click)="params.anim = !params.anim"
              (keydown.enter)="params.anim = !params.anim"
              (keydown.space)="$event.preventDefault(); params.anim = !params.anim">
-          <label>Animation mode</label>
+          <label>Modalità video</label>
           <button class="switch" type="button" tabindex="-1" [class.on]="params.anim"></button>
         </div>
         <div class="section-hint" *ngIf="!params.anim">Accendila per scegliere durata e movimenti: il pulsante Render produrrà un video.</div>
       </div>
 
       <div class="panel anim-panel" style="margin-bottom:14px" *ngIf="section === 'anim' && params.anim">
-        <h2>Animation</h2>
+        <h2>Video</h2>
 
         <div class="anim-preset-row">
           <button class="backend-btn"
                   [class.active]="params.scene_mode === 'black_hole'"
                   (click)="applyAnimationPreset('black_hole')">
-            Black Hole preset
+            Preset buco nero
           </button>
           <button class="backend-btn"
                   [class.active]="params.scene_mode === 'wormhole'"
                   (click)="applyAnimationPreset('wormhole')">
-            Wormhole preset
+            Preset wormhole
           </button>
         </div>
         <div class="section-hint" style="margin-top:6px">
-          Il preset wormhole disattiva lo sweep di <i>a/M</i> e mantiene il passaggio camera nel tunnel.
+          Il preset wormhole disattiva la variazione di <i>a/M</i> e mantiene il passaggio camera nel tunnel.
         </div>
 
         <!-- Timing -->
-        <div class="anim-section-label">Timing</div>
+        <div class="anim-section-label">Tempi</div>
         <div class="param-row">
-          <label>Frames</label>
+          <label>Fotogrammi</label>
           <num-input [(value)]="params.anim_frames" [min]="2" [max]="9999" [step]="1" [decimals]="0"></num-input>
         </div>
         <div class="param-row">
@@ -836,11 +836,11 @@
           <num-input [(value)]="params.anim_fps" [min]="1" [max]="60" [step]="1" [decimals]="0"></num-input>
         </div>
         <div class="param-row">
-          <label>CRF quality</label>
+          <label>Qualità CRF</label>
           <num-input [(value)]="params.anim_crf" [min]="0" [max]="51" [step]="1" [decimals]="0"></num-input>
         </div>
         <div class="param-row">
-          <label>Orbits φ</label>
+          <label>Orbite φ</label>
           <num-input [(value)]="params.anim_orbits" [min]="0" [max]="10" [step]="0.25" [decimals]="2"></num-input>
         </div>
         <div class="switch-row"
@@ -852,16 +852,16 @@
              (click)="params.anim_ease = !params.anim_ease"
              (keydown.enter)="params.anim_ease = !params.anim_ease"
              (keydown.space)="$event.preventDefault(); params.anim_ease = !params.anim_ease">
-          <label>Smooth easing</label>
+          <label>Partenza e arrivo morbidi</label>
           <button class="switch" type="button" tabindex="-1" [class.on]="params.anim_ease"></button>
         </div>
 
         <!-- Sweep ranges -->
         <div class="anim-section-label" style="margin-top:16px">
-          Sweep ranges
+          Variazioni
         </div>
         <div style="font-size:11px;color:#333;margin-bottom:10px">
-          Set start → end for each param to animate
+          Valore iniziale → finale di ogni parametro da animare
         </div>
 
         <div class="anim-sweep-item" *ngIf="params.scene_mode === 'black_hole'">
@@ -874,7 +874,7 @@
         </div>
 
         <div class="anim-sweep-item">
-          <div class="anim-sweep-item-label">Inclination θ</div>
+          <div class="anim-sweep-item-label">Inclinazione θ</div>
           <div class="anim-sweep-inputs">
             <num-input class="anim-sweep-input" [(value)]="params.anim_theta_start" [min]="1" [max]="89" [step]="1" [decimals]="0" unit="°" style="flex:1"></num-input>
             <span class="anim-arrow">→</span>
@@ -883,7 +883,7 @@
         </div>
 
         <div class="anim-sweep-item">
-          <div class="anim-sweep-item-label">Azimuth φ</div>
+          <div class="anim-sweep-item-label">Azimut φ</div>
           <div class="anim-sweep-inputs">
             <num-input class="anim-sweep-input" [(value)]="params.anim_phi_start" [min]="-360" [max]="360" [step]="5" [decimals]="0" unit="°" style="flex:1"></num-input>
             <span class="anim-arrow">→</span>
@@ -901,7 +901,7 @@
         </div>
 
         <div class="anim-sweep-item" *ngIf="params.scene_mode === 'black_hole'">
-          <div class="anim-sweep-item-label">Disk r<sub>out</sub></div>
+          <div class="anim-sweep-item-label">Raggio esterno r<sub>out</sub></div>
           <div class="anim-sweep-inputs">
             <num-input class="anim-sweep-input" [(value)]="params.anim_disk_start" [min]="6" [max]="60" [step]="0.5" [decimals]="1" unit="M" style="flex:1"></num-input>
             <span class="anim-arrow">→</span>
@@ -914,7 +914,7 @@
       <div class="panel" role="tabpanel" *ngIf="section === 'advanced'" style="margin-bottom:14px">
         <h2>Avanzate</h2>
         <div style="margin-bottom:14px">
-          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Integration chart</div>
+          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Coordinate di integrazione</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="backend-btn"
                     [class.active]="params.integration_chart === 'ks'"
@@ -924,7 +924,7 @@
             <button class="backend-btn"
                     [class.active]="params.integration_chart === 'gks'"
                     (click)="selectIntegrationChart('gks')">
-              Generalized KS (GKS)
+              KS generalizzata (GKS)
             </button>
             <button class="backend-btn"
                     [class.active]="params.integration_chart === 'bl'"
@@ -935,11 +935,11 @@
             </button>
           </div>
           <div style="margin-top:6px;color:#787c84;font-size:11px;line-height:1.35">
-            Auto chart: <b>KS</b> quando <code>Q=0</code> e <code>Λ=0</code>, altrimenti <b>GKS</b>.
+            Scelta automatica: <b>KS</b> quando <code>Q=0</code> e <code>Λ=0</code>, altrimenti <b>GKS</b>.
           </div>
         </div>
         <div style="margin:12px 0 6px">
-          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Solver mode</div>
+          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Metodo di calcolo</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="backend-btn"
                     [class.active]="params.solver_mode === 'standard'"
@@ -949,14 +949,14 @@
             <button class="backend-btn"
                     [class.active]="params.solver_mode === 'semi_analytic'"
                     (click)="params.solver_mode = 'semi_analytic'">
-              Semi-analytic
+              Semi-analitico
             </button>
             <button class="backend-btn"
                     [class.active]="params.solver_mode === 'elliptic_closed'"
                     [disabled]="!isEllipticClosedAvailable()"
-                    [matTooltip]="!isEllipticClosedAvailable() ? 'Elliptic-closed richiede Q=0 e Λ=0' : ''"
+                    [matTooltip]="!isEllipticClosedAvailable() ? 'Ellittico chiuso richiede Q=0 e Λ=0' : ''"
                     (click)="params.solver_mode = 'elliptic_closed'">
-              Elliptic-closed
+              Ellittico chiuso
             </button>
           </div>
         </div>
@@ -968,7 +968,7 @@
              (click)="toggleBundles()"
              (keydown.enter)="toggleBundles()"
              (keydown.space)="$event.preventDefault(); toggleBundles()">
-          <label>Ray bundles</label>
+          <label>Fasci di raggi</label>
           <button class="switch" type="button" tabindex="-1" [class.on]="params.bundles"></button>
         </div>
         <div class="switch-row"
@@ -980,7 +980,7 @@
              (click)="toggleAntiFireflies()"
              (keydown.enter)="toggleAntiFireflies()"
              (keydown.space)="$event.preventDefault(); toggleAntiFireflies()">
-          <label>Anti-fireflies (bundle)</label>
+          <label>Anti-fireflies (fasci)</label>
           <button class="switch"
                   type="button"
                   tabindex="-1"
@@ -997,7 +997,7 @@
              (click)="toggleGpuFp64()"
              (keydown.enter)="toggleGpuFp64()"
              (keydown.space)="$event.preventDefault(); toggleGpuFp64()">
-          <label>GPU FP64 (experimental)</label>
+          <label>GPU FP64 (sperimentale)</label>
           <button class="switch"
                   type="button"
                   tabindex="-1"
@@ -1012,17 +1012,17 @@
              (click)="toggleIntegrator()"
              (keydown.enter)="toggleIntegrator()"
              (keydown.space)="$event.preventDefault(); toggleIntegrator()">
-          <label>DOPRI5 integrator</label>
+          <label>Integratore DOPRI5</label>
           <button class="switch" type="button" tabindex="-1" [class.on]="integrationSettings.dopri5"></button>
         </div>
         <div class="param-row">
-          <label>Max steps</label>
+          <label>Passi massimi</label>
           <num-input [(value)]="params.max_steps"
                      [min]="1000" [max]="1000000" [step]="1000" [decimals]="0">
           </num-input>
         </div>
         <div class="param-row">
-          <label>Step init</label>
+          <label>Passo iniziale</label>
           <num-input [(value)]="params.step_init"
                      [min]="0.0001" [max]="10" [step]="0.05" [decimals]="4">
           </num-input>
@@ -1031,14 +1031,14 @@
           <label>Precisione DOPRI5</label>
           <mat-select aria-label="Precisione DOPRI5" style="width: 120px"
                       [(ngModel)]="integrationSettings.integrator_tol" placeholder="Personalizzata">
-            <mat-option [value]="1e-7">Preview</mat-option>
-            <mat-option [value]="1e-8">Fast</mat-option>
+            <mat-option [value]="1e-7">Anteprima</mat-option>
+            <mat-option [value]="1e-8">Veloce</mat-option>
             <mat-option [value]="1e-9">Standard</mat-option>
-            <mat-option [value]="1e-10">High Precision</mat-option>
+            <mat-option [value]="1e-10">Alta precisione</mat-option>
           </mat-select>
         </div>
         <div class="param-row">
-          <label>Integrator tol</label>
+          <label>Tolleranza</label>
           <num-input [(value)]="integrationSettings.integrator_tol" [scientific]="true"
                      [min]="1e-10" [max]="0.01" [step]="1e-10" [decimals]="10">
           </num-input>
@@ -1047,7 +1047,7 @@
 
       <!-- Preset manager -->
       <div class="panel" style="margin-bottom:14px">
-        <h2>Preset manager</h2>
+        <h2>Preset</h2>
         <div class="preset-row">
           <input
             class="preset-input"
@@ -1056,10 +1056,10 @@
             placeholder="Nome preset (es: KS_720p_GPU)"
             (keydown.enter)="saveCurrentPreset()"
           />
-          <button class="action-btn primary compact" (click)="saveCurrentPreset()">Save</button>
+          <button class="action-btn primary compact" (click)="saveCurrentPreset()">Salva</button>
         </div>
         <div class="preset-row" style="margin-top:8px">
-          <mat-select [(ngModel)]="selectedPresetName" placeholder="Select preset"
+          <mat-select [(ngModel)]="selectedPresetName" placeholder="Scegli un preset"
                       style="flex:1;font-size:13px">
             <mat-option *ngFor="let p of presets" [value]="p.name">
               <span [innerHTML]="p.name"></span>
@@ -1070,12 +1070,12 @@
           <button class="action-btn primary compact"
                   [disabled]="!selectedPresetName"
                   (click)="applySelectedPreset()">
-            Apply
+            Applica
           </button>
           <button class="action-btn danger compact"
                   [disabled]="!selectedPresetName"
                   (click)="deleteSelectedPreset()">
-            Delete
+            Elimina
           </button>
         </div>
       </div>
@@ -1094,7 +1094,7 @@
         <button class="action-btn danger"
                 [disabled]="status()!=='running'"
                 (click)="cancelRender()">
-          <mat-icon>stop</mat-icon>Cancel
+          <mat-icon>stop</mat-icon>Annulla
         </button>
       </div>
 
@@ -1105,8 +1105,8 @@
           <ng-template #renderProgressPending>
             <span>In corso...</span>
           </ng-template>
-          <span *ngIf="eta() > 0" [innerHTML]="fmtClock(elapsed()) + ' elapsed · ETA ' + fmtClock(eta())"></span>
-          <span *ngIf="eta() <= 0" [innerHTML]="fmtClock(elapsed()) + ' elapsed'"></span>
+          <span *ngIf="eta() > 0" [innerHTML]="fmtClock(elapsed()) + ' trascorsi · mancano ' + fmtClock(eta())"></span>
+          <span *ngIf="eta() <= 0" [innerHTML]="fmtClock(elapsed()) + ' trascorsi'"></span>
         </div>
         <mat-progress-bar
           [mode]="hasDeterminateProgress() ? 'determinate' : 'indeterminate'"
@@ -1126,9 +1126,9 @@
     <div *ngIf="postProcessTab === 'recolor'">
 
       <div class="panel" style="margin-bottom:14px">
-        <h2>Geodesic cache (.kgeo)</h2>
+        <h2>Geometrie salvate (.kgeo)</h2>
         <div style="display:flex;align-items:center;gap:8px">
-          <mat-select [(ngModel)]="colorParams.geoFile" placeholder="Select file…"
+          <mat-select [(ngModel)]="colorParams.geoFile" placeholder="Scegli un file…"
                       style="flex:1;font-size:13px">
             <mat-option *ngFor="let f of geoFiles" [value]="f.name">
               <span [innerHTML]="f.name"></span>
@@ -1140,15 +1140,15 @@
           </button>
         </div>
         <div class="section-hint" *ngIf="geoFiles.length === 0">
-          No .kgeo files found. Run a render first.
+          Nessun file .kgeo: lancia prima un render.
         </div>
       </div>
 
       <div class="panel" style="margin-bottom:14px">
-        <h2>Color grading</h2>
+        <h2>Correzione colore</h2>
 
         <div class="param-row">
-          <label>Exposure</label>
+          <label>Esposizione</label>
           <num-input [(value)]="colorParams.exposure"
                      [min]="0.1" [max]="5.0" [step]="0.05" [decimals]="2">
           </num-input>
@@ -1162,7 +1162,7 @@
         </div>
 
         <div class="param-row">
-          <label>Temp scale</label>
+          <label>Scala temperatura</label>
           <num-input [(value)]="colorParams.tempScale"
                      [min]="0.5" [max]="2.0" [step]="0.05" [decimals]="2">
           </num-input>
@@ -1174,12 +1174,12 @@
         <button class="action-btn primary"
                 [disabled]="status()==='running' || !colorParams.geoFile"
                 (click)="startColorize()">
-          <mat-icon>palette</mat-icon>Re-colorize
+          <mat-icon>palette</mat-icon>Ricolora
         </button>
         <button class="action-btn danger"
                 [disabled]="status()!=='running'"
                 (click)="cancelRender()">
-          <mat-icon>stop</mat-icon>Cancel
+          <mat-icon>stop</mat-icon>Annulla
         </button>
       </div>
 
@@ -1190,8 +1190,8 @@
           <ng-template #recolorProgressPending>
             <span>In corso...</span>
           </ng-template>
-          <span *ngIf="eta() > 0" [innerHTML]="fmtClock(elapsed()) + ' elapsed · ETA ' + fmtClock(eta())"></span>
-          <span *ngIf="eta() <= 0" [innerHTML]="fmtClock(elapsed()) + ' elapsed'"></span>
+          <span *ngIf="eta() > 0" [innerHTML]="fmtClock(elapsed()) + ' trascorsi · mancano ' + fmtClock(eta())"></span>
+          <span *ngIf="eta() <= 0" [innerHTML]="fmtClock(elapsed()) + ' trascorsi'"></span>
         </div>
         <mat-progress-bar
           [mode]="hasDeterminateProgress() ? 'determinate' : 'indeterminate'"
@@ -1213,46 +1213,46 @@
       <!-- Controls -->
       <div class="panel" style="margin-bottom:14px">
         <div class="param-row">
-          <label>θ inclination</label>
+          <label>θ inclinazione</label>
           <span style="color:#f0f0f0;font-size:13px" [innerHTML]="(navTheta | number:'1.1-1') + '°'"></span>
         </div>
         <div class="param-row">
-          <label>φ azimuth</label>
+          <label>φ azimut</label>
           <span style="color:#f0f0f0;font-size:13px" [innerHTML]="(navPhi | number:'1.1-1') + '°'"></span>
         </div>
         <div class="param-row">
-          <label>Drag sensitivity</label>
+          <label>Sensibilità</label>
           <input type="range" min="0.05" max="1.0" step="0.05" [(ngModel)]="navSensitivity" style="flex:1" />
           <span style="color:#888;font-size:11px;min-width:28px" [innerHTML]="navSensitivity | number:'1.2-2'"></span>
         </div>
         <div class="param-row">
           <label>Palette disco</label>
-          <mat-select [(ngModel)]="navPalette" style="flex:1;font-size:12px" placeholder="— da params —">
-            <mat-option [value]="null">— da params —</mat-option>
-            <mat-option value="blackbody">Blackbody</mat-option>
-            <mat-option value="stratified">Stratified</mat-option>
+          <mat-select [(ngModel)]="navPalette" style="flex:1;font-size:12px" placeholder="— dal pannello Render —">
+            <mat-option [value]="null">— dal pannello Render —</mat-option>
+            <mat-option value="blackbody">Corpo nero</mat-option>
+            <mat-option value="stratified">Stratificata</mat-option>
             <mat-option value="interstellar">Interstellar</mat-option>
           </mat-select>
         </div>
         <div class="param-row">
-          <label>Background</label>
-          <mat-select [(ngModel)]="navBackground" style="flex:1;font-size:12px" placeholder="— da params —">
-            <mat-option [value]="null">— da params —</mat-option>
+          <label>Sfondo</label>
+          <mat-select [(ngModel)]="navBackground" style="flex:1;font-size:12px" placeholder="— dal pannello Render —">
+            <mat-option [value]="null">— dal pannello Render —</mat-option>
             <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg">
               <span [innerHTML]="bg"></span>
             </mat-option>
           </mat-select>
         </div>
         <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
-          <button class="action-btn" (click)="navSyncFromParams()">Sync da params</button>
+          <button class="action-btn" (click)="navSyncFromParams()">Copia dal pannello Render</button>
           <button class="action-btn" (click)="navSyncToParams()">Copia θ/φ</button>
-          <button class="action-btn primary" (click)="sendNavigateNow()">Avvia preview</button>
+          <button class="action-btn primary" (click)="sendNavigateNow()">Avvia anteprima</button>
         </div>
       </div>
 
       <!-- Pre-bake -->
       <div class="panel" style="margin-bottom:14px">
-        <div style="font-size:11px;color:#aaa;margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em">Pre-bake griglia</div>
+        <div style="font-size:11px;color:#aaa;margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em">Precalcolo della griglia</div>
 
         <div class="param-row">
           <label>Passo &#952;</label>
@@ -1282,18 +1282,18 @@
           <mat-progress-bar mode="determinate" [value]="navBakePct()" style="border-radius:2px"></mat-progress-bar>
           <div style="display:flex;justify-content:space-between;font-size:10px;color:#888;margin-top:3px">
             <span [innerHTML]="navBakeDone() + ' / ' + navBakeTotal() + ' (' + navBakePct() + '%)'"></span>
-            <span *ngIf="navBakeEta() !== null" [innerHTML]="'ETA ~' + navBakeEta() + 's'"></span>
+            <span *ngIf="navBakeEta() !== null" [innerHTML]="'mancano ~' + navBakeEta() + 's'"></span>
           </div>
         </div>
 
         <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
-          <button class="action-btn primary" *ngIf="!navBaking()" (click)="startNavBake()">Avvia bake</button>
-          <button class="action-btn" *ngIf="navBaking()" (click)="cancelNavBake()">Annulla bake</button>
+          <button class="action-btn primary" *ngIf="!navBaking()" (click)="startNavBake()">Avvia precalcolo</button>
+          <button class="action-btn" *ngIf="navBaking()" (click)="cancelNavBake()">Annulla precalcolo</button>
         </div>
 
         <!-- Available bakes -->
         <div *ngIf="navBakeList().length > 0" style="margin-top:10px">
-          <div style="font-size:10px;color:#888;margin-bottom:4px">Bake disponibili</div>
+          <div style="font-size:10px;color:#888;margin-bottom:4px">Precalcoli disponibili</div>
           <div style="max-height:200px;overflow-y:auto;padding-right:2px">
             <div *ngFor="let b of navBakeList()" style="display:flex;align-items:center;gap:6px;margin-bottom:4px;font-size:11px">
               <button class="action-btn" [class.primary]="navBakeId() === b.id" (click)="useNavBake(b.id)"
@@ -1304,7 +1304,7 @@
             </div>
           </div>
           <button *ngIf="navBakeId()" class="action-btn" (click)="navBakeId.set(null)">
-            Usa live render
+            Usa render dal vivo
           </button>
         </div>
       </div>
@@ -1318,7 +1318,7 @@
       <!-- Queue / jobs -->
       <div class="panel" *ngIf="postProcessTab !== 'navigate'" style="margin-bottom:14px">
         <div class="gallery-header">
-          <h2 style="margin:0">Render queue</h2>
+          <h2 style="margin:0">Coda dei render</h2>
           <button class="action-btn danger" style="padding:0 8px;height:28px"
                   (click)="loadQueueState()">
             <mat-icon style="font-size:14px;width:14px;height:14px">refresh</mat-icon>
@@ -1332,7 +1332,7 @@
             </span>
             <span class="job-id" [innerHTML]="'#' + active.id"></span>
             <span class="job-meta" [innerHTML]="active.resolution + ' · ' + (active.backend | uppercase) + ' · ' + (active.chart | uppercase)"></span>
-            <button class="backend-btn" (click)="cancelQueuedJob(active.id)">Cancel</button>
+            <button class="backend-btn" (click)="cancelQueuedJob(active.id)">Annulla</button>
           </div>
           <div class="job-progress-row">
             <span *ngIf="(active.progressPct ?? 0) > 0; else queueProgressPending"
@@ -1341,21 +1341,21 @@
               <span>Calcolo iniziale...</span>
             </ng-template>
             <span *ngIf="(active.etaSmoothedSec ?? active.etaSec ?? 0) > 0; else queueEtaPending"
-                  [innerHTML]="fmtClock(active.elapsedSec ?? 0) + ' elapsed · ETA ' + fmtClock(active.etaSmoothedSec ?? active.etaSec ?? 0)"></span>
+                  [innerHTML]="fmtClock(active.elapsedSec ?? 0) + ' trascorsi · mancano ' + fmtClock(active.etaSmoothedSec ?? active.etaSec ?? 0)"></span>
             <ng-template #queueEtaPending>
-              <span [innerHTML]="fmtClock(active.elapsedSec ?? 0) + ' elapsed'"></span>
+              <span [innerHTML]="fmtClock(active.elapsedSec ?? 0) + ' trascorsi'"></span>
             </ng-template>
           </div>
           <div class="job-stats-row" *ngIf="(active.pixelCount ?? 0) > 0">
             <span [innerHTML]="fmtInt(active.donePixels ?? 0) + ' / ' + fmtInt(active.pixelCount ?? 0) + ' px'"></span>
             <span [innerHTML]="fmtRate(active.throughputPixPerSec ?? 0) + ' px/s'"></span>
-            <span [innerHTML]="fmtRate(active.throughputRaysPerSec ?? 0) + ' rays/s'"></span>
+            <span [innerHTML]="fmtRate(active.throughputRaysPerSec ?? 0) + ' raggi/s'"></span>
           </div>
           <mat-progress-bar [mode]="(active.progressPct ?? 0) > 0 ? 'determinate' : 'indeterminate'"
                             [value]="active.progressPct ?? 0"></mat-progress-bar>
         </div>
 
-        <div class="job-empty" *ngIf="!queueActive()">Nessun job attivo.</div>
+        <div class="job-empty" *ngIf="!queueActive()">Nessun render in corso.</div>
 
         <div class="job-list-title" *ngIf="queuePending().length > 0">In coda</div>
         <div class="job-card queued" *ngFor="let q of queuePending()">
@@ -1378,11 +1378,11 @@
             <span class="job-id" [innerHTML]="'#' + rj.id"></span>
             <span class="job-meta" [innerHTML]="rj.resolution + ' · ' + (rj.backend | uppercase)"></span>
             <div style="display:flex;gap:4px">
-              <button class="backend-btn" (click)="retryRecentJob(rj.id)">Retry</button>
-              <button class="backend-btn" (click)="duplicateRecentJob(rj.id)">Duplicate</button>
+              <button class="backend-btn" (click)="retryRecentJob(rj.id)">Riprova</button>
+              <button class="backend-btn" (click)="duplicateRecentJob(rj.id)">Duplica</button>
             </div>
           </div>
-          <div class="job-warn" *ngIf="rj.fallbackUsed">Fallback rilevato</div>
+          <div class="job-warn" *ngIf="rj.fallbackUsed">Usato un metodo di riserva: vedi il log</div>
         </div>
       </div>
 
@@ -1395,7 +1395,7 @@
              (mouseleave)="onNavMouseLeave($event)">
           <img *ngIf="navFrameUrl()" [src]="navFrameUrl()!" style="width:100%;display:block" draggable="false" alt="Navigate preview" />
           <div *ngIf="!navFrameUrl()" style="aspect-ratio:16/9;background:#111;display:flex;align-items:center;justify-content:center;color:#555;font-size:13px;padding:16px;text-align:center">
-            Trascina per navigare — clicca "Avvia preview" per il primo frame
+            Trascina per navigare — clicca "Avvia anteprima" per il primo frame
           </div>
         </div>
         <div *ngIf="navLoading()" style="margin-bottom:8px">
@@ -1405,8 +1405,8 @@
             style="border-radius:2px">
           </mat-progress-bar>
           <div style="display:flex;justify-content:space-between;font-size:10px;color:#888;margin-top:3px">
-            <span [innerHTML]="(navElapsedMs() / 1000 | number:'1.1-1') + 's elapsed'"></span>
-            <span *ngIf="navProgressPct() >= 0" [innerHTML]="'ETA ~' + ((navAvgMs() - navElapsedMs()) / 1000 | number:'1.1-1') + 's'"></span>
+            <span [innerHTML]="(navElapsedMs() / 1000 | number:'1.1-1') + ' s trascorsi'"></span>
+            <span *ngIf="navProgressPct() >= 0" [innerHTML]="'mancano ~' + ((navAvgMs() - navElapsedMs()) / 1000 | number:'1.1-1') + 's'"></span>
             <span *ngIf="navProgressPct() < 0">calcolando…</span>
           </div>
         </div>
@@ -1419,30 +1419,30 @@
                 [class.active]="compareMode"
                 [disabled]="renders.length < 2"
                 (click)="toggleCompareMode()">
-          Compare mode
+          Confronto
         </button>
         <button class="backend-btn"
                 [disabled]="!compareMode || !compareRender()"
                 (click)="swapCompare()">
-          Swap A/B
+          Scambia A/B
         </button>
         <button class="backend-btn"
                 [class.active]="compareMode && compareLayout === 'split'"
                 [disabled]="!compareMode"
                 (click)="setCompareLayout('split')">
-          Split
+          Diviso
         </button>
         <button class="backend-btn"
                 [class.active]="compareMode && compareLayout === 'side_by_side'"
                 [disabled]="!compareMode"
                 (click)="setCompareLayout('side_by_side')">
-          Side-by-side
+          Affiancati
         </button>
         <mat-select *ngIf="compareMode"
                     [ngModel]="compareRender()"
                     (ngModelChange)="selectCompareRender($event)"
                     style="min-width:220px;font-size:12px"
-                    placeholder="Compare with...">
+                    placeholder="Confronta con...">
           <mat-option *ngFor="let r of renders" [value]="r.name" [disabled]="r.name === activeRender()">
             <span [innerHTML]="r.name"></span>
           </mat-option>
@@ -1451,14 +1451,14 @@
 
       <div class="render-view" *ngIf="!compareMode">
         <img *ngIf="previewUrl()" [src]="previewUrl()!" alt="render A" />
-        <span class="render-placeholder" *ngIf="!previewUrl()">No render yet</span>
-        <span class="live-preview-tag" *ngIf="status()==='running' && livePreviewFile()">Live preview</span>
+        <span class="render-placeholder" *ngIf="!previewUrl()">Ancora nessun render</span>
+        <span class="live-preview-tag" *ngIf="status()==='running' && livePreviewFile()">Anteprima dal vivo</span>
       </div>
 
       <div class="render-split" *ngIf="compareMode && compareLayout === 'split'">
         <div class="split-labels">
-          <span>A (active)</span>
-          <span>B (compare)</span>
+          <span>A (attivo)</span>
+          <span>B (confronto)</span>
         </div>
         <div class="split-canvas" *ngIf="previewUrl() && comparePreviewUrl(); else splitMissing">
           <img class="split-base" [src]="comparePreviewUrl()!" alt="render B" />
@@ -1469,7 +1469,7 @@
         </div>
         <ng-template #splitMissing>
           <div class="render-view mini">
-            <span class="render-placeholder">Seleziona due frame per il compare split</span>
+            <span class="render-placeholder">Scegli due immagini da confrontare</span>
           </div>
         </ng-template>
         <div class="split-controls">
@@ -1481,7 +1481,7 @@
             step="1"
             [(ngModel)]="compareSplitPercent"
             (ngModelChange)="clampCompareSplit()"
-            aria-label="Split compare slider"
+            aria-label="Posizione del confronto"
           />
           <span class="split-end">B</span>
         </div>
@@ -1489,17 +1489,17 @@
 
       <div class="render-compare" *ngIf="compareMode && compareLayout === 'side_by_side'">
         <div class="compare-pane">
-          <div class="compare-label">A (active)</div>
+          <div class="compare-label">A (attivo)</div>
           <div class="render-view mini">
             <img *ngIf="previewUrl()" [src]="previewUrl()!" alt="render A" />
-            <span class="render-placeholder" *ngIf="!previewUrl()">No render A</span>
+            <span class="render-placeholder" *ngIf="!previewUrl()">Nessun render A</span>
           </div>
         </div>
         <div class="compare-pane">
-          <div class="compare-label">B (compare)</div>
+          <div class="compare-label">B (confronto)</div>
           <div class="render-view mini">
             <img *ngIf="comparePreviewUrl()" [src]="comparePreviewUrl()!" alt="render B" />
-            <span class="render-placeholder" *ngIf="!comparePreviewUrl()">Select compare frame</span>
+            <span class="render-placeholder" *ngIf="!comparePreviewUrl()">Scegli l'immagine da confrontare</span>
           </div>
         </div>
       </div>
@@ -1508,7 +1508,7 @@
       <!-- Gallery -->
       <div class="panel" *ngIf="postProcessTab !== 'navigate'" style="margin-top:14px">
         <div class="gallery-header">
-          <h2 style="margin:0">Render history</h2>
+          <h2 style="margin:0">Archivio dei render</h2>
           <button class="action-btn danger" style="padding:0 8px;height:28px"
                   (click)="loadLatestRenders()">
             <mat-icon style="font-size:14px;width:14px;height:14px">refresh</mat-icon>
@@ -1542,25 +1542,25 @@
             </mat-select>
             <mat-select [(ngModel)]="historyResolutionFilter" style="font-size:12px">
               <mat-option *ngFor="let opt of historyResolutionOptions" [value]="opt">
-                <span [innerHTML]="'Res: ' + opt"></span>
+                <span [innerHTML]="'Risoluzione: ' + (opt === 'all' ? 'tutte' : opt)"></span>
               </mat-option>
             </mat-select>
             <mat-select [(ngModel)]="historyBackendFilter" style="font-size:12px">
               <mat-option *ngFor="let opt of historyBackendOptions" [value]="opt">
-                <span [innerHTML]="'Backend: ' + opt"></span>
+                <span [innerHTML]="'Backend: ' + (opt === 'all' ? 'tutti' : opt)"></span>
               </mat-option>
             </mat-select>
             <mat-select [(ngModel)]="historyChartFilter" style="font-size:12px">
               <mat-option *ngFor="let opt of historyChartOptions" [value]="opt">
-                <span [innerHTML]="'Chart: ' + opt"></span>
+                <span [innerHTML]="'Coordinate: ' + (opt === 'all' ? 'tutte' : opt)"></span>
               </mat-option>
             </mat-select>
           </div>
           <div class="history-actions">
-            <button class="backend-btn" (click)="runHistorySearch()">Search archive</button>
-            <button class="backend-btn" (click)="resetHistoryToLatest()">Latest 10</button>
-            <button *ngIf="historyMode==='search'" class="backend-btn" (click)="historyPrevPage()" [disabled]="!historyHasPrev">Prev</button>
-            <button *ngIf="historyMode==='search'" class="backend-btn" (click)="historyNextPage()" [disabled]="!historyHasNext">Next</button>
+            <button class="backend-btn" (click)="runHistorySearch()">Cerca in archivio</button>
+            <button class="backend-btn" (click)="resetHistoryToLatest()">Ultimi 10</button>
+            <button *ngIf="historyMode==='search'" class="backend-btn" (click)="historyPrevPage()" [disabled]="!historyHasPrev">Precedente</button>
+            <button *ngIf="historyMode==='search'" class="backend-btn" (click)="historyNextPage()" [disabled]="!historyHasNext">Successiva</button>
           </div>
           <div class="history-summary" [innerHTML]="'Pagina ' + historyPage + ' / ' + historyTotalPages + ' · Totale ' + historyTotal">
           </div>
@@ -1581,7 +1581,7 @@
             <button class="compare-btn"
                     *ngIf="compareMode && r.name !== activeRender()"
                     (click)="selectCompareRender(r.name); $event.stopPropagation()">
-              Set B
+              Usa come B
             </button>
           </div>
         </div>

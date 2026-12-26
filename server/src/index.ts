@@ -434,15 +434,15 @@ function extractSavedFileFromStdoutChunk(chunkText: string) {
   return path.basename(m[1].trim());
 }
 
-function markFallbackFromLine(job: Job, line: string) {
-  const txt = String(line || '').toLowerCase();
-  if (!txt) return;
-  if (txt.includes('fallback')) {
-    job.fallbackUsed = true;
-    if (!job.warnings) job.warnings = [];
-    job.warnings.push(line.trim());
-    job.warnings = job.warnings.slice(-40);
-  }
+function markFallbackFromLine(job: Job, chunk: string) {
+  // Every render prints the option's state, the elliptic solver what it may do,
+  // and a summary that can be zero: none of these is a fallback that happened.
+  const found = String(chunk || '').split('\n').map(line => line.trim()).filter(line =>
+    /fallback/i.test(line) &&
+    !/^Mode: |fallback to chart-native|fallback summary: 0\//.test(line));
+  if (!found.length) return;
+  job.fallbackUsed = true;
+  job.warnings = [...(job.warnings ?? []), ...found].slice(-40);
 }
 
 function stripArgWithValue(args: string[], flag: string, valueCount = 1) {
@@ -1020,6 +1020,14 @@ wss.on('connection', ws => {
   });
 });
 
+// One version number for everything: the one CMake stamps on the binary.
+function projectVersion(): string | undefined {
+  try {
+    return /project\(KerrTracer VERSION (\S+)/.exec(
+      fs.readFileSync(path.join(ROOT, 'CMakeLists.txt'), 'utf8'))?.[1];
+  } catch { return undefined; }
+}
+
 // ── GET /api/info ─────────────────────────────────────────────
 app.get('/api/info', (req, res) => {
   const backgrounds = fs.readdirSync(ASSETS_DIR)
@@ -1035,6 +1043,7 @@ app.get('/api/info', (req, res) => {
     resolutionSizes: RESOLUTIONS,
     backgrounds,
     backends: availableBackends(),
+    version: projectVersion(),
   };
   res.json(payload);
 });
