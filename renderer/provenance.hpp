@@ -72,6 +72,7 @@ static KGeoProvenance kgeo_provenance(int W, int H, const FrameParams& fp, bool 
         p.set("wormhole.a_tunnel", fp.wh_a_tunnel);
         p.set("wormhole.M_lens", fp.wh_M_lens);
         p.set("wormhole.look_deg", fp.wh_look_deg);
+        if (fp.wh_carried) p.set("wormhole.camera", "carried");
         p.set("wormhole.sky_dist", fp.wh_sky_dist);
         if (fp.wh_mass != 0) p.set("wormhole.mass", fp.wh_mass);
         if (fp.wh_mouth_b[0] != 0 || fp.wh_mouth_b[1] != 0 || fp.wh_mouth_b[2] != 0) {

@@ -293,6 +293,11 @@ Useful flags:
   4 is a good default: ~+25% on the CPU, 0.3 s -> 1.1 s on Metal at 720p;
   1 = off)
 - `--4k`, `--2k`, `--720p`, `--custom-res W H`
+- `--camera-path FILE` (animation along keyframes: a header line naming the
+  columns `t` and any of `r theta phi look fov`, then one keyframe per line;
+  see `assets/paths/wormhole_crossing.path`, which goes through the wormhole)
+- `--wh-camera carried` (still frames past the throat, `--r-obs` < 0, as seen by
+  a camera that came through it; `--camera-path` always uses it)
 
 Experimental note:
 

@@ -24,6 +24,7 @@ KerrTraceCpp2/
 ├── main.cpp                      29  solo stb + main(): include renderer/cli.hpp
 ├── renderer/                         il renderer CPU, un header per argomento
 │   ├── cli.hpp                  843  parsing dei flag, frame singolo, animazione
+│   ├── camera_path.hpp          112  percorso della camera (--camera-path)
 │   ├── render.hpp               350  fase 1 + fase 2 sul backend scelto
 │   ├── backend_select.hpp       168  pianificatore unico CPU/Metal/CUDA
 │   ├── phase1.hpp               280  trace_geodesics: setup del frame, resampling di bordo
@@ -57,7 +58,7 @@ KerrTraceCpp2/
 │   ├── tracer.cu                624  kernel CUDA + launcher
 │   └── tracer.cuh                26
 │
-├── tests/                             37 test per build, tutti via ctest
+├── tests/                             38 test per build, tutti via ctest
 │   ├── core_tests.cpp           124  unità pure
 │   ├── bump_detector.cpp        324  self-test
 │   ├── spin_orientation_regression.cpp   268
@@ -361,7 +362,7 @@ la cartella corrente). Test: `kerrtrace.install`.
 cmake -B build_rcpu -DUSE_METAL=OFF && cmake --build build_rcpu -j8   # CPU + kerr_tracer_metal
 cmake -B build      -DUSE_METAL=ON  && cmake --build build -j8        # Metal: kerr_tracer
 cmake -B build      -DUSE_CUDA=ON   && cmake --build build -j8        # CUDA (Linux/Windows, nvcc)
-ctest --test-dir build_rcpu && ctest --test-dir build                 # 37 test ciascuna
+ctest --test-dir build_rcpu && ctest --test-dir build                 # 38 test ciascuna
 ```
 
 **CI** (`.github/workflows/ci.yml`, Ubuntu e macOS a ogni push e PR): guardarla

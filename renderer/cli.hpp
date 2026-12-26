@@ -5,6 +5,7 @@
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
 #include "provenance.hpp"
+#include "camera_path.hpp"
 #include "../tools/kgeo_npy.hpp"
 
 // ── File I/O ──────────────────────────────────────────────────
@@ -124,7 +125,8 @@ static int run_cli(int argc, char** argv) {
     bool anim_resume=false, anim_no_encode=false;
     int  anim_frames=60, anim_fps=30, anim_crf=18;
     double anim_orbits=0.0;
-    std::string anim_output, anim_frames_dir;
+    std::string anim_output, anim_frames_dir, camera_path_file;
+    bool anim_frames_given=false, wh_carried=false;
     std::string arg_out_dir;   // --out-dir
 
     std::optional<double> anim_theta_start, anim_theta_end;
@@ -443,6 +445,19 @@ static int run_cli(int argc, char** argv) {
                 throw std::invalid_argument("Expected --wh-mass m, from 0 to 100");
             continue;
         }
+        if (arg=="--wh-camera") {
+            const std::string mode = ++i<argc ? argv[i] : "";
+            if (mode!="static" && mode!="carried")
+                throw std::invalid_argument("Expected --wh-camera static or carried");
+            wh_carried = mode=="carried";
+            continue;
+        }
+        if (arg=="--camera-path") {
+            if (++i>=argc) throw std::invalid_argument("Expected --camera-path <file>");
+            camera_path_file = argv[i];
+            anim_mode = true;
+            continue;
+        }
         if (arg=="--wh-disk-orbits") {
             const std::string mode = ++i<argc ? argv[i] : "";
             if (mode!="circular" && mode!="prescribed")
@@ -495,7 +510,7 @@ static int run_cli(int argc, char** argv) {
 
         // Animation
         if (arg=="--anim")                   anim_mode=true;
-        if (arg=="--frames"   && i+1<argc)   anim_frames=std::stoi(argv[++i]);
+        if (arg=="--frames"   && i+1<argc)   { anim_frames=std::stoi(argv[++i]); anim_frames_given=true; }
         if (arg=="--fps"      && i+1<argc)   anim_fps=std::stoi(argv[++i]);
         if (arg=="--crf"      && i+1<argc)   anim_crf=std::stoi(argv[++i]);
         if (arg=="--ease")                   anim_ease=true;
@@ -591,6 +606,8 @@ static int run_cli(int argc, char** argv) {
     }
     const BackgroundImage* bg_b = bg_b_img.px.empty() ? nullptr : &bg_b_img;
 
+    if (wh_carried && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
+        throw std::invalid_argument("--wh-camera requires --wormhole");
     if (wh_mouth_given && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-mouth-b requires --wormhole");
     if ((cp.disk_edge>0 || cp.disk_temperature>0) && arg_spacetime==Spacetime::DNEG_WORMHOLE)
@@ -840,23 +857,28 @@ static int run_cli(int argc, char** argv) {
     options.debug_elliptic = debug_elliptic;
     options.bg_b = bg_b;
 
+    // Everything the command line says about a frame; an animation then moves it.
+    FrameParams base_frame;
+    base_frame.a = arg_a; base_frame.theta = arg_theta; base_frame.phi = arg_phi;
+    base_frame.disk_sense = arg_disk_sense;   // fixed sense: a may cross 0 without the disk turning round
+    base_frame.r_obs = base_r_obs*M_bh; base_frame.disk_out = arg_disk_out*M_bh;
+    base_frame.fov = arg_fov;
+    base_frame.spacetime = arg_spacetime;
+    std::copy_n(wh_disks,2,base_frame.wh_disks);
+    std::copy_n(wh_mouth_b,3,base_frame.wh_mouth_b);
+    base_frame.wh_mass = wh_mass;
+    base_frame.wh_teo = wh_teo;
+    base_frame.wh_spherical = wh_spherical;
+    base_frame.wh_spin = wh_spin;
+    base_frame.wh_rho = arg_wh_rho;
+    base_frame.wh_a_tunnel = arg_wh_a;
+    base_frame.wh_M_lens = arg_wh_M;
+    base_frame.wh_look_deg = arg_wh_look;
+    base_frame.wh_carried = wh_carried;
+    base_frame.wh_sky_dist = arg_wh_sky;
+
     if (!anim_mode) {
-        FrameParams fp;
-        fp.a=arg_a; fp.theta=arg_theta; fp.phi=arg_phi; fp.disk_sense=arg_disk_sense;
-        fp.r_obs=base_r_obs*M_bh; fp.disk_out=arg_disk_out*M_bh;
-        fp.fov=arg_fov;
-        fp.spacetime   = arg_spacetime;
-        std::copy_n(wh_disks,2,fp.wh_disks);
-        std::copy_n(wh_mouth_b,3,fp.wh_mouth_b);
-        fp.wh_mass = wh_mass;
-        fp.wh_teo = wh_teo;
-        fp.wh_spherical = wh_spherical;
-        fp.wh_spin = wh_spin;
-        fp.wh_rho      = arg_wh_rho;
-        fp.wh_a_tunnel = arg_wh_a;
-        fp.wh_M_lens   = arg_wh_M;
-        fp.wh_look_deg = arg_wh_look;
-        fp.wh_sky_dist = arg_wh_sky;
+        FrameParams fp = base_frame;
 
         // ── BAKE mode: read (theta phi) pairs from stdin, render each frame ──
         if (bake_mode) {
@@ -1026,6 +1048,22 @@ static int run_cli(int argc, char** argv) {
     }
 
     // ── ANIMATION mode ───────────────────────────────────────
+    std::optional<CameraPath> path;
+    if (!camera_path_file.empty()) {
+        if (anim_orbits!=0 || anim_theta_start || anim_theta_end || anim_phi_start || anim_phi_end
+            || anim_r_start || anim_r_end)
+            throw std::invalid_argument("--camera-path replaces --orbits and the --r-, --theta- and --phi-start/end options");
+        path = CameraPath::load(camera_path_file, {base_r_obs, arg_theta, arg_phi, arg_wh_look, arg_fov});
+        if (arg_spacetime==Spacetime::DNEG_WORMHOLE) base_frame.wh_carried = true;
+        else {
+            if (path->given[CameraPath::LOOK])
+                throw std::invalid_argument("--camera-path: the column look is the wormhole's; the black hole camera faces the hole");
+            for (const auto& pose : path->poses)
+                if (pose[CameraPath::R] < 1) throw std::invalid_argument("--camera-path: r must be at least 1");
+        }
+        if (!anim_frames_given) anim_frames = std::max(2, int(std::lround(path->duration()*anim_fps)));
+    }
+
     auto resolve=[](const std::optional<double>& v, double fb){ return v.value_or(fb); };
 
     double theta_start    = resolve(anim_theta_start,    arg_theta);
@@ -1041,6 +1079,7 @@ static int run_cli(int argc, char** argv) {
 
     std::ostringstream tag_ss;
     tag_ss << res_tag;
+    if (path) tag_ss<<"_"<<std::filesystem::path(camera_path_file).stem().string();
     if (anim_orbits!=0.0)            tag_ss<<"_orbit"<<anim_orbits<<"x";
     else if (phi_start!=phi_end)     tag_ss<<"_phi"<<(int)phi_start<<"-"<<(int)phi_end;
     if (theta_start!=theta_end)      tag_ss<<"_th"<<(int)theta_start<<"-"<<(int)theta_end;
@@ -1057,14 +1096,18 @@ static int run_cli(int argc, char** argv) {
     std::string output_file = anim_output.empty()
         ? out_dir+"/"+anim_tag+".mp4" : anim_output;
 
-    std::cout<<"Animation: "<<anim_frames<<" frames @ "<<anim_fps<<" fps\n"
-             <<"  theta:  "<<theta_start<<"° → "<<theta_end<<"°\n";
-    if (anim_orbits!=0.0)
-        std::cout<<"  phi:    "<<phi_start<<"° + "<<anim_orbits<<" orbit(s)\n";
-    else
-        std::cout<<"  phi:    "<<phi_start<<"° → "<<phi_end<<"°\n";
-    std::cout<<"  r_obs:  "<<r_start<<" M → "<<r_end<<" M\n"
-             <<"  a:      "<<a_start<<" → "<<a_end<<"\n"
+    std::cout<<"Animation: "<<anim_frames<<" frames @ "<<anim_fps<<" fps\n";
+    if (path)
+        std::cout<<"  path:   "<<camera_path_file<<" ("<<path->t.size()<<" keyframes, "<<path->duration()<<" s)\n";
+    else {
+        std::cout<<"  theta:  "<<theta_start<<"° → "<<theta_end<<"°\n";
+        if (anim_orbits!=0.0)
+            std::cout<<"  phi:    "<<phi_start<<"° + "<<anim_orbits<<" orbit(s)\n";
+        else
+            std::cout<<"  phi:    "<<phi_start<<"° → "<<phi_end<<"°\n";
+        std::cout<<"  r_obs:  "<<r_start<<" M → "<<r_end<<" M\n";
+    }
+    std::cout<<"  a:      "<<a_start<<" → "<<a_end<<"\n"
              <<"  exp="<<cp.exposure<<" γ="<<cp.gamma<<" T×="<<cp.temp_scale<<" diskB×="<<cp.disk_brightness
              <<" doppler="<<(cp.doppler_enabled?"on":"off")<<"\n"
              <<"  output: "<<output_file<<"\n\n";
@@ -1083,28 +1126,23 @@ static int run_cli(int argc, char** argv) {
         double phase=(anim_frames==1)?0.0:(double)frame/(anim_frames-1);
         double t=anim_ease?smooth_step(phase):phase;
 
-        FrameParams fp;
+        FrameParams fp = base_frame;
         fp.a        = a_start       +(a_end       -a_start)       *t;
-        fp.disk_sense = arg_disk_sense;   // fixed sense: a may cross 0 without the disk turning round
-        fp.theta    = theta_start   +(theta_end   -theta_start)   *t;
-        fp.r_obs    = (r_start      +(r_end       -r_start)       *t)*M_bh;
         fp.disk_out = (disk_out_start+(disk_out_end-disk_out_start)*t)*M_bh;
-        fp.fov      = arg_fov;
-        fp.phi      = (anim_orbits!=0.0)
-                    ? phi_start+360.0*anim_orbits*phase
-                    : lerp_angle(phi_start,phi_end,t);
-        fp.spacetime   = arg_spacetime;
-        std::copy_n(wh_disks,2,fp.wh_disks);
-        std::copy_n(wh_mouth_b,3,fp.wh_mouth_b);
-        fp.wh_mass = wh_mass;
-        fp.wh_teo = wh_teo;
-        fp.wh_spherical = wh_spherical;
-        fp.wh_spin = wh_spin;
-        fp.wh_rho      = arg_wh_rho;
-        fp.wh_a_tunnel = arg_wh_a;
-        fp.wh_M_lens   = arg_wh_M;
-        fp.wh_look_deg = arg_wh_look;
-        fp.wh_sky_dist = arg_wh_sky;
+        if (path) {
+            const auto pose = path->at(t);
+            fp.r_obs = pose[CameraPath::R]*M_bh;
+            fp.theta = pose[CameraPath::THETA];
+            fp.phi   = pose[CameraPath::PHI];
+            fp.fov   = pose[CameraPath::FOV];
+            fp.wh_look_deg = pose[CameraPath::LOOK];
+        } else {
+            fp.theta = theta_start+(theta_end-theta_start)*t;
+            fp.r_obs = (r_start+(r_end-r_start)*t)*M_bh;
+            fp.phi   = (anim_orbits!=0.0)
+                     ? phi_start+360.0*anim_orbits*phase
+                     : lerp_angle(phi_start,phi_end,t);
+        }
 
         fp.wh_time = double(frame)/std::max(1,anim_fps);
         double t_frame=get_time();
@@ -1112,7 +1150,9 @@ static int run_cli(int argc, char** argv) {
                  <<"  θ="<<std::fixed<<std::setprecision(1)<<fp.theta
                  <<"°  φ="<<fp.phi
                  <<"°  r="<<std::setprecision(2)<<fp.r_obs
-                 <<"  a="<<std::setprecision(4)<<fp.a<<" ...\n"<<std::flush;
+                 <<"  a="<<std::setprecision(4)<<fp.a;
+        if (path) std::cout<<"  look="<<std::setprecision(1)<<fp.wh_look_deg<<"°  fov="<<fp.fov<<"°";
+        std::cout<<" ...\n"<<std::flush;
 
         auto image=render_image(W, H, fp, bg, options);
         std::cout << "Backend used: " << last_render_backend << "\n";

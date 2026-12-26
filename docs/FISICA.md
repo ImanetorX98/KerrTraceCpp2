@@ -465,6 +465,25 @@ scelta libera, quindi vale per ogni metrica e ruota solo il cielo B; il disco B
 resta riferito all'asse del wormhole. La direzione ruotata finisce nel `.kgeo`,
 con gli angoli nella provenienza.
 
+**Camera che attraversa la gola.** Per ℓ < 0 la camera predefinita
+(`--wh-camera static`) è un osservatore dell'universo B: `--wh-look 0` guarda verso
+la gola, cioè lungo +ê_ℓ, e la sua terna ha l'orientamento opposto. Va bene per un
+fotogramma, ma in un'animazione che passa per ℓ = 0 l'immagine si girerebbe di colpo
+e si specchierebbe. Con `--wh-camera carried` la terna è la stessa dalle due parti:
+`--wh-look 0` è sempre −ê_ℓ (dal nostro universo verso l'altro), 180 è guardare
+indietro. Oltre la gola la sua immagine è quella statica con look 180 − look,
+specchiata. `kerrtrace.camera_path` controlla continuità e corrispondenza.
+La camera resta ferma in ogni fotogramma: aberrazione e Doppler dovuti alla sua
+velocità non ci sono ancora.
+
+`--camera-path <file>` legge il percorso di un'animazione: la prima riga dà i nomi
+delle colonne (`t` in secondi, poi a scelta `r theta phi look fov`), le altre i
+fotogrammi chiave, uniti da una cubica monotòna: nessuno scatto di velocità
+e nessun valore oltre quelli chiesti. Gli angoli non sono ridotti: da 0 a 360 è un giro
+intero. Senza `--frames` la durata è quella del percorso. Per il wormhole la camera è
+sempre `carried`; per il buco nero la colonna `look` non c'è. Esempio in
+`assets/paths/wormhole_crossing.path`.
+
 Ogni attraversamento del piano di un disco viene composto in ordine
 di profondità. Il rendering è CPU senza esportazione .kgeo/NPY né
 ricolorazione: il buffer geometrico storico non registra questa sequenza.
