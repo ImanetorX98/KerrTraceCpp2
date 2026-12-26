@@ -709,8 +709,10 @@
         <div class="param-group-label">Risoluzione</div>
         <mat-select [(ngModel)]="params.resolution"
                     style="width:100%;font-size:13px;color:#f0f0f0">
-          <mat-option *ngFor="let r of info?.resolutions ?? []" [value]="r"><span [innerHTML]="r"></span></mat-option>
+          <mat-option *ngFor="let r of resolutionChoices" [value]="r"><span [innerHTML]="r"></span></mat-option>
         </mat-select>
+        <div class="section-hint" *ngIf="params.anim">I video arrivano al massimo a 4K; 8K e 16K sono per le singole immagini.</div>
+        <div class="section-hint" *ngIf="isHuge(params.resolution)">Immagine molto grande: il calcolo e il file crescono con i pixel (8K = 4 volte il 4K, 16K = 16 volte). Un PNG a 16K può superare i 100 MB.</div>
         <div style="height:12px"></div>
         <div style="margin:4px 0 8px">
           <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Livello</div>
@@ -797,9 +799,9 @@
              role="switch"
              [attr.aria-checked]="params.anim"
              [attr.aria-disabled]="false"
-             (click)="params.anim = !params.anim"
-             (keydown.enter)="params.anim = !params.anim"
-             (keydown.space)="$event.preventDefault(); params.anim = !params.anim">
+             (click)="setAnim(!params.anim)"
+             (keydown.enter)="setAnim(!params.anim)"
+             (keydown.space)="$event.preventDefault(); setAnim(!params.anim)">
           <label>Modalità video</label>
           <button class="switch" type="button" tabindex="-1" [class.on]="params.anim"></button>
         </div>

@@ -82,7 +82,11 @@ const RESOLUTIONS: Record<string, {w: number; h: number}> = {
   '1080p': { w: 1920, h: 1080 },
   '2K':    { w: 2560, h: 1440 },
   '4K':    { w: 3840, h: 2160 },
+  '8K':    { w: 7680, h: 4320 },
+  '16K':   { w: 15360, h: 8640 },
 };
+// The renderer refuses larger videos; larger sizes are for single images.
+const MAX_VIDEO_WIDTH = 4096;
 
 const DEFAULT_R_OBS = 60;
 const DEFAULT_DISK_OUT = 12;
@@ -758,6 +762,8 @@ function normalizeResolutionToken(value: unknown) {
   const raw = String(value || '').trim();
   const lower = raw.toLowerCase();
   if (!raw || lower === 'all') return 'all';
+  if (lower === '16k') return '16K';
+  if (lower === '8k') return '8K';
   if (lower === '4k') return '4K';
   if (lower === '2k') return '2K';
   if (lower === '1080p') return '1080p';
@@ -1041,6 +1047,7 @@ app.get('/api/info', (req, res) => {
   const payload: ApiInfo = {
     resolutions: Object.keys(RESOLUTIONS),
     resolutionSizes: RESOLUTIONS,
+    maxVideoWidth: MAX_VIDEO_WIDTH,
     backgrounds,
     backends: availableBackends(),
     version: projectVersion(),
@@ -1236,11 +1243,14 @@ app.post('/api/render', (req, res) => {
   // Resolution
   const res_key = p.resolution || '720p';
   const dim = RESOLUTIONS[res_key] || RESOLUTIONS['720p'];
+  if (p.anim && dim.w > MAX_VIDEO_WIDTH) {
+    return res.status(400).json({ error: `Un video arriva al massimo a 4K: ${res_key} è per le singole immagini` });
+  }
 
   // Map resolution to flags
   if      (res_key === '480p')  args.push('--hd');
   else if (res_key === '720p')  args.push('--720p');
-  else if (res_key === '144p' || res_key === '256p' || res_key === '512p') {
+  else if (res_key === '144p' || res_key === '256p' || res_key === '512p' || res_key === '8K' || res_key === '16K') {
     args.push('--custom-res', String(dim.w), String(dim.h));
   } else if (res_key === '1080p') { /* default */ }
   else if (res_key === '2K')    args.push('--2k');
