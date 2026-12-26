@@ -172,20 +172,8 @@ static std::vector<RGB> colorize_buffer(
             // functions of (r, phi) plus per-pixel scalars, so the filter lives
             // out here and none of them had to change.
             auto shade_at = [&](double rr, double pp, double red) -> RGB {
-                if (cp.palette == DiskPalette::STRATIFIED)
-                    return disk_colour_stratified(rr, pp, red,
-                                                  r_disk_in, r_disk_out,
-                                                  M_bh, a_bh, r_isco, cp, flux_ref);
-                if (cp.palette == DiskPalette::INTERSTELLAR)
-                    return disk_colour_interstellar(rr, pp, red,
-                                                    r_disk_in, r_disk_out,
-                                                    M_bh, a_bh, r_isco, cp, flux_ref);
-                if (cp.palette == DiskPalette::INTERSTELLAR_NASA)
-                    return disk_colour_interstellar_nasa(rr, pp, red,
-                                                         r_disk_in, r_disk_out,
-                                                         r_isco, cp);
-                return disk_colour(rr, red,
-                                   M_bh, a_bh, r_isco, r_disk_out, cp, flux_ref);
+                return light_to_display(kt::palette_light(rr, pp, red, r_disk_in, r_disk_out,
+                                                          M_bh, a_bh, r_isco, cp, flux_ref), cp);
             };
 
             const bool has_footprint =
@@ -218,7 +206,7 @@ static std::vector<RGB> colorize_buffer(
 
             const double cov = (cp.bundle_filter && std::isfinite(p.coverage))
                              ? clamp(double(p.coverage), 0.0, 1.0) : 1.0;
-            const double alpha = clamp(cp.disk_opacity, 0.0, 1.0) * cov;
+            const double alpha = kt::disk_alpha(p.r, r_disk_in, r_disk_out, cp) * cov;
             if (alpha >= 1.0 - 1e-9) {
                 rgb[i] = disk_col;
             } else {
@@ -237,7 +225,7 @@ static std::vector<RGB> colorize_buffer(
                     // the same opacity over what lies behind it.
                     RGB c2 = shade_at(p.second_r, p.second_phi, p.second_redshift);
                     if (cp.ring_tint) c2 = ring_tint_colour(c2, p.second_ring_order);
-                    const double a2 = clamp(cp.disk_opacity, 0.0, 1.0);
+                    const double a2 = kt::disk_alpha(p.second_r, r_disk_in, r_disk_out, cp);
                     br  = a2 * c2.r + (1.0 - a2) * br;
                     bgc = a2 * c2.g + (1.0 - a2) * bgc;
                     bb  = a2 * c2.b + (1.0 - a2) * bb;
@@ -377,12 +365,12 @@ static std::vector<LightSample> colorize_light(
             }
             const double cov = (cp.bundle_filter && std::isfinite(p.coverage))
                              ? clamp(double(p.coverage), 0.0, 1.0) : 1.0;
-            const double alpha = clamp(cp.disk_opacity, 0.0, 1.0) * cov;
+            const double alpha = kt::disk_alpha(p.r, r_disk_in, r_disk_out, cp) * cov;
             s.disk = {alpha * L1.r, alpha * L1.g, alpha * L1.b};
             if (alpha < 1.0 - 1e-9) {
                 double behind = 1.0 - alpha;
                 if (p.second_hit) {
-                    const double a2 = clamp(cp.disk_opacity, 0.0, 1.0);
+                    const double a2 = kt::disk_alpha(p.second_r, r_disk_in, r_disk_out, cp);
                     const Light L2 = light_at(p.second_r, p.second_phi, p.second_redshift);
                     s.disk.r += behind * a2 * L2.r; s.disk.g += behind * a2 * L2.g;
                     s.disk.b += behind * a2 * L2.b;

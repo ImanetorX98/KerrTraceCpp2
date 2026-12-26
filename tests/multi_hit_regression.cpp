@@ -15,6 +15,8 @@
 //      plane now, on the side the ray heads to: KS used to step back);
 //   4. an opaque disk is unchanged, and one layer is the default (two are
 //      opt-in, --disk-layers 2, for images).
+//   5. --disk-edge: the rims' opacity falls to zero, what lies behind them is
+//      the same Binet crossing, and --disk-temperature colours by the flux.
 #define KERRTRACE_NO_MAIN
 #ifndef OUT_DIR
 #define OUT_DIR "."
@@ -118,10 +120,13 @@ std::vector<Crossing> binet_disk_crossings(const GeodesicState& s, double r_in, 
     return out;
 }
 
-void second_hit_against_binet() {
+void second_hit_against_binet(double edge) {
     KNdSMetric g(1, 0, 0, 0);
     const double r_in = 6, r_out = 20, r_esc = 63, r_cut = 1.03 * g.r_horizon(), r_obs = 60;
-    ColorParams cp; cp.palette = DiskPalette::BLACKBODY; cp.disk_opacity = 0.5; cp.disk_layers = 2;
+    ColorParams cp; cp.palette = DiskPalette::BLACKBODY; cp.disk_opacity = edge > 0 ? 1.0 : 0.5;
+    // Rims that meet in the middle: translucent all over. The edge asks for two layers.
+    cp.disk_layers = edge > 0 ? 1 : 2; cp.disk_edge = edge;
+    const double margin = edge > 0 ? 0.2 : 0.05;   // an invisible rim is a gap
     // A ray goes through the disk and on to it again where the disk's direct
     // image covers the ring: on an inclined disk, the near side in front of
     // the far side's image (face-on, the ring is seen through the hole instead).
@@ -132,7 +137,7 @@ void second_hit_against_binet() {
         for (int y = 1; y < cam.height; y += 5) for (int x = 1; x < cam.width; x += 3) {
             const auto s = cam.pixel_ray(x, y, g);
             const auto pred = binet_disk_crossings(s, r_in, r_out, r_esc, r_cut);
-            if (pred.empty() || pred[0].margin < 0.05 || (pred.size() > 1 && pred[1].margin < 0.05)) continue;
+            if (pred.empty() || pred[0].margin < margin || (pred.size() > 1 && pred[1].margin < margin)) continue;
             const TraceResult t = chart == 0
                 ? trace_single(s, g, r_in, r_out, r_esc, Integrator::RK4_DOUBLING, IntegratorControls{}, &cp)
                 : trace_single_ks(s, g, r_in, r_out, r_esc, Integrator::RK4_DOUBLING, IntegratorControls{}, &cp);
@@ -156,7 +161,7 @@ void second_hit_against_binet() {
         std::cout << "  " << (chart ? "KS" : "BL") << ": " << compared << " disk hits, " << with_second
                   << " with a second hit; wrong order " << order_bad << ", radius " << r_bad
                   << ", redshift " << g_bad << "; missing " << missing << ", spurious " << extra << '\n';
-        const std::string c = chart ? "KS" : "BL";
+        const std::string c = std::string(chart ? "KS" : "BL") + (edge > 0 ? ", fading rims" : "");
         check(with_second > 50, c + ": rays through the disk find the ring behind it");
         check(missing <= 1 && extra <= 1, c + ": a second hit exactly where Binet predicts one");
         check(order_bad == 0 && r_bad == 0, c + ": second hit at Binet's next disk crossing");
@@ -220,11 +225,83 @@ void layers_flag_and_opaque() {
     check(ColorParams{}.disk_layers == 1 && ColorParams{}.disk_opacity == 1.0,
           "the default disk is opaque, one layer");
 }
+
+void fading_rims() {
+    ColorParams cp; cp.palette = DiskPalette::INTERSTELLAR; cp.disk_edge = 0.25; cp.disk_opacity = 0.8;
+    const double in = 6, out = 14;   // fades over 2 at each rim
+    auto at = [&](double r) { return kt::disk_alpha(r, in, out, cp); };
+    check(at(6) == 0 && at(14) == 0 && std::abs(at(7) - 0.4) < 1e-12 && std::abs(at(13) - 0.4) < 1e-12
+          && at(8) == 0.8 && at(12) == 0.8, "the opacity falls to zero at both rims, over the asked width");
+    cp.disk_opacity = 1;
+
+    FrameParams fp; fp.a = 0.3; fp.theta = 80; fp.r_obs = 40; fp.fov = 40; fp.disk_out = 14;
+    auto trace = [&](double edge, CoordinateChart chart, RaySolverMode mode) {
+        ColorParams c = cp; c.disk_edge = edge;
+        return trace_geodesics(96, 54, fp, false, mode, chart, Integrator::RK4_DOUBLING,
+                               IntegratorControls{}, 0, 0, 1, 0, 0, &c, nullptr);
+    };
+    const double isco = KNdSMetric(1, 0.3, 0, 0).r_isco();
+    for (auto chart : {CoordinateChart::KS, CoordinateChart::BL}) {
+        const auto sharp = trace(0, chart, RaySolverMode::STANDARD), soft = trace(0.25, chart, RaySolverMode::STANDARD);
+        int body = 0, body_bad = 0, rims = 0, sky = 0, second = 0;
+        for (size_t i = 0; i < sharp.size(); ++i) {
+            const GeoPixel& a = sharp[i]; const GeoPixel& b = soft[i];
+            if (b.outcome != 1) continue;
+            if (kt::disk_alpha(b.r, isco, fp.disk_out, cp) >= 1) {
+                ++body;
+                // Through an invisible rim the ray may reach the middle later on.
+                const bool past_rim = a.outcome == 1 && kt::disk_alpha(a.r, isco, fp.disk_out, cp) < 1.1e-3;
+                body_bad += b.second_hit || (!past_rim && (a.outcome != 1 || a.r != b.r));
+            } else { ++rims; sky += b._pad[1] == 0; second += b.second_hit; }
+        }
+        std::cout << "  middle " << body << " (" << body_bad << " wrong), rims " << rims << ", sky behind "
+                  << sky << ", second hits " << second << '\n';
+        check(body > 100 && !body_bad && rims > 50 && sky > 10 && second > 10,
+              std::string(chart == CoordinateChart::KS ? "KS" : "BL") +
+              ": the opaque middle is unchanged, the rims show the sky or the disk behind");
+    }
+    // The solvers that cannot go on behind the disk hand over to the one that can.
+    const auto numeric = trace(0.25, CoordinateChart::BL, RaySolverMode::STANDARD);
+    for (auto mode : {RaySolverMode::SEMI_ANALYTIC, RaySolverMode::ELLIPTIC_CLOSED}) {
+        const auto other = trace(0.25, CoordinateChart::BL, mode);
+        int bad = 0;
+        for (size_t i = 0; i < other.size(); ++i)
+            bad += other[i].outcome != numeric[i].outcome || other[i].second_hit != numeric[i].second_hit
+                || std::abs(other[i].r - numeric[i].r) > 1e-4;
+        check(bad == 0, "semi-analytic and elliptic frames have the same rims as the numerical one");
+    }
+
+    // A rim at half opacity over a uniform sky, in display and in linear light.
+    BackgroundImage sky; sky.w = 4; sky.h = 2; sky.px.assign(4 * 2 * 3, 200);
+    GeoPixel p{}; p.outcome = 1; p.r = 7; p.redshift = 1; p.coverage = 1; p.theta_esc = 1.2f;
+    const double ref = disk_flux_reference(in, out, 0, cp);
+    const RGB c = disk_colour_interstellar(7, 0, 1, in, out, 1, 0, in, cp, ref);
+    const RGB got = colorize_buffer({p}, 1, 1, cp, sky, 1, 0, in, in, out)[0];
+    check(std::abs(got.r - (c.r + 200) / 2.) <= 1 && std::abs(got.b - (c.b + 200) / 2.) <= 1,
+          "a rim blends with the sky by its own opacity");
+    const LightSample s = colorize_light({p}, 1, 1, cp, sky, 1, 0, in, in, out)[0];
+    check(std::abs(s.sky[0] - 0.5 * sky_linear(200, cp.gamma)) < 1e-12, "and so does its light with --radiance");
+
+    ColorParams hot = cp; hot.disk_temperature = 7000;
+    const double r = 12;
+    const double F = disk_flux_raw(r, in, 0, hot) / ref;
+    const RGB tint = blackbody(7000 * std::pow(F, 0.25) * 0.8);
+    const Light plain = kt::palette_light(r, 1, 0.8, in, out, 1, 0, in, cp, ref);
+    const Light warm = kt::palette_light(r, 1, 0.8, in, out, 1, 0, in, hot, ref);
+    check(std::abs(warm.r - plain.r * tint.r / 255.) < 1e-12 && std::abs(warm.g - plain.g * tint.g / 255.) < 1e-12
+          && std::abs(warm.b - plain.b * tint.b / 255.) < 1e-12,
+          "--disk-temperature tints by T_peak (F/F_peak)^(1/4) g");
+    hot.palette = DiskPalette::BLACKBODY;
+    const Light bb = kt::palette_light(r, 1, 0.8, in, out, 1, 0, in, hot, ref);
+    check(std::abs(bb.g / bb.r - double(tint.g) / tint.r) < 1e-12, "and it is the Blackbody palette's temperature");
+}
 } // namespace
 
 int main() {
     format();
-    second_hit_against_binet();
+    second_hit_against_binet(0);
+    second_hit_against_binet(0.5);
+    fading_rims();
     compositing();
     layers_flag_and_opaque();
     std::cout << (failures ? "FAILED" : "ALL PASSED") << '\n';

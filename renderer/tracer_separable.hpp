@@ -78,7 +78,7 @@ static KT_RAY_INLINE TraceResult try_separable(GeodesicState s_bl, const kt::Met
         retry = true;
         return {Outcome::NUMERICAL_FAILURE, s_bl.r, 0.0};
     };
-    if (cp_ptr && clamp01(cp_ptr->disk_opacity) < (1.0 - 1e-9)) {
+    if (cp_ptr && kt::disk_translucent(*cp_ptr)) {
         // Semi-analytic path currently does not carry post-disk continuation metadata
         // required for alpha compositing; defer to standard BL tracer.
         return fallback();

@@ -135,6 +135,28 @@ scarto dalla CPU 0,03 livelli. Gli sfondi JPG/PNG restano come prima. Con la
 mappa NASA, `--sky-exposure 1` dà un cielo scuro con stelle nitide. Test:
 `kerrtrace.hdr_sky` e la sezione HDR di `kerrtrace.metal_render`.
 
+### Bordi sfumati e colore da temperatura
+`--disk-edge f` (0–0,5; default 0) sfuma l'opacità del disco sulla frazione f della
+larghezza, a entrambi i bordi (`kt::disk_rim_fade`, la stessa funzione di
+`--wh-disk-edge`). Senza, all'ISCO la coppia nulla spegne il disco ma non lo rende
+trasparente, e resta un bordo nero netto sopra il cielo e gli anelli. È una scelta di
+resa, non un profilo di densità ricavato. Dove l'opacità è sotto 1 il raggio prosegue
+come per il disco semitrasparente, sempre con due strati; dove è sotto 0,001 il disco è
+un buco, per non sprecare uno strato. Un terzo impatto è ignorato.
+
+`--disk-temperature K` dà il colore dalla temperatura efficace, σT⁴ = F:
+T = K (F/F_max)^¼ g, con K la temperatura dell'anello più luminoso. È la regola dei
+dischi del wormhole con `--wh-disk-flux derived`, così i due si confrontano a pari
+colore. Blackbody la usa come temperatura al posto di 6500 K (6M/r)^¾; le altre palette
+la prendono come tinta sopra i propri colori, che restano artistici. Per gli stessi
+colori del wormhole: `--disk-interstellar --disk-edge 0.25 --disk-temperature 7000
+--disk-brightness 3`.
+
+Entrambi si colorano sulla CPU (con `--gpu-geometry` Metal traccia i raggi) e valgono
+su Kokkos. Con i fasci `--disk-edge` è rifiutato: un fascio non prosegue dietro il
+disco. Test: `kerrtrace.multi_hit` (secondo impatto contro Binet anche con i bordi
+sfumati), `kerrtrace.metal_geometry`, `kerrtrace.kokkos_charts`.
+
 ### Disco semitrasparente: due strati (C4c)
 Il default è un disco opaco a un solo strato. Con `--disk-opacity` α < 1 il raggio
 prosegue dopo il primo impatto; con `--disk-layers 2` (opzionale, per le immagini)

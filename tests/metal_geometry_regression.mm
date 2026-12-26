@@ -52,16 +52,17 @@ int main() {
 
         for (auto chart : {CoordinateChart::BL, CoordinateChart::KS}) {
             const std::string name = chart == CoordinateChart::BL ? "BL" : "KS";
-            for (int variant : {0, 1, 2, 3}) {
+            for (int variant : {0, 1, 2, 3, 4}) {
                 ColorParams cp;
                 cp.gpu_geometry = true;
                 // 0: the .kgeo export; 1: stratified, whose see-through cells
                 // the tracer must skip as the CPU does; 2 and 3: a disk at
                 // opacity 0.5, with one layer and with two.
                 if (variant == 1) { cp.palette = DiskPalette::STRATIFIED; cp.disk_sigma = 0.2; }
-                if (variant >= 2) cp.disk_opacity = 0.5;
+                if (variant == 2 || variant == 3) cp.disk_opacity = 0.5;
+                if (variant == 4) cp.disk_edge = 0.5;    // fading rims that meet in the middle
                 if (variant == 3) cp.disk_layers = 2;
-                const char* names[] = {" blackbody", " stratified", " opacity 0.5", " two layers"};
+                const char* names[] = {" blackbody", " stratified", " opacity 0.5", " two layers", " fading rims"};
                 const std::string what = name + names[variant];
                 std::vector<GeoPixel> gpu;
                 const auto image = render(cp, chart, false, &gpu);
@@ -101,6 +102,9 @@ int main() {
                     if (g.outcome != c.outcome) { ++outcome_wrong; continue; }
                     fields_wrong += g.magnif != 1.0f || g.coverage != 1.0f || g.fp_dr_a != 0.0f ||
                                     g.fp_dphi_b != 0.0f || g.sky_dth_a != 0.0f || g._pad[0] != 0;
+                    // The CPU stops at the opaque middle, the GPU always goes on.
+                    if (c.outcome == 1 && cp.disk_edge > 0 &&
+                        kt::disk_alpha(c.r, meta.r_disk_in, meta.r_disk_out, cp) >= 1 - 1e-6) continue;
                     behind_wrong += g._pad[1] != c._pad[1];
                     second_wrong += g.second_hit != c.second_hit ||
                                     (c.second_hit && g.second_ring_order != c.second_ring_order);
@@ -111,7 +115,7 @@ int main() {
                                                angle_diff(g.second_phi, c.second_phi)});
                     }
                     // The sky behind a semi-transparent hit is where the ray escapes.
-                    if (c.outcome == 1 && cp.disk_opacity < 1 && c._pad[1] == 0 && g._pad[1] == 0) {
+                    if (c.outcome == 1 && kt::disk_translucent(cp) && c._pad[1] == 0 && g._pad[1] == 0) {
                         ++behind_escapes;
                         esc_errs.push_back(std::abs(double(g.theta_esc) - c.theta_esc) +
                                            angle_diff(g.phi_esc, c.phi_esc));

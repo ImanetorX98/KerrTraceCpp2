@@ -233,6 +233,11 @@
             <mat-option [value]="false">Luminosità della palette</mat-option>
             <mat-option [value]="true">Luminosità calcolata dalle orbite</mat-option>
           </mat-select>
+          <div class="param-row" *ngIf="disksActive"
+               matTooltip="Parte della larghezza di ogni disco su cui l'opacità sfuma a zero, a entrambi i bordi. 0 = bordi netti.">
+            <label>Bordi sfumati</label>
+            <num-input [(value)]="params.wh_disk_edge" [min]="0" [max]="0.5" [step]="0.05" [decimals]="2"></num-input>
+          </div>
           <ng-container *ngFor="let side of diskSides">
             <ng-container *ngIf="activeDisk(side) as disk">
               <hr class="divider">
@@ -603,6 +608,25 @@
             <label>Disk opacity</label>
             <num-input [(value)]="params.disk_opacity"
                        [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
+            </num-input>
+          </div>
+          <div class="param-row" style="margin-bottom:10px" *ngIf="!params.bundles"
+               matTooltip="Parte della larghezza del disco su cui l'opacità sfuma a zero, a entrambi i bordi. 0 = bordi netti; 0.25 toglie il bordo interno scuro. Il colore si calcola sulla CPU.">
+            <label>Bordi sfumati</label>
+            <num-input [(value)]="params.disk_edge"
+                       [min]="0" [max]="0.5" [step]="0.05" [decimals]="2">
+            </num-input>
+          </div>
+          <div class="param-row" style="margin-bottom:10px"
+               matTooltip="Colora il disco secondo la temperatura dell'anello più luminoso, come nei dischi del wormhole. Spento = colori della palette. Il colore si calcola sulla CPU.">
+            <label>Colore da temperatura</label>
+            <button class="switch" type="button" aria-label="Colore da temperatura"
+                    [class.on]="params.disk_temperature > 0" (click)="toggleDiskTemperature()"></button>
+          </div>
+          <div class="param-row" style="margin-bottom:10px" *ngIf="params.disk_temperature > 0">
+            <label>Temperatura massima</label>
+            <num-input [(value)]="params.disk_temperature"
+                       [min]="800" [max]="40000" [step]="100" [decimals]="0" unit="K">
             </num-input>
           </div>
 

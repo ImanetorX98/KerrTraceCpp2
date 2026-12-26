@@ -88,6 +88,7 @@ struct CameraParams_C {
     float sky_exposure;               // scale of that light (--sky-exposure)
     int   geo_export;                 // 1 = write GeoPixel records only (--gpu-geometry)
     int   disk_layers;                // disk hits a semi-transparent disk records (--disk-layers)
+    float disk_edge;                  // width fraction of the fading rims (--disk-edge)
 };
 
 /// Floating-point mode the shader is compiled in (audit B1, --metal-math).

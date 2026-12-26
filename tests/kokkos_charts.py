@@ -41,6 +41,20 @@ for chart in (['--ks'], ['--bl'], ['--gks', '--charge', '.2'],
                     raise RuntimeError(f'Host frame mismatch: {args}')
             print('PASS', *args, flush=True)
 
+# Fading rims are opaque in the middle: some rays stop at the disk, some go on.
+for solver in (['--ks', '--dopri5'], ['--bl', '--rk4'], ['--bl', '--semi-analytic'],
+               ['--ks', '--elliptic-closed', '--disk-blackbody']):
+    for linear in (False, True):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sharp = render(root/'sharp', solver, True, linear)
+            args = [*solver, '--disk-edge', '.25', '--disk-temperature', '7000']
+            cpu = render(root/'cpu', args, False, linear)
+            kernel = render(root/'kernel', args, True, linear)
+            if cpu != kernel or sharp == kernel:
+                raise RuntimeError(f'Fading rims mismatch or no-op: {args}, radiance={linear}')
+        print('PASS rims', *solver, 'radiance', linear, flush=True)
+
 # Opaque Blackbody exercises direct elliptic hits; translucent disks require
 # the same numerical continuation and chart as the reference tracer.
 for solver in (['--bl', '--semi-analytic'], ['--bl', '--elliptic-closed'],

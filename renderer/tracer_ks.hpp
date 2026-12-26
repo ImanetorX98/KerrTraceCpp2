@@ -48,10 +48,10 @@ static TraceResult ks_disk_result(const kt::DiskCrossing& hit, int ring_order,
     const double redshift = clamp(disk_redshift(hit.r, hit.pt, hit.pphi, g, observer_frequency), 0.0, 20.0);
     TraceResult out{Outcome::DISK_HIT, hit.r, redshift, hit.phi};
     out.ring_order = ring_order;
-    const double opacity = cp_ptr ? clamp(cp_ptr->disk_opacity, 0.0, 1.0) : 1.0;
+    const double opacity = cp_ptr ? kt::disk_alpha(hit.r, r_disk_in, r_disk_out, *cp_ptr) : 1.0;
     if (opacity < (1.0 - 1e-9)) {
         const double alpha = clamp(best_alpha, 0.0, 1.0);
-        const int layers = std::max(1, cp_ptr->disk_layers);
+        const int layers = kt::disk_layer_count(*cp_ptr);
         IntegratorControls tail_ctl = ctl;
         tail_ctl.step_init = std::max(1e-10, step_used * std::max(1e-3, 1.0 - alpha));
         if (layers >= 2) tail_ctl.step_init = std::max(1e-10, step_used);

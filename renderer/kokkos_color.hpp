@@ -99,6 +99,10 @@ struct KsShading {
             second ? p.second_redshift : p.redshift, rin, rout, mass, spin, isco, cp, flux);
     }
 
+    KOKKOS_INLINE_FUNCTION double alpha(const GeoPixel& p) const {
+        return filter.opacity(p,disk_alpha(p.r,rin,rout,cp));
+    }
+
     // Legacy RGB averages display bytes; radiance averages before tone mapping.
     KOKKOS_INLINE_FUNCTION Light filtered(const GeoPixel& p, bool bytes) const {
         return filter.average(p.r,p.phi_disk,p.fp_dr_a,p.fp_dphi_a,p.fp_dr_b,p.fp_dphi_b,
@@ -124,13 +128,13 @@ struct KsShading {
             return light_to_display(white_hole_light(p.redshift,cp),cp);
         const RGB bg = hdr ? light_to_display(sky.hdr, cp) : sky.photo;
         if (p.outcome != 1) return bg;
-        const double a = filter.opacity(p,palette_clamp(cp.disk_opacity, 0., 1.));
+        const double a = alpha(p);
         const RGB first = colour(p,false);
         if (a >= 1.-1e-9) return first;
         const RGB second = p.second_hit ? colour(p,true) : RGB{};
         auto channel = [&](double f, double s, double b) {
             if (p.second_hit) {
-                const double a2 = palette_clamp(cp.disk_opacity,0.,1.);
+                const double a2 = disk_alpha(p.second_r,rin,rout,cp);
                 b = a2*s + (1.-a2)*b;
             }
             return uint8_t(palette_clamp(a*f + (1.-a)*b, 0., 255.));
@@ -153,7 +157,7 @@ struct KsShading {
         }
         double weight = 1.;
         if (p.outcome == 1) {
-            const double a = filter.opacity(p,palette_clamp(cp.disk_opacity, 0., 1.));
+            const double a = alpha(p);
             const Light f = filter.valid(p.fp_dr_a,p.fp_dphi_a,p.fp_dr_b,p.fp_dphi_b)
                 ? filtered(p,false) : shade(p,false);
             sample.disk = {a*f.r,a*f.g,a*f.b};
@@ -161,7 +165,7 @@ struct KsShading {
             weight = 1.-a;
             if (p.second_hit) {
                 const Light s = shade(p,true);
-                const double a2 = palette_clamp(cp.disk_opacity,0.,1.);
+                const double a2 = disk_alpha(p.second_r,rin,rout,cp);
                 sample.disk.r += weight*a2*s.r;
                 sample.disk.g += weight*a2*s.g;
                 sample.disk.b += weight*a2*s.b;
@@ -236,7 +240,7 @@ inline std::vector<RGB> colorize_ks(const std::vector<GeoPixel>& geo, int w, int
         Kokkos::parallel_for("KS shading",Kokkos::RangePolicy<Exec>(exec,0,n),KOKKOS_LAMBDA(int i) {
             const auto& source = separate && rays(i).outcome == 3 ? texture_b : texture;
             const SkySample sky = source.lookup(rays(i),
-                shader.filter.opacity(rays(i),shader.cp.disk_opacity),shader.filter);
+                shader.alpha(rays(i)),shader.filter);
             auto active = shader;
             active.hdr = source.hdr != nullptr;
             if (linear) {
@@ -285,7 +289,7 @@ inline void refine_boundary_samples(const std::vector<uint32_t>& boundary, int w
                     pixel = ray.template trace<Mode>(x,y);
                 }
                 const auto background = sky.lookup(pixel,
-                    shading.filter.opacity(pixel,shading.cp.disk_opacity),shading.filter);
+                    shading.alpha(pixel),shading.filter);
                 if (linear) {
                     sum.add(shading.radiance(pixel,background),1.0/(k*k));
                 } else {

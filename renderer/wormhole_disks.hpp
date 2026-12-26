@@ -312,11 +312,7 @@ struct WormholeLayers {
         }
         // A rim that no longer shines but still blocks the light behind it draws
         // dark sheets with hard edges over the higher-order images.
-        double opacity = d.opacity;
-        if (d.edge>0) {
-            const double width = d.edge*(d.outer-d.inner);
-            opacity *= smoothstep_range(0,width,r-d.inner)*smoothstep_range(0,width,d.outer-r);
-        }
+        const double opacity = d.opacity*kt::disk_rim_fade(r,d.inner,d.outer,d.edge);
         const double w = remaining*opacity;
         light.r += w*c.r; light.g += w*c.g; light.b += w*c.b;
         remaining *= 1-opacity;

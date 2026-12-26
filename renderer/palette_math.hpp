@@ -644,6 +644,11 @@ static KT_RAY_INLINE double disk_colour_temperature(double r, double M, double g
     return 6500.0 * cp.temp_scale * ::pow(6.0*M/kt::palette_max(r, 1e-12), cp.temp_exponent) * g;
 }
 
+// The effective temperature of a thin disk follows its flux: sigma T^4 = F.
+static KT_RAY_INLINE double disk_flux_temperature(double flux, double g, const ColorParams& cp) {
+    return cp.disk_temperature * ::sqrt(::sqrt(kt::palette_max(flux, 0.0))) * g;
+}
+
 static KT_RAY_INLINE Light disk_light(double r, double red,
                        double M, double a, double r_isco, double r_disk_out,
                        const ColorParams& cp,
@@ -658,9 +663,11 @@ static KT_RAY_INLINE Light disk_light(double r, double red,
     const double red_phys = cp.temp_redshift_clamp
         ? kt::palette_clamp(red, cp.temp_redshift_floor, 5.0)
         : kt::palette_max(red, 0.0);
-    double T = disk_colour_temperature(r, M, red_phys, cp);
     const double flux = disk_flux_raw(r, r_isco, a, cp);
     const double safe_ref = kt::palette_max(1.0e-12, flux_ref);
+    double T = cp.disk_temperature > 0.0
+        ? disk_flux_temperature(flux / safe_ref, red_phys, cp)
+        : disk_colour_temperature(r, M, red_phys, cp);
     double I = flux / safe_ref;
     I = kt::palette_max(I, inner_emission_floor_value(r, r_isco, r_disk_out, cp));
     I *= doppler_luma_scale(red, cp);
@@ -710,7 +717,34 @@ static KT_RAY_INLINE RGB disk_colour(double r, double red,
 // reaches beyond the region the pixel actually sees.
 
 namespace kt {
+// Opacity of a disk whose rims fade over the fraction `edge` of its width: 1 in
+// the middle, 0 at r = rin and r = rout. A rim that no longer shines but still
+// blocks the light behind it draws dark sheets with hard edges.
+KT_RAY_INLINE double disk_rim_fade(double r, double rin, double rout, double edge) {
+    if (!(edge > 0.)) return 1.;
+    const double width = edge*(rout-rin);
+    return smoothstep_range(0,width,r-rin)*smoothstep_range(0,width,rout-r);
+}
+
+// The disk's opacity where a ray meets it. Below 1 the ray goes on behind it.
+KT_RAY_INLINE double disk_alpha(double r, double rin, double rout, const ColorParams& cp) {
+    return palette_clamp(cp.disk_opacity,0.,1.)*disk_rim_fade(r,rin,rout,cp.disk_edge);
+}
+
+KT_RAY_INLINE bool disk_translucent(const ColorParams& cp) {
+    return cp.disk_opacity < 1.-1e-9 || cp.disk_edge > 0.;
+}
+
+// How many disk hits a ray records. Behind a faded rim there may be the disk
+// again, and leaving it out would show the sky through it.
+KT_RAY_INLINE int disk_layer_count(const ColorParams& cp) {
+    const int least = cp.disk_edge > 0. ? 2 : 1;
+    return cp.disk_layers > least ? cp.disk_layers : least;
+}
+
 KT_RAY_INLINE bool disk_gap(double r, double phi, double rin, double rout, const ColorParams& cp) {
+    // An invisible rim must not use up one of the two layers.
+    if (cp.disk_edge > 0. && disk_rim_fade(r,rin,rout,cp.disk_edge) < 1e-3) return true;
     if (cp.palette == DiskPalette::STRATIFIED)
         return stratified_disk_tile_transparent(r, phi, rin, rout, cp);
     if (cp.palette == DiskPalette::INTERSTELLAR || cp.palette == DiskPalette::INTERSTELLAR_NASA)
@@ -719,7 +753,7 @@ KT_RAY_INLINE bool disk_gap(double r, double phi, double rin, double rout, const
     return false;
 }
 
-KT_RAY_INLINE Light palette_light(double rr, double pp, double red,
+KT_RAY_INLINE Light palette_light_untinted(double rr, double pp, double red,
                                   double r_disk_in, double r_disk_out, double M_bh,
                                   double a_bh, double r_isco, const ColorParams& cp, double flux_ref) {
 
@@ -733,5 +767,17 @@ KT_RAY_INLINE Light palette_light(double rr, double pp, double red,
         return disk_light_interstellar_nasa(rr, pp, red, r_disk_in, r_disk_out,
                                             r_isco, cp);
     return disk_light(rr, red, M_bh, a_bh, r_isco, r_disk_out, cp, flux_ref);
+}
+
+KT_RAY_INLINE Light palette_light(double rr, double pp, double red,
+                                  double r_disk_in, double r_disk_out, double M_bh,
+                                  double a_bh, double r_isco, const ColorParams& cp, double flux_ref) {
+    Light c = palette_light_untinted(rr, pp, red, r_disk_in, r_disk_out, M_bh, a_bh, r_isco, cp, flux_ref);
+    if (cp.disk_temperature > 0. && cp.palette != DiskPalette::BLACKBODY) {
+        const double F = disk_flux_raw(rr, r_isco, a_bh, cp)/palette_max(1e-12, flux_ref);
+        const RGB tint = blackbody(disk_flux_temperature(F, palette_max(red, 0.), cp));
+        c.r *= tint.r/255.; c.g *= tint.g/255.; c.b *= tint.b/255.;
+    }
+    return c;
 }
 } // namespace kt

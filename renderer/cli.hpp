@@ -253,6 +253,18 @@ static int run_cli(int argc, char** argv) {
         if (arg=="--disk-brightness" && i+1<argc) cli_disk_brightness = std::stod(argv[++i]);
         if (arg=="--disk-opacity" && i+1<argc) cli_disk_opacity = std::stod(argv[++i]);
         if (arg=="--disk-layers" && i+1<argc) cp.disk_layers = std::max(1, std::min(2, std::stoi(argv[++i])));
+        if (arg=="--disk-edge") {
+            cp.disk_edge = i+1<argc ? std::stod(argv[++i]) : -1;
+            if (!(cp.disk_edge>=0 && cp.disk_edge<=0.5))
+                throw std::invalid_argument("Expected --disk-edge <fraction of the disk's width, 0 to 0.5>");
+            continue;
+        }
+        if (arg=="--disk-temperature") {
+            cp.disk_temperature = i+1<argc ? std::stod(argv[++i]) : -1;
+            if (!(cp.disk_temperature==0 || (cp.disk_temperature>=800 && cp.disk_temperature<=40000)))
+                throw std::invalid_argument("Expected --disk-temperature <K of the brightest ring, 800 to 40000, or 0>");
+            continue;
+        }
         if (arg=="--disk-blackbody")    cp.palette = DiskPalette::BLACKBODY;
         if (arg=="--disk-stratified")   cp.palette = DiskPalette::STRATIFIED;
         if (arg=="--disk-interstellar") cp.palette = DiskPalette::INTERSTELLAR;
@@ -581,6 +593,10 @@ static int run_cli(int argc, char** argv) {
 
     if (wh_mouth_given && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-mouth-b requires --wormhole");
+    if ((cp.disk_edge>0 || cp.disk_temperature>0) && arg_spacetime==Spacetime::DNEG_WORMHOLE)
+        throw std::invalid_argument("--disk-edge and --disk-temperature are the black hole's: a wormhole takes --wh-disk-edge and the temperature in --wh-disk-a/b");
+    if (cp.disk_edge>0 && use_bundles)
+        throw std::invalid_argument("--disk-edge does not work with --bundles: a beam is not followed behind the disk");
     if (wh_mass>0 && (arg_spacetime!=Spacetime::DNEG_WORMHOLE || wh_teo || wh_mass>5*arg_wh_rho))
         throw std::invalid_argument("--wh-mass requires --wormhole with the DNEG metric, and at most 5 throat radii");
     if (wh_derived_flux && !wh_circular)
@@ -911,6 +927,8 @@ static int run_cli(int argc, char** argv) {
                   << " T×=" << cp.temp_scale
                   << " diskB×=" << cp.disk_brightness
                   << " diskOpacity=" << cp.disk_opacity
+                  << " diskEdge=" << cp.disk_edge
+                  << " diskT=" << cp.disk_temperature
                   << " radialProfile=" << disk_radial_profile_name(cp.radial_profile)
                   << " radialTerms={zt:" << (cp.radial_term_zero_torque ? "on" : "off")
                   << ",r3:" << (cp.radial_term_r3_decay ? "on" : "off")

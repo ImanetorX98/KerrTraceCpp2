@@ -123,7 +123,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
     // it must measure redshifts against the camera's frequency, passed in.
     const double observer_frequency = camera_frequency > 0.0
         ? camera_frequency : -s.pt * g.static_observer_ut(s.r, s.theta);
-    if (disk_layers < 0) disk_layers = cp_ptr ? std::max(1, cp_ptr->disk_layers) : 1;
+    if (disk_layers < 0) disk_layers = cp_ptr ? kt::disk_layer_count(*cp_ptr) : 1;
     double rh=g.r_horizon(), dlam=std::max(ctl.step_init, 1e-10);
     const double rh_cut = rh * 1.03;
     Vec4d fsal=Vec4d::invalid();
@@ -172,15 +172,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
                     s_prev.r, s.r, dr0, dr1, step_used, alpha);
                 if (r_hit>=r_disk_in && r_hit<=r_disk_out) {
                     const double phi_hit = s_prev.phi + alpha * (s.phi - s_prev.phi) + plane.phi_shift;
-                    bool pass_through = false;
-                    if (cp_ptr && cp_ptr->palette == DiskPalette::STRATIFIED) {
-                        pass_through = stratified_disk_tile_transparent(
-                            r_hit, phi_hit, r_disk_in, r_disk_out, *cp_ptr);
-                    } else if (cp_ptr && (cp_ptr->palette == DiskPalette::INTERSTELLAR ||
-                                          cp_ptr->palette == DiskPalette::INTERSTELLAR_NASA)) {
-                        pass_through = interstellar_disk_soft_mask(
-                            r_hit, phi_hit, r_disk_in, r_disk_out, *cp_ptr) < std::max(0.0, cp_ptr->interstellar_edge_transparency);
-                    }
+                    const bool pass_through = cp_ptr && kt::disk_gap(r_hit, phi_hit, r_disk_in, r_disk_out, *cp_ptr);
                     if (!pass_through) {
                         disk_r_hit = r_hit;
                         disk_redshift_hit = clamp(disk_redshift(r_hit, s.pt, s.pphi, g, observer_frequency), 0.0, 20.0);
@@ -218,7 +210,7 @@ static TraceResult trace_single(GeodesicState s, const KNdSMetric& g,
             TraceResult out{Outcome::DISK_HIT, disk_r_hit, disk_redshift_hit, disk_phi_hit};
             out.ring_order = crossings.count;
             const double alpha = clamp(best_alpha, 0.0, 1.0);
-            const double opacity = cp_ptr ? clamp(cp_ptr->disk_opacity, 0.0, 1.0) : 1.0;
+            const double opacity = cp_ptr ? kt::disk_alpha(disk_r_hit, r_disk_in, r_disk_out, *cp_ptr) : 1.0;
             if (opacity < (1.0 - 1e-9)) {
                 GeodesicState s_hit = s_prev;
                 s_hit.r      = s_prev.r      + alpha * (s.r      - s_prev.r);

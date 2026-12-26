@@ -109,6 +109,16 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
             (['--wh-mouth-b', '10', 'x', '0'], False, 'a mouth angle that is not a number is refused')):
         run = subprocess.run([*small, *extra], capture_output=True, text=True, timeout=60)
         check((run.returncode == 0) == good, what)
+    hole = [binary, '--custom-res', '16', '9', '--out-dir', str(root)]
+    for extra, good, what in (
+            (['--disk-edge', '.25', '--disk-temperature', '7000'], True, 'the black hole takes fading rims and a temperature'),
+            (['--disk-edge', '.7'], False, "a black hole's rims wider than the disk are refused"),
+            (['--disk-edge', 'nan'], False, 'a rim that is not a number is refused'),
+            (['--disk-temperature', '300'], False, 'a temperature below the colour ramp is refused'),
+            (['--disk-edge', '.25', '--bundles'], False, 'fading rims are refused with bundles'),
+            (['--wormhole', '--disk-edge', '.25'], False, "the black hole's rims are refused on a wormhole")):
+        run = subprocess.run([*hole, *extra], capture_output=True, text=True, timeout=60)
+        check((run.returncode == 0) == good, what)
     # The CLI must not claim a successful geometry save when the path is invalid.
     run = subprocess.run([binary, '--geo-only', '--geo-file', str(root / 'missing/frame.kgeo'),
                           '--custom-res', '4', '4', '--max-steps', '20'],
@@ -136,5 +146,8 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
     check(run.returncode == 0 and 'visibility.interstellar_edge_transparency is 0.2' in run.stderr
           and 'traced with 0.02' in run.stderr,
           'recolouring with another rim transparency names the setting')
+    run = recolor('--disk-interstellar', '--disk-edge', '0.25')
+    check(run.returncode == 0 and 'visibility.disk_edge is 0.25' in run.stderr,
+          'recolouring sharp rims as fading ones names the setting')
 
 sys.exit(bool(failures))
