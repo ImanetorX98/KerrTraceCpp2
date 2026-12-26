@@ -491,6 +491,14 @@ Con `--camera-path`, `--camera-top-speed <β>` prende la velocità dal percorso:
 punto più veloce va a β, gli altri in proporzione. È una scelta di scala, perché i
 secondi del film non sono legati alla massa. Predefinito: spento.
 
+**Sfocatura di movimento** (`--motion-blur N`, `--shutter F`): ogni fotogramma è la media
+di N istanti distribuiti su F fotogrammi (0,5 di default) attorno al suo tempo; camera,
+velocità, spin e dischi del wormhole sono ricalcolati a ogni istante. La media è in luce
+lineare come per `--camera-spp`: dopo il tone mapping, o prima con `--radiance`, che è la
+scelta fisica. Ogni istante passa per un punto diverso del pixel, quindi gli N raggi
+lisciano anche i bordi. Se la scena si sposta di molti più pixel di N durante la posa si
+vedono copie separate invece di una scia: serve N più grande.
+
 Per il buco nero l'osservatore di riferimento è quello statico, come per il resto
 della camera: nell'ergosfera non esiste e l'opzione è rifiutata. I raggi partono dalla
 camera in avanti nel tempo, cioè in un mondo a tempo invertito dove camera e disco si
