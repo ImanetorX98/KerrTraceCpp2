@@ -141,6 +141,20 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
                          capture_output=True, text=True, timeout=60)
     check(run.returncode == 0 and max(map(float, re.findall(r'v=([.0-9]+)c', run.stdout)), default=0) == .5,
           "the fastest point of the path has the speed asked for")
+    # Motion blur: one instant is the plain frame; more are the mean of the scene while the shutter is open.
+    def orbit(name, *extra):
+        folder = root / name
+        run = subprocess.run([binary, '--anim', '--frames', '3', '--phi-end', '30', '--no-encode', '--custom-res', '32',
+                              '18', '--bg', str(chart), '--fov', '70', '--frames-dir', str(folder), *extra],
+                             capture_output=True, text=True, timeout=60)
+        return [p.read_bytes() for p in sorted(folder.glob('*.png'))] if run.returncode == 0 else []
+    chart = root / 'chart.ppm'
+    chart.write_bytes(b'P6 64 32 255\n' + b''.join(bytes([255 * (x // 2 % 2)] * 3) for _ in range(32) for x in range(64)))
+    plain = orbit('sharp')
+    check(len(plain) == 3 and orbit('one', '--motion-blur', '1') == plain, 'motion blur with one instant changes nothing')
+    blurred = orbit('blurred', '--motion-blur', '8')
+    check(len(blurred) == 3 and all(a != b for a, b in zip(blurred, plain)), 'motion blur changes the frames')
+    check(orbit('wide', '--motion-blur', '8', '--shutter', '1') not in ([], blurred), 'the shutter sets the length of the blur')
     # The geometry of a moving camera carries its Doppler factor: recoloured, it is the direct render.
     sky = root / 'sky.ppm'
     sky.write_bytes(b'P6 4 2 255\n' + bytes([90, 120, 150] * 8))
@@ -163,7 +177,9 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
             (['--wormhole', '--camera-velocity', '-.8', '.8', '0'], 'a camera faster than light is refused'),
             (['--camera-velocity', '0', '0', '.5', '--r-obs', '1.9', '--a', '.9', '--theta', '90'],
              'a moving camera in the ergosphere is refused'),
-            (['--wh-camera', 'carried'], 'a carried camera without a wormhole is refused')):
+            (['--wh-camera', 'carried'], 'a carried camera without a wormhole is refused'),
+            (['--anim', '--shutter', '.5'], 'a shutter without motion blur is refused'),
+            (['--anim', '--motion-blur', '0'], 'motion blur without instants is refused')):
         run = subprocess.run([*hole, '--no-encode', '--frames-dir', str(steps), *extra],
                              capture_output=True, text=True, timeout=60)
         check(run.returncode != 0, what)

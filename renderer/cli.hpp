@@ -6,6 +6,7 @@
 
 #include "provenance.hpp"
 #include "camera_path.hpp"
+#include "motion_blur.hpp"
 #include "../tools/kgeo_npy.hpp"
 
 // ── File I/O ──────────────────────────────────────────────────
@@ -128,6 +129,8 @@ static int run_cli(int argc, char** argv) {
     std::string anim_output, anim_frames_dir, camera_path_file;
     bool anim_frames_given=false, wh_carried=false;
     double camera_beta[3]{}, camera_top_speed=0;
+    int blur_samples=0;       // --motion-blur; 0: not given
+    double shutter=-1;        // --shutter, in frames
     std::string arg_out_dir;   // --out-dir
 
     std::optional<double> anim_theta_start, anim_theta_end;
@@ -474,6 +477,19 @@ static int run_cli(int argc, char** argv) {
                 throw std::invalid_argument("Expected --camera-top-speed <fraction of c, 0 to 0.99>");
             continue;
         }
+        if (arg=="--motion-blur" || arg=="--shutter") {
+            const bool samples = arg=="--motion-blur";
+            const std::string token = ++i<argc ? argv[i] : "";
+            size_t used=0;
+            double value=0;
+            try { value=std::stod(token,&used); } catch (const std::exception&) { used=0; }
+            const bool ok = used!=0 && used==token.size() && (samples ? value>=1 && value<=1024 && value==std::floor(value)
+                                                                      : value>0 && value<=1);
+            if (!ok) throw std::invalid_argument(samples ? "Expected --motion-blur <instants per frame, 1 to 1024>"
+                                                         : "Expected --shutter <open fraction of a frame, above 0 and at most 1>");
+            if (samples) blur_samples=int(value); else shutter=value;
+            continue;
+        }
         if (arg=="--camera-path") {
             if (++i>=argc) throw std::invalid_argument("Expected --camera-path <file>");
             camera_path_file = argv[i];
@@ -636,6 +652,11 @@ static int run_cli(int argc, char** argv) {
     if (camera_moves && arg_spacetime==Spacetime::DNEG_WORMHOLE
         && (geo_only || !geo_file.empty() || !npy_prefix.empty()))
         throw std::invalid_argument("A moving camera at a wormhole has no geometry export");
+    if (blur_samples>0 && !anim_mode)
+        throw std::invalid_argument("--motion-blur is for animations: --anim or --camera-path");
+    if (shutter>0 && blur_samples<2)
+        throw std::invalid_argument("--shutter requires --motion-blur with at least 2 instants");
+    if (shutter<0) shutter=0.5;
     if (camera_top_speed>0 && camera_path_file.empty())
         throw std::invalid_argument("--camera-top-speed requires --camera-path; use --camera-velocity for one frame");
     if (camera_moves && camera_top_speed==0 && !camera_path_file.empty())
@@ -1156,6 +1177,7 @@ static int run_cli(int argc, char** argv) {
     if (a_start!=a_end)              tag_ss<<"_a"<<a_start<<"-"<<a_end;
     tag_ss<<"_"<<mode_backend_tag;
     tag_ss<<"_"<<anim_frames<<"f"<<anim_fps<<"fps";
+    if (blur_samples>1)              tag_ss<<"_blur"<<blur_samples;
     std::string anim_tag=tag_ss.str();
 
     std::string frames_dir = anim_frames_dir.empty()
@@ -1184,16 +1206,11 @@ static int run_cli(int argc, char** argv) {
     double t_total=get_time();
     int rendered=0, skipped=0;
 
-    for (int frame=0; frame<anim_frames; ++frame) {
-        char fname[512];
-        std::snprintf(fname,sizeof(fname),"%s/frame_%05d.png",frames_dir.c_str(),frame);
-        if (anim_resume) {
-            std::ifstream test(fname);
-            if (test.good()) { ++skipped; continue; }
-        }
-
-        double phase=(anim_frames==1)?0.0:(double)frame/(anim_frames-1);
-        double t=anim_ease?smooth_step(phase):phase;
+    // The scene at a time in frames, not only at whole ones: the shutter of
+    // --motion-blur opens before a frame and closes after it.
+    const auto frame_at=[&](double frame) {
+        const double phase=(anim_frames==1)?0.0:std::clamp(frame/(anim_frames-1),0.0,1.0);
+        const double t=anim_ease?smooth_step(phase):phase;
 
         FrameParams fp = base_frame;
         fp.a        = a_start       +(a_end       -a_start)       *t;
@@ -1217,7 +1234,19 @@ static int run_cli(int argc, char** argv) {
                      : lerp_angle(phi_start,phi_end,t);
         }
 
-        fp.wh_time = double(frame)/std::max(1,anim_fps);
+        fp.wh_time = frame/std::max(1,anim_fps);
+        return fp;
+    };
+
+    for (int frame=0; frame<anim_frames; ++frame) {
+        char fname[512];
+        std::snprintf(fname,sizeof(fname),"%s/frame_%05d.png",frames_dir.c_str(),frame);
+        if (anim_resume) {
+            std::ifstream test(fname);
+            if (test.good()) { ++skipped; continue; }
+        }
+
+        const FrameParams fp = frame_at(frame);
         double t_frame=get_time();
         std::cout<<"Frame "<<(frame+1)<<"/"<<anim_frames
                  <<"  θ="<<std::fixed<<std::setprecision(1)<<fp.theta
@@ -1229,7 +1258,7 @@ static int run_cli(int argc, char** argv) {
             <<std::hypot(fp.camera_beta[0],fp.camera_beta[1],fp.camera_beta[2])<<"c";
         std::cout<<" ...\n"<<std::flush;
 
-        auto image=render_image(W, H, fp, bg, options);
+        auto image=render_open_shutter(blur_samples, shutter, frame, frame_at, W, H, bg, options);
         std::cout << "Backend used: " << last_render_backend << "\n";
         write_png(fname,image,W,H);
 
