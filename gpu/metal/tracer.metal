@@ -137,6 +137,8 @@ struct CameraParams {
     int   geo_export;                 // 1 = write GeoPixel records only (--gpu-geometry)
     int   disk_layers;                // disk hits a semi-transparent disk records (--disk-layers)
     float disk_edge;                  // width fraction of the fading rims (--disk-edge)
+    float velocity_r, velocity_theta, velocity_phi;   // the camera's, see kt::RayCamera
+    float camera_doppler;             // set per pixel by the shader (move_camera)
 };
 
 struct RenderParams {
@@ -2336,7 +2338,7 @@ static uint32_t disk_color_abgr(float r_hit, float phi_hit,
         return pack8(order_colors[n] - 0.5f);
     }
     // The light before the tone map (for --radiance), and the colour from it.
-    light = disk_light_shaded(r_hit, phi_hit, redshift, M, a, r_isco, r_disk_out, cp, cells);
+    light = disk_light_shaded(r_hit, phi_hit, redshift*cp.camera_doppler, M, a, r_isco, r_disk_out, cp, cells);
     const float exposure = max(cp.exposure, 0.0f);
     const float gamma = max(cp.gamma, 1e-6f);
     const uint32_t shaded = pack_abgr(tonemap_ch(light.x, exposure, gamma),
@@ -2351,6 +2353,26 @@ static uint32_t disk_color_abgr(float r_hit, float phi_hit,
     const float tl  = 0.2126f*t.x + 0.7152f*t.y + 0.0722f*t.z;
     const float sm = 0.85f;
     return pack8((1.0f - sm)*float3(r8, g8, b8) + sm*t*lum/tl);
+}
+
+// kt::camera_boost and sky_doppler_gain of the CPU. The angles become those in which
+// the static observer beside the camera looks; returns the frequency the camera
+// sees over that observer's.
+static float move_camera(CameraParams cp, thread float& alpha, thread float& beta) {
+    const float3 v(cp.velocity_r, cp.velocity_theta, cp.velocity_phi);
+    const float v2 = dot(v, v);
+    if (!(v2 > 0.0f)) return 1.0f;
+    const float3 seen(-cos(alpha)*cos(beta), -sin(beta), -sin(alpha)*cos(beta));
+    const float gamma = 1.0f/sqrt(1.0f - v2), along = dot(v, seen);
+    const float doppler = 1.0f/(gamma*(1.0f - along));
+    const float3 n = normalize((seen + (gamma*gamma/(gamma + 1.0f)*along - gamma)*v)*doppler);
+    alpha = atan2(-n.z, -n.x);
+    beta  = atan2(-n.y, length(n.xz));
+    return doppler;
+}
+static float3 sky_doppler_gain(float doppler) {
+    const float3 x(3.6287f, 4.0246f, 4.7602f);
+    return (exp(x) - 1.0f)/(exp(x/doppler) - 1.0f);
 }
 
 // Escapes: the background, or the flat sky of the ring-order view.
@@ -3066,15 +3088,21 @@ static float4 sky_pixel(texture2d<float, access::sample> bg_tex, sampler bg_samp
                         float theta, float phi, CameraParams cp, thread PixelLight& pl) {
     if (cp.sky_hdr != 0 && cp.ring_order_view == 0) {
         const float3 L = max(cp.sky_exposure, 0.0f) *
-                         sample_background(bg_tex, bg_samp, theta, phi, cp.bg_mirror).rgb;
+                         sample_background(bg_tex, bg_samp, theta, phi, cp.bg_mirror).rgb *
+                         (cp.camera_doppler == 1.0f ? float3(1.0f) : sky_doppler_gain(cp.camera_doppler));
         pl.disk = L;
         pl.sky = float3(0.0f);
         const float e = max(cp.exposure, 0.0f), g = max(cp.gamma, 1e-6f);
         return float4(tonemap_ch(L.x, e, g), tonemap_ch(L.y, e, g), tonemap_ch(L.z, e, g), 1.0f);
     }
     const float4 c = clamp(sky_colour(bg_tex, bg_samp, theta, phi, cp), 0.0f, 1.0f);
-    pl.sky = pow(c.rgb, float3(max(cp.gamma, 1e-6f)));
-    return c;
+    const float g = max(cp.gamma, 1e-6f);
+    pl.sky = pow(c.rgb, float3(g));
+    if (cp.camera_doppler == 1.0f || cp.ring_order_view != 0) return c;
+    // From the 8-bit colour, as the CPU does: the gain would magnify the difference.
+    pl.sky = pow(floor(c.rgb*255.0f)/255.0f, float3(g)) * sky_doppler_gain(cp.camera_doppler);
+    // Rounded as on the CPU, plus a hair for the packers, which truncate.
+    return float4((round(255.0f*pow(clamp(pl.sky, 0.0f, 1.0f), float3(1.0f/g))) + 0.1f)/255.0f, 1.0f);
 }
 
 // ── Main compute implementation (shared by all entry kernels) ─
@@ -3105,8 +3133,9 @@ static inline void trace_pixel_impl(
     const int span = max(width - 1, 1);
     const float pxf = float(px) + cp.pixel_offset_x;
     const float pyf = float(py) + cp.pixel_offset_y;
-    const float alpha = cp.fov_h*(pxf - 0.5f*(width-1))  / float(span);
-    const float beta  = cp.fov_h*(0.5f*(height-1) - pyf) / float(span);
+    float alpha = cp.fov_h*(pxf - 0.5f*(width-1))  / float(span);
+    float beta  = cp.fov_h*(0.5f*(height-1) - pyf) / float(span);
+    cp.camera_doppler = move_camera(cp, alpha, beta);
 
     // ── Ray-bundle mode (GPU native, standard solver; BL and KS) ─
     const bool bundle_chart_ok = (cp.chart == 0) || (cp.chart == 1 && abs(L) <= 1e-8f);
@@ -3585,8 +3614,9 @@ kernel void trace_pixel_geometry(
     const int span = max(width - 1, 1);
     const float pxf = float(px) + cp.pixel_offset_x;
     const float pyf = float(py) + cp.pixel_offset_y;
-    const float alpha = cp.fov_h*(pxf - 0.5f*(width-1))  / float(span);
-    const float beta  = cp.fov_h*(0.5f*(height-1) - pyf) / float(span);
+    float alpha = cp.fov_h*(pxf - 0.5f*(width-1))  / float(span);
+    float beta  = cp.fov_h*(0.5f*(height-1) - pyf) / float(span);
+    (void)move_camera(cp, alpha, beta);   // the host multiplies the redshifts, see apply_camera_doppler
     // A semi-transparent disk: record one hit, or two, and go on through it.
     DiskLayers lay{};
     lay.layers = cp.disk_opacity < 1.0f - 1e-6f || cp.disk_edge > 0.0f ? max(cp.disk_layers, 1) : 0;

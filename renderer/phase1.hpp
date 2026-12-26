@@ -11,6 +11,32 @@
 #include "kokkos_rays.hpp"
 #endif
 
+static Camera frame_camera(const FrameParams& fp, const KNdSMetric& g, int W, int H) {
+    Camera cam(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H);
+    std::copy_n(fp.camera_beta, 3, cam.velocity);
+    if (fp.camera_moves() && !std::isfinite(g.static_observer_ut(cam.r_obs, cam.theta_obs)))
+        throw std::invalid_argument("The camera's velocity is measured by an observer at rest, and nothing"
+                                    " is at rest where the camera is: move it out of the ergosphere");
+    return cam;
+}
+
+// The tracers measure frequencies as the static observer; the camera's own motion
+// multiplies them all by the same factor, whatever the ray met.
+static void apply_camera_doppler(std::vector<GeoPixel>& pixels, const Camera& cam, int W,
+                                 double offset_x, double offset_y,
+                                 const std::vector<uint32_t>* only_pixels = nullptr) {
+    if (cam.velocity[0] == 0 && cam.velocity[1] == 0 && cam.velocity[2] == 0) return;
+    const kt::RayCamera ray_camera = cam.ray_camera();
+    for (size_t i = 0; i < pixels.size(); ++i) {
+        const size_t flat = only_pixels ? (*only_pixels)[i] : i;
+        const double d = ray_camera.doppler(double(flat % size_t(W)) + offset_x,
+                                            double(flat / size_t(W)) + offset_y);
+        pixels[i].redshift = float(pixels[i].redshift*d);
+        pixels[i].second_redshift = float(pixels[i].second_redshift*d);
+        set_camera_doppler(pixels[i], d);
+    }
+}
+
 // ── Phase 1: trace all geodesics → GeoPixel buffer ───────────
 static std::vector<GeoPixel> trace_geodesics(
     int W, int H,
@@ -105,11 +131,7 @@ static std::vector<GeoPixel> trace_geodesics(
     const double r_isco   = g.r_isco();
     if (!std::isfinite(r_isco) || !(r_isco > 0.0))
         throw std::runtime_error("No stable corotating ISCO for these metric parameters");
-    Camera cam(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H);
-    std::copy_n(fp.camera_beta, 3, cam.velocity);
-    if (fp.camera_moves() && !std::isfinite(g.static_observer_ut(cam.r_obs, cam.theta_obs)))
-        throw std::invalid_argument("The camera's velocity is measured by an observer at rest, and nothing"
-                                    " is at rest where the camera is: move it out of the ergosphere");
+    const Camera cam = frame_camera(fp, g, W, H);
     const double r_disk_in  = r_isco;
     const double r_disk_out = fp.disk_out;
     const double r_escape   = cam.r_obs * 1.05;
@@ -175,23 +197,12 @@ static std::vector<GeoPixel> trace_geodesics(
         : solver_sel.effective == RaySolverMode::SEMI_ANALYTIC
             ? PixelTracer{SeparablePixelTracer{setup}}
             : PixelTracer{BlPixelTracer{setup, intg}};
-    // The tracers measure frequencies as the static observer; the camera's own
-    // motion multiplies them all by the same factor, whatever the ray met.
-    const auto seen_moving = [&](std::vector<GeoPixel> pixels) {
-        if (!fp.camera_moves()) return pixels;
-        const kt::RayCamera ray_camera = cam.ray_camera();
-        for (size_t i = 0; i < pixels.size(); ++i) {
-            const size_t flat = only_pixels ? (*only_pixels)[i] : i;
-            const double d = ray_camera.doppler(double(flat % size_t(W)) + pixel_offset_x,
-                                                double(flat / size_t(W)) + pixel_offset_y);
-            pixels[i].redshift = float(pixels[i].redshift*d);
-            pixels[i].second_redshift = float(pixels[i].second_redshift*d);
-            set_camera_doppler(pixels[i], d);
-        }
-        return pixels;
-    };
     // A pixel list (ring refinement) gets its pixels only: no edge resampling.
-    if (only_pixels) return seen_moving(trace_pixel_list(W, tracer, *only_pixels));
+    if (only_pixels) {
+        auto pixels = trace_pixel_list(W, tracer, *only_pixels);
+        apply_camera_doppler(pixels, cam, W, pixel_offset_x, pixel_offset_y, only_pixels);
+        return pixels;
+    }
     std::vector<GeoPixel> geo = trace_frame(W, H, tracer);
 
     // ── Edge resampling: A.3.1's own remedy ──────────────────────────────
@@ -333,5 +344,6 @@ static std::vector<GeoPixel> trace_geodesics(
     }
 
     if (track_elliptic_fallbacks) elliptic_stats.report();
-    return seen_moving(std::move(geo));
+    apply_camera_doppler(geo, cam, W, pixel_offset_x, pixel_offset_y);
+    return geo;
 }

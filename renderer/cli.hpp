@@ -631,8 +631,8 @@ static int run_cli(int argc, char** argv) {
     if (wh_carried && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-camera requires --wormhole");
     const bool camera_moves = camera_top_speed>0 || camera_beta[0]!=0 || camera_beta[1]!=0 || camera_beta[2]!=0;
-    if (camera_moves && (int_ctl.kokkos_rays || cp.gpu_geometry))
-        throw std::invalid_argument("A moving camera is traced on the CPU, without --kokkos-rays or --gpu-geometry");
+    if (camera_moves && int_ctl.kokkos_rays)
+        throw std::invalid_argument("A moving camera does not work with --kokkos-rays");
     if (camera_moves && arg_spacetime==Spacetime::DNEG_WORMHOLE
         && (geo_only || !geo_file.empty() || !npy_prefix.empty()))
         throw std::invalid_argument("A moving camera at a wormhole has no geometry export");

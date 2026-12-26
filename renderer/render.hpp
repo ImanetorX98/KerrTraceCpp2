@@ -507,7 +507,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
         const double r_isco = g.r_isco();
         const double flux_ref = disk_flux_reference(r_isco, fp.disk_out,
                                                        disk_orbit_spin(fp.a, cp.disk_sense), cp);
-        Camera cam(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H);
+        const Camera cam = frame_camera(fp, g, W, H);
         // --radiance on the GPU: the shader also writes each pixel's light.
         const bool radiance_on = cp.radiance && !cp.ring_order_view && !cp.ring_tint && !gpu_geometry;
         KNdSParams_C kpc{(float)M_bh,(float)fp.a,(float)Q_bh,(float)Lam,
@@ -576,7 +576,8 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
                            (float)bg.sky_exposure,
                            gpu_geometry ? 1 : 0,
                            kt::disk_layer_count(cp),
-                           (float)cp.disk_edge};
+                           (float)cp.disk_edge,
+                           (float)cam.velocity[0], (float)cam.velocity[1], (float)cam.velocity[2], 1.0f};
         const uint8_t* bg_ptr = bg.px.empty() ? nullptr : bg.px.data();
         const int bg_w = bg.px.empty() ? 0 : bg.w;
         const int bg_h = bg.px.empty() ? 0 : bg.h;
@@ -593,6 +594,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
                     throw std::runtime_error("Metal returned an incomplete geometry buffer");
                 std::vector<GeoPixel> geo(size_t(W) * size_t(H));
                 std::memcpy(geo.data(), words.data(), words.size() * sizeof(uint32_t));
+                apply_camera_doppler(geo, cam, W, pixel_offset_x, pixel_offset_y);
                 const KGeoMeta meta{(uint32_t)W, (uint32_t)H, M_bh, fp.a, Q_bh, Lam,
                                     r_isco, r_isco, fp.disk_out, fp.theta, fp.phi, fp.r_obs};
                 auto image = colorize_and_refine(geo, W, H, fp, use_bundles, solver_mode, chart,
