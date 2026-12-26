@@ -228,7 +228,7 @@ da rimbalzo quantistico), Eardley 1974 (instabilità).
 Metrica di James, von Tunzelmann, Franklin & Thorne (2015), "Visualizing
 Interstellar's Wormhole" (arXiv:1502.03809): Morris–Thorne statico con Φ = 0,
 generalizzazione del wormhole di Ellis. Formule, parametri (ρ, a, M_lens) e
-Hamiltoniana in `wormhole_metric.hpp`. Dischi, massa e varianti rotanti: sotto. Solo CPU e Kokkos.
+Hamiltoniana in `wormhole_metric.hpp`. Dischi, massa e varianti rotanti: sotto. CPU, Metal (DNEG) e Kokkos.
 
 ### Solver alternativi per Kerr puro (Q = 0, Λ = 0)
 - `--semi-analytic`: potenziali separati R(r), Θ(θ) in tempo di Mino, al secondo
@@ -326,8 +326,8 @@ fino a 0,9, camere a 15, 1,5 e −0,7 ρ e 57°–100°):
 - **Modello**: b = ρ e ω = 2J/r³ sono fissati (l'esempio di Teo, non una
   famiglia); lo spin è limitato a [−1, 1] per scelta applicativa. Non è derivato
   da una sorgente di materia né studiato per stabilità.
-- **Backend**: CPU e Kokkos. Metal e CUDA standard non hanno il wormhole e
-  ripiegano sulla CPU.
+- **Backend**: CPU e Kokkos. Metal ha solo il wormhole DNEG, CUDA standard nessuno
+  dei due: ripiegano sulla CPU.
 
 Confronto CPU/Kokkos con Pillow, sfondi 3 e 5 e camera a 15:
 
@@ -335,7 +335,7 @@ Confronto CPU/Kokkos con Pillow, sfondi 3 e 5 e camera a 15:
 OMP_NUM_THREADS=4 python3 tools/benchmark_kokkos.py ./build-kokkos-openmp/app/kerr_tracer --teo --backend OpenMP --size 1280 720 --runs 3
 ```
 
-### Dischi del wormhole (CPU)
+### Dischi del wormhole (CPU; raggi anche su Metal con DNEG)
 
 In Scene > Wormhole, "Dischi di accrescimento" offre Nessuno, Solo A
 (ℓ positivo), Solo B (ℓ negativo), Entrambi. Le etichette A/B non seguono
@@ -426,7 +426,7 @@ L'equazione (tφ) senza correnti di materia, (r⁴ω′/N)′ = 0, dà per ogni 
 ω′ = −6JN/r⁴, con ω = 0 lontano in A e ω = ω_B lontano in B.
 
 ω(ℓ) è tabulata. Come per Φ, è una scelta esplicita: r(ℓ) e N restano quelli del
-wormhole fermo, senza le correzioni di ordine J². Solo CPU.
+wormhole fermo, senza le correzioni di ordine J². CPU e Metal.
 
 **Validità: solo rotazione lenta.** Le correzioni trascurate sono dell'ordine di
 (ωr/N)², il quadrato della velocità di trascinamento. Con massa 1,2, ρ = 1 e lensing
@@ -475,7 +475,7 @@ indietro. Oltre la gola la sua immagine è quella statica con look 180 − look,
 specchiata. `kerrtrace.camera_path` controlla continuità e corrispondenza.
 Senza le opzioni qui sotto la camera è ferma in ogni fotogramma.
 
-**Velocità della camera** (wormhole su CPU; buco nero su CPU e Metal). `--camera-velocity <r> <theta> <phi>` dà a
+**Velocità della camera** (CPU e Metal; il wormhole di Teo solo CPU). `--camera-velocity <r> <theta> <phi>` dà a
 un fotogramma la velocità β rispetto all'osservatore locale fermo (a momento angolare
 nullo se c'è rotazione), in unità di c. Con n′ la direzione guardata dalla camera:
 

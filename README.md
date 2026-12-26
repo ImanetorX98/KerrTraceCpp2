@@ -296,7 +296,7 @@ Useful flags:
 - `--camera-path FILE` (animation along keyframes: a header line naming the
   columns `t` and any of `r theta phi look fov`, then one keyframe per line;
   see `assets/paths/wormhole_crossing.path`, which goes through the wormhole)
-- `--camera-velocity R THETA PHI` (CPU, and Metal for the black hole: a camera moving at this
+- `--camera-velocity R THETA PHI` (CPU and Metal: a camera moving at this
   velocity, in units of c; aberration and Doppler) and `--camera-top-speed B` (the
   same along a `--camera-path`, whose fastest point moves at B)
 - `--wh-camera carried` (still frames past the throat, `--r-obs` < 0, as seen by

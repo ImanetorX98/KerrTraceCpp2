@@ -458,20 +458,33 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
         return out;
     }
 
+    const BackendRequest backend_rq{fp.spacetime, chart, solver_mode, intg, use_bundles,
+                                    Q_bh, Lam, gpu_fp64, geo_out != nullptr, fp.camera_moves(), fp.wh_teo};
+    const bool wormhole_on_metal = !ctl.kokkos_rays && metal_wormhole(backend_rq);
     if (fp.spacetime==Spacetime::DNEG_WORMHOLE &&
         (fp.wh_disks[0].enabled || fp.wh_disks[1].enabled || fp.camera_moves())) {
         if (ctl.kokkos_rays || geo_out)
             throw std::invalid_argument("Wormhole disks and a moving camera require CPU rendering without geometry export");
-        return render_wormhole_disks(W,H,fp,ctl,pixel_offset_x,pixel_offset_y,bg,bg_b,cp,light_out);
+        if (!wormhole_on_metal)
+            return render_wormhole_disks(W,H,fp,ctl,pixel_offset_x,pixel_offset_y,bg,bg_b,cp,light_out);
     }
+#if defined(USE_METAL)
+    if (wormhole_on_metal) {
+        try {
+            auto image = render_wormhole_disks(W,H,fp,ctl,pixel_offset_x,pixel_offset_y,bg,bg_b,cp,light_out,true);
+            last_render_backend = "gpu-metal";
+            return image;
+        } catch (const std::exception& error) {
+            std::cerr << "Info: Metal failed (" << error.what() << "); using CPU.\n";
+            return render_wormhole_disks(W,H,fp,ctl,pixel_offset_x,pixel_offset_y,bg,bg_b,cp,light_out);
+        }
+    }
+#endif
     (void)metal_kernel_mode;
     (void)intersection_mode;
     (void)gpu_fp64;
     (void)elliptic_fallback_black;
     (void)anti_fireflies;
-    const BackendRequest backend_rq{fp.spacetime, chart, solver_mode, intg, use_bundles,
-                                    Q_bh, Lam, gpu_fp64, geo_out != nullptr, fp.camera_moves()};
-    (void)backend_rq;
 #if defined(USE_METAL)
     const MetalPlan plan = plan_metal(backend_rq, cp);
     const CoordinateChart chart_gpu = plan.chart;

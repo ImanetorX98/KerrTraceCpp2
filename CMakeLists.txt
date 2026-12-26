@@ -101,6 +101,8 @@ if(USE_METAL)
     # Copy the .metal shader next to the binary so the renderer can find it
     configure_file(gpu/metal/tracer.metal
                    ${CMAKE_BINARY_DIR}/tracer.metal COPYONLY)
+    configure_file(gpu/metal/wormhole.metal
+                   ${CMAKE_BINARY_DIR}/wormhole.metal COPYONLY)
     message(STATUS "Metal GPU backend enabled")
 endif()
 
@@ -227,6 +229,8 @@ if(APPLE AND NOT USE_METAL)
     add_executable(kerr_tracer_metal main.cpp gpu/metal/metal_renderer.mm)
     configure_file(gpu/metal/tracer.metal
                    ${CMAKE_BINARY_DIR}/tracer.metal COPYONLY)
+    configure_file(gpu/metal/wormhole.metal
+                   ${CMAKE_BINARY_DIR}/wormhole.metal COPYONLY)
     target_include_directories(kerr_tracer_metal PRIVATE ${CMAKE_SOURCE_DIR})
     target_compile_definitions(kerr_tracer_metal PRIVATE
         USE_METAL
@@ -284,7 +288,7 @@ if(TARGET kerr_tracer_metal)
     install(TARGETS kerr_tracer_metal RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 if(APPLE)
-    install(FILES gpu/metal/tracer.metal DESTINATION ${CMAKE_INSTALL_DATADIR}/kerrtrace)
+    install(FILES gpu/metal/tracer.metal gpu/metal/wormhole.metal DESTINATION ${CMAKE_INSTALL_DATADIR}/kerrtrace)
 endif()
 install(FILES LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR})
 
@@ -454,6 +458,14 @@ if(BUILD_TESTING)
             "-framework Metal" "-framework Foundation" "-framework CoreGraphics")
         add_test(NAME kerrtrace.metal_velocity COMMAND kerrtrace_metal_velocity_test)
         set_tests_properties(kerrtrace.metal_velocity PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+        add_executable(kerrtrace_metal_wormhole_test tests/metal_wormhole_regression.mm
+            gpu/metal/metal_renderer.mm)
+        target_compile_definitions(kerrtrace_metal_wormhole_test PRIVATE USE_METAL)
+        target_compile_options(kerrtrace_metal_wormhole_test PRIVATE -O2 -Wno-unused-function)
+        target_link_libraries(kerrtrace_metal_wormhole_test PRIVATE
+            "-framework Metal" "-framework Foundation" "-framework CoreGraphics")
+        add_test(NAME kerrtrace.metal_wormhole COMMAND kerrtrace_metal_wormhole_test)
+        set_tests_properties(kerrtrace.metal_wormhole PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
         add_executable(kerrtrace_metal_math_test tests/metal_math_regression.mm
             gpu/metal/metal_renderer.mm)
         target_compile_definitions(kerrtrace_metal_math_test PRIVATE USE_METAL)

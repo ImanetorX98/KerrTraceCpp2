@@ -668,7 +668,7 @@ static int run_cli(int argc, char** argv) {
     for (const auto& disk:wh_disks) if (disk.enabled) {
         if (arg_spacetime!=Spacetime::DNEG_WORMHOLE || int_ctl.kokkos_rays ||
             geo_only || !geo_file.empty() || !npy_prefix.empty() || cp.gpu_geometry)
-            throw std::invalid_argument("Wormhole disks require --wormhole on CPU without geometry export");
+            throw std::invalid_argument("Wormhole disks require --wormhole, without --kokkos-rays or geometry export");
         if (!(arg_wh_rho>0 && disk.inner>arg_wh_rho && disk.outer>disk.inner))
             throw std::invalid_argument("Expected throat < inner radius < outer radius");
     }
@@ -827,7 +827,7 @@ static int run_cli(int argc, char** argv) {
         return eff;
     };
     BackendRequest backend_request{arg_spacetime, chart, solver_mode, intg, use_bundles,
-                                         Q_bh, Lam, gpu_fp64, geo_only || !geo_file.empty() || !npy_prefix.empty(), camera_moves};
+                                         Q_bh, Lam, gpu_fp64, geo_only || !geo_file.empty() || !npy_prefix.empty(), camera_moves, wh_teo};
     // Plan first: a CPU default must never disqualify an eligible GPU.
     if (arg_spacetime == Spacetime::KNDS && chart == CoordinateChart::KS &&
         solver_mode == RaySolverMode::STANDARD && !use_bundles &&

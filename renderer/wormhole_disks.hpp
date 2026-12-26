@@ -329,21 +329,109 @@ static WormholeMaterial wormhole_screen_material(const FrameParams& fp, const Dn
     return WormholeMaterial(d,p,side);
 }
 
+#if defined(USE_METAL)
+// The rays of a DNEG frame on the GPU, a band of rows at a time. It reports where
+// each ray met a disk and where it ended; the colours stay here.
+struct WormholeGpu {
+    static constexpr int band_pixels = 1 << 18;   // a command well inside the GPU watchdog
+    WormholeParams_C params{};
+    std::vector<float> drag;
+    std::vector<WormholeStart_C> starts;
+    const WormholePath_C* paths = nullptr;
+
+    WormholeGpu(const WormholePixelTracer& t, const WormholeMaterial* sides) {
+        const DnegParams& p = t.dp;
+        params = {float(p.rho), float(p.a), float(p.M_lens), float(p.mass), 0, 0, 1, 1, 0,
+                  float(t.cam.l_obs), float(t.escape_radius),
+                  // FP32 cannot do better than 1e-6; the CPU traces a ray that takes too long.
+                  float(std::max(1e-6,t.ctl.tol)), float(std::max(1e-6,t.ctl.step_init)),
+                  t.ctl.max_steps>0 ? std::min(t.ctl.max_steps,2000) : 2000, {}};
+        if (p.drag) {
+            params.J = float(p.drag->J); params.far_b = float(p.drag->far_b);
+            params.scale = float(p.drag->scale); params.dx = float(p.drag->dx);
+            params.drag_n = p.drag->n;
+            for (int i=0;i<=p.drag->n;++i) {
+                drag.push_back(float(p.drag->w[i]));
+                drag.push_back(float(p.drag->dw[i]));
+            }
+        }
+        for (int side=0;side<2;++side) {
+            const auto& m = sides[side];
+            // Through the gaps of a texture the ray goes on: only the CPU knows them.
+            const bool gaps = m.disk.palette!=DiskPalette::BLACKBODY;
+            params.disk[side] = {float(m.disk.inner), float(m.disk.outer), float(m.disk.edge),
+                                 gaps ? 0.f : float(m.disk.opacity), float(m.plane.m[2]), float(m.plane.m[5]),
+                                 float(m.plane.m[8]), m.disk.enabled && m.disk.opacity>0};
+        }
+    }
+    void set(size_t i, const WormholeState& s, const DnegParams& p) {
+        const DnegRay ray(s,p);
+        starts[i] = {float(s.p_l), float(ray.E), float(ray.L), float(ray.phi0), float(ray.st), float(ray.ct),
+                     float(ray.K), float(ray.q), float(ray.e_theta), float(ray.e_phi)};
+    }
+    /// Shades the path of ray i as trace_dneg_path does; false: the CPU must trace it.
+    bool follow(size_t i, const WormholeState& start, const DnegParams& p,
+                WormholeLayers& layers, TraceResult& result) const {
+        const WormholePath_C& path = paths[i];
+        if (path.outcome==3) return false;
+        for (int k=0;k<path.hits;++k) {
+            const auto& h = path.hit[k];
+            const WormholeState at{h.l,h.theta,h.phi,0,h.p_theta,start.E,start.L,h.phi};
+            if (layers.shade(h.l<0,at,p)) { result = {Outcome::DISK_HIT,std::fabs(at.l),1.0}; return true; }
+        }
+        if (path.outcome==2) return false;
+        result = {path.outcome==1 ? Outcome::ESCAPED_B : Outcome::ESCAPED, 0, 1.0, 0.0, path.theta, path.phi};
+        return true;
+    }
+};
+#endif
+
 static std::vector<RGB> render_wormhole_disks(int W,int H,const FrameParams& fp,
     const IntegratorControls& ctl,double ox,double oy,const BackgroundImage& bg,
-    const BackgroundImage* bg_b,const ColorParams& cp,std::vector<LightSample>* output) {
+    const BackgroundImage* bg_b,const ColorParams& cp,std::vector<LightSample>* output,bool gpu=false) {
     const auto tracer = make_wormhole_tracer(W,H,fp,ctl,ox,oy,nullptr);
     const WormholeMaterial sides[]{wormhole_screen_material(fp,tracer.dp,0),wormhole_screen_material(fp,tracer.dp,1)};
     std::vector<RGB> image(size_t(W)*H);
     if (output) output->resize(image.size());
-    std::atomic<int> done{0},failed{0};
+    std::atomic<int> done{0},failed{0},retraced{0};
     std::mutex progress;
     const double start=get_time();
-    parallel_rows(H,[&](int y) {
+    int band=H;
+#if defined(USE_METAL)
+    std::unique_ptr<WormholeGpu> metal;
+    if (gpu) {
+        metal=std::make_unique<WormholeGpu>(tracer,sides);
+        band=std::max(1,WormholeGpu::band_pixels/W);
+    }
+#else
+    (void)gpu;
+#endif
+    for (int first=0;first<H;first+=band) {
+    const int rows=std::min(band,H-first);
+#if defined(USE_METAL)
+    if (metal) {
+        metal->starts.resize(size_t(rows)*W);
+        parallel_rows(rows,[&](int row) {
+            for (int x=0;x<W;++x)
+                metal->set(size_t(row)*W+x,tracer.cam.pixel_ray(x,first+row,tracer.dp,ox,oy),tracer.dp);
+        });
+        metal->paths=metal_trace_wormhole(metal->params,metal->drag,metal->starts);
+    }
+#endif
+    parallel_rows(rows,[&](int row) {
+        const int y=first+row;
         for (int x=0;x<W;++x) {
             WormholeLayers layers{sides,fp.wh_time};
             const auto ray=tracer.cam.pixel_ray(x,y,tracer.dp,ox,oy,&layers.doppler);
-            const auto hit=trace_wormhole_path(ray,tracer.dp,tracer.escape_radius,ctl,layers);
+            TraceResult hit{};
+            bool traced=false;
+#if defined(USE_METAL)
+            if (metal) {
+                traced=metal->follow(size_t(row)*W+x,ray,tracer.dp,layers,hit);
+                if (!traced) { layers.reset(); ++retraced; }
+            }
+#endif
+            if (!traced) hit=trace_wormhole_path(ray,tracer.dp,tracer.escape_radius,ctl,layers);
             LightSample sample{};
             sample.disk=layers.light;
             const double w=layers.remaining;
@@ -378,7 +466,10 @@ static std::vector<RGB> render_wormhole_disks(int W,int H,const FrameParams& fp,
             print_progress(n,H,get_time()-start);
         }
     });
+    }
     std::cerr<<"\nWormhole disks: A="<<fp.wh_disks[0].enabled<<" B="<<fp.wh_disks[1].enabled
-             <<" unresolved="<<failed.load()<<"\n";
+             <<" unresolved="<<failed.load();
+    if (gpu) std::cerr<<" traced again on the CPU="<<retraced.load();
+    std::cerr<<"\n";
     return image;
 }
