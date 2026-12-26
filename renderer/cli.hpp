@@ -631,9 +631,11 @@ static int run_cli(int argc, char** argv) {
     if (wh_carried && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-camera requires --wormhole");
     const bool camera_moves = camera_top_speed>0 || camera_beta[0]!=0 || camera_beta[1]!=0 || camera_beta[2]!=0;
-    if (camera_moves && (arg_spacetime!=Spacetime::DNEG_WORMHOLE || int_ctl.kokkos_rays || geo_only
-                         || !geo_file.empty() || !npy_prefix.empty() || cp.gpu_geometry))
-        throw std::invalid_argument("A moving camera requires --wormhole on CPU without geometry export");
+    if (camera_moves && (int_ctl.kokkos_rays || cp.gpu_geometry))
+        throw std::invalid_argument("A moving camera is traced on the CPU, without --kokkos-rays or --gpu-geometry");
+    if (camera_moves && arg_spacetime==Spacetime::DNEG_WORMHOLE
+        && (geo_only || !geo_file.empty() || !npy_prefix.empty()))
+        throw std::invalid_argument("A moving camera at a wormhole has no geometry export");
     if (camera_top_speed>0 && camera_path_file.empty())
         throw std::invalid_argument("--camera-top-speed requires --camera-path; use --camera-velocity for one frame");
     if (camera_moves && camera_top_speed==0 && !camera_path_file.empty())
@@ -825,7 +827,7 @@ static int run_cli(int argc, char** argv) {
         return eff;
     };
     BackendRequest backend_request{arg_spacetime, chart, solver_mode, intg, use_bundles,
-                                         Q_bh, Lam, gpu_fp64, geo_only || !geo_file.empty() || !npy_prefix.empty()};
+                                         Q_bh, Lam, gpu_fp64, geo_only || !geo_file.empty() || !npy_prefix.empty(), camera_moves};
     // Plan first: a CPU default must never disqualify an eligible GPU.
     if (arg_spacetime == Spacetime::KNDS && chart == CoordinateChart::KS &&
         solver_mode == RaySolverMode::STANDARD && !use_bundles &&
@@ -1095,31 +1097,6 @@ static int run_cli(int argc, char** argv) {
         if (!anim_frames_given) anim_frames = std::max(2, int(std::lround(path->duration()*anim_fps)));
     }
 
-    // Velocity along the path at a phase of the film, per unit phase, measured by
-    // the local observers at rest; --camera-top-speed says what the fastest point is.
-    const auto path_velocity=[&](double phase) {
-        const double h=1e-4, p0=std::max(0.0,phase-h), p1=std::min(1.0,phase+h);
-        const auto at=[&](double p) { return path->at(anim_ease?smooth_step(p):p); };
-        const auto a=at(p0), b=at(p1), here=at(phase);
-        const DnegParams shape{arg_wh_rho,arg_wh_a,arg_wh_M,wh_teo,wh_spin,wh_spherical,wh_mass};
-        const double l=here[CameraPath::R], theta=here[CameraPath::THETA]*M_PI/180;
-        double r=dneg_profile(l,shape).r;
-        if (wh_teo) { r=teo_profile(l,arg_wh_rho).r; r*=teo_fields(r,theta,shape).N; }
-        const double angle=r*M_PI/180/(p1-p0);
-        return std::array<double,3>{(b[CameraPath::R]-a[CameraPath::R])/(p1-p0),
-                                    (b[CameraPath::THETA]-a[CameraPath::THETA])*angle,
-                                    (b[CameraPath::PHI]-a[CameraPath::PHI])*angle*std::sin(theta)};
-    };
-    double speed_scale=0;
-    if (camera_top_speed>0) {
-        double top=0;
-        for (int k=0;k<=2000;++k) {
-            const auto v=path_velocity(k/2000.0);
-            top=std::max(top,std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]));
-        }
-        if (top>0) speed_scale=camera_top_speed/top;
-    }
-
     auto resolve=[](const std::optional<double>& v, double fb){ return v.value_or(fb); };
 
     double theta_start    = resolve(anim_theta_start,    arg_theta);
@@ -1132,6 +1109,42 @@ static int run_cli(int argc, char** argv) {
     double a_end          = resolve(anim_a_end,          arg_a);
     double disk_out_start = resolve(anim_disk_out_start, arg_disk_out);
     double disk_out_end   = resolve(anim_disk_out_end,   arg_disk_out);
+
+    // Velocity along the path at a phase of the film, per unit phase, measured by
+    // the local observers at rest; --camera-top-speed says what the fastest point is.
+    const auto path_velocity=[&](double phase) {
+        const double h=1e-4, p0=std::max(0.0,phase-h), p1=std::min(1.0,phase+h);
+        const auto at=[&](double p) { return path->at(anim_ease?smooth_step(p):p); };
+        const auto a=at(p0), b=at(p1), here=at(phase);
+        const double r=here[CameraPath::R], theta=here[CameraPath::THETA]*M_PI/180;
+        double scale[3];   // proper length per unit of r, theta and phi
+        if (arg_spacetime==Spacetime::DNEG_WORMHOLE) {
+            const DnegParams shape{arg_wh_rho,arg_wh_a,arg_wh_M,wh_teo,wh_spin,wh_spherical,wh_mass};
+            double areal=dneg_profile(r,shape).r;
+            if (wh_teo) { areal=teo_profile(r,arg_wh_rho).r; areal*=teo_fields(areal,theta,shape).N; }
+            scale[0]=1; scale[1]=areal; scale[2]=areal*std::sin(theta);
+        } else {
+            const double spin=a_start+(a_end-a_start)*(anim_ease?smooth_step(phase):phase);
+            double g[4][4];
+            KNdSMetric(M_bh,spin,Q_bh,Lam,arg_disk_sense).covariant_BL(r*M_bh,theta,g);
+            if (!(g[0][0]<0)) throw std::invalid_argument("--camera-top-speed: the path enters the ergosphere, where no observer is at rest");
+            scale[0]=std::sqrt(g[1][1])*M_bh; scale[1]=std::sqrt(g[2][2]);
+            scale[2]=std::sqrt(g[3][3]-g[0][3]*g[0][3]/g[0][0]);
+        }
+        const double radians=M_PI/180;
+        return std::array<double,3>{(b[CameraPath::R]-a[CameraPath::R])*scale[0]/(p1-p0),
+                                    (b[CameraPath::THETA]-a[CameraPath::THETA])*radians*scale[1]/(p1-p0),
+                                    (b[CameraPath::PHI]-a[CameraPath::PHI])*radians*scale[2]/(p1-p0)};
+    };
+    double speed_scale=0;
+    if (camera_top_speed>0) {
+        double top=0;
+        for (int k=0;k<=2000;++k) {
+            const auto v=path_velocity(k/2000.0);
+            top=std::max(top,std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]));
+        }
+        if (top>0) speed_scale=camera_top_speed/top;
+    }
 
     std::ostringstream tag_ss;
     tag_ss << res_tag;

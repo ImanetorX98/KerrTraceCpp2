@@ -59,6 +59,17 @@ static KT_RAY_INLINE RGB ring_tint_colour(RGB c, int ring_order) {
     return {mix(c.r, t[0]), mix(c.g, t[1]), mix(c.b, t[2])};
 }
 
+static KT_RAY_INLINE double sky_linear(uint8_t v, double gamma) { return ::pow(v / 255.0, gamma); }
+
+// The sky seen by a moving camera. A photograph has no spectrum: its light is taken
+// as that of a black body at 6500 K, which a Doppler factor D turns into one at
+// D x 6500 K, dimmer or brighter included. The gain is the ratio of the two Planck
+// laws at the wavelengths of the three channels (610, 550 and 465 nm).
+static KT_RAY_INLINE void sky_doppler_gain(double doppler, double* gain) {
+    const double x[]{3.6287, 4.0246, 4.7602};   // hc/(lambda k 6500 K)
+    for (int i=0;i<3;++i) gain[i] = doppler==1 ? 1 : ::expm1(x[i])/::expm1(x[i]/doppler);
+}
+
 // Phase 2: GeoPixel buffer → RGB image
 // --white-hole: the light of a shadow pixel, a black body at white_hole_temp in
 // the frame of the matter flowing out, seen at g * T with I ~ g^4 (bolometric);
@@ -141,6 +152,8 @@ static std::vector<RGB> colorize_buffer(
         ? make_footprint_pattern(cp.bundle_filter_rings, cp.bundle_filter_sigma)
         : std::vector<FootprintSample>{};
     auto sample_sky = [&](const BackgroundImage& img, const GeoPixel& p) -> RGB {
+        double gain[3];
+        sky_doppler_gain(camera_doppler(p), gain);
         const bool has_fp =
             cp.bundle_filter &&
             (std::abs(p.sky_dth_a) + std::abs(p.sky_dph_a) +
@@ -153,13 +166,17 @@ static std::vector<RGB> colorize_buffer(
             else img.sample_light_footprint(p.theta_esc, p.phi_esc, p.sky_dth_a, p.sky_dph_a,
                                             p.sky_dth_b, p.sky_dph_b,
                                             pattern, l);
-            return light_to_display(Light{l[0], l[1], l[2]}, cp);
+            return light_to_display(Light{gain[0]*l[0], gain[1]*l[1], gain[2]*l[2]}, cp);
         }
-        if (!has_fp) return img.sample(p.theta_esc, p.phi_esc);
-        return img.sample_footprint(p.theta_esc, p.phi_esc,
-                                    p.sky_dth_a, p.sky_dph_a,
-                                    p.sky_dth_b, p.sky_dph_b,
-                                    pattern);
+        const RGB c = !has_fp ? img.sample(p.theta_esc, p.phi_esc)
+            : img.sample_footprint(p.theta_esc, p.phi_esc, p.sky_dth_a, p.sky_dph_a,
+                                   p.sky_dth_b, p.sky_dph_b, pattern);
+        if (camera_doppler(p) == 1.0) return c;
+        const double gam = std::max(cp.gamma, 1e-6);
+        const auto shifted = [&](uint8_t v, double k) {
+            return uint8_t(std::lround(255.0*std::pow(clamp(k*sky_linear(v, gam), 0.0, 1.0), 1.0/gam)));
+        };
+        return {shifted(c.r, gain[0]), shifted(c.g, gain[1]), shifted(c.b, gain[2])};
     };
 
     colorize_pixels(W, H, [&](int i) {
@@ -266,8 +283,6 @@ struct LightSample {
     }
 };
 
-static KT_RAY_INLINE double sky_linear(uint8_t v, double gamma) { return ::pow(v / 255.0, gamma); }
-
 // Display colour of a light sample. A pure disk sample is exactly what the
 // palette would have returned, a pure sky sample the sky's own colour.
 static KT_RAY_INLINE RGB display_light(const LightSample& s, const ColorParams& cp) {
@@ -302,6 +317,8 @@ static std::vector<LightSample> colorize_light(
         : std::vector<FootprintSample>{};
     auto sky_of = [&](const BackgroundImage& img, const GeoPixel& p, double w, LightSample& s) {
         if (img.px.empty() || w <= 0.0) return;
+        double gain[3];
+        sky_doppler_gain(camera_doppler(p), gain);
         const bool has_fp0 =
             cp.bundle_filter &&
             (std::abs(p.sky_dth_a) + std::abs(p.sky_dph_a) +
@@ -314,7 +331,7 @@ static std::vector<LightSample> colorize_light(
             else img.sample_light_footprint(p.theta_esc, p.phi_esc, p.sky_dth_a, p.sky_dph_a,
                                             p.sky_dth_b, p.sky_dph_b,
                                             pattern, l);
-            s.disk.r += w * l[0]; s.disk.g += w * l[1]; s.disk.b += w * l[2];
+            s.disk.r += w * gain[0] * l[0]; s.disk.g += w * gain[1] * l[1]; s.disk.b += w * gain[2] * l[2];
             return;
         }
         const bool has_fp =
@@ -327,9 +344,9 @@ static std::vector<LightSample> colorize_light(
             : img.sample_footprint(p.theta_esc, p.phi_esc, p.sky_dth_a, p.sky_dph_a,
                                    p.sky_dth_b, p.sky_dph_b,
                                    pattern);
-        s.sky[0] += w * sky_linear(c.r, gam);
-        s.sky[1] += w * sky_linear(c.g, gam);
-        s.sky[2] += w * sky_linear(c.b, gam);
+        s.sky[0] += w * gain[0] * sky_linear(c.r, gam);
+        s.sky[1] += w * gain[1] * sky_linear(c.g, gam);
+        s.sky[2] += w * gain[2] * sky_linear(c.b, gam);
     };
     const BackgroundImage& bgB = (bg_b && !bg_b->px.empty()) ? *bg_b : bg;
     colorize_pixels(W, H, [&](int i) {

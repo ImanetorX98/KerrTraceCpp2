@@ -475,7 +475,7 @@ indietro. Oltre la gola la sua immagine è quella statica con look 180 − look,
 specchiata. `kerrtrace.camera_path` controlla continuità e corrispondenza.
 Senza le opzioni qui sotto la camera è ferma in ogni fotogramma.
 
-**Velocità della camera** (wormhole, CPU). `--camera-velocity <r> <theta> <phi>` dà a
+**Velocità della camera** (wormhole e buco nero, CPU). `--camera-velocity <r> <theta> <phi>` dà a
 un fotogramma la velocità β rispetto all'osservatore locale fermo (a momento angolare
 nullo se c'è rotazione), in unità di c. Con n′ la direzione guardata dalla camera:
 
@@ -491,7 +491,17 @@ Con `--camera-path`, `--camera-top-speed <β>` prende la velocità dal percorso:
 punto più veloce va a β, gli altri in proporzione. È una scelta di scala, perché i
 secondi del film non sono legati alla massa. Predefinito: spento.
 
-Verifiche in `kerrtrace.camera_path`: formule di aberrazione e Doppler, angoli solidi
+Per il buco nero l'osservatore di riferimento è quello statico, come per il resto
+della camera: nell'ergosfera non esiste e l'opzione è rifiutata. I raggi partono dalla
+camera in avanti nel tempo, cioè in un mondo a tempo invertito dove camera e disco si
+muovono al contrario; β è la velocità nell'immagine, con φ che cresce verso sinistra.
+D moltiplica i redshift del `GeoPixel` ed è salvato nei 16 bit di `_pad2`, da cui la
+fase 2 ricava il cielo: anche `.kgeo` e `--color-only` funzionano. Il wormhole con
+camera in moto non esporta la geometria.
+
+Verifiche in `kerrtrace.camera_velocity` (buco nero): D contro la quadrivelocità della
+camera, camera che viaggia con il disco, accordo fra i cinque tracciatori. In
+`kerrtrace.camera_path` (wormhole): formule di aberrazione e Doppler, angoli solidi
 in D², raggi nulli, e una camera che viaggia con il disco ne vede la luce accanto a
 sé senza spostamento.
 

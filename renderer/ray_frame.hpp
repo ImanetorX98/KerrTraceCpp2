@@ -1,4 +1,5 @@
 #pragma once
+#include "camera_boost.hpp"
 #include "metric_math.hpp"
 #include "ray_types.hpp"
 #include <type_traits>
@@ -15,6 +16,10 @@ namespace kt {
 struct RayCamera {
     double r_obs, theta_obs, phi_obs, fov_h; // angles in radians
     int width, height;
+    // Units of c, along r, theta and phi of the local static observer. Zero: at rest.
+    // It is the velocity in the picture: the rays run forwards in time from the
+    // camera, a time-reversed world in which the camera and the disk move the other way.
+    double velocity[3]{};
 
     KT_FRAME_INLINE static bool finite_value(double x) {
 #ifdef KT_USE_KOKKOS
@@ -27,12 +32,23 @@ struct RayCamera {
     KT_FRAME_INLINE GeodesicState pixel_ray(int px, int py, const MetricMath& g,
                             double pixel_offset_x = 0.0,
                             double pixel_offset_y = 0.0) const {
-        const int span = (width > 1) ? (width - 1) : 1;
-        const double x = (double)px + pixel_offset_x;
-        const double y = (double)py + pixel_offset_y;
-        const double alpha = fov_h * (x - 0.5*(width-1))  / span;
-        const double beta  = fov_h * (0.5*(height-1) - y) / span;
+        double alpha, beta;
+        pixel_angles(px + pixel_offset_x, py + pixel_offset_y, alpha, beta);
         return angle_ray(alpha, beta, g);
+    }
+
+    KT_FRAME_INLINE void pixel_angles(double x, double y, double& alpha, double& beta) const {
+        const int span = (width > 1) ? (width - 1) : 1;
+        alpha = fov_h * (x - 0.5*(width-1))  / span;
+        beta  = fov_h * (0.5*(height-1) - y) / span;
+    }
+
+    /// Frequency the camera sees over that of the static observer, at a pixel.
+    KT_FRAME_INLINE double doppler(double x, double y) const {
+        double alpha, beta;
+        pixel_angles(x, y, alpha, beta);
+        double n[3]{-::cos(alpha)*::cos(beta), -::sin(beta), -::sin(alpha)*::cos(beta)};
+        return camera_boost(velocity, n);
     }
 
     // ── angle → initial state  (used by ray bundles) ─────────
@@ -78,9 +94,9 @@ struct RayCamera {
             const double ephi_p = 1.0 / ::sqrt(denom_phi);
             const double ephi_t = -gtphi/gtt * ephi_p;
 
-            const double n_r  = -ca * cb;
-            const double n_th = -sb;
-            const double n_ph = -sa * cb;
+            double n[3]{-ca * cb, -sb, -sa * cb};
+            camera_boost(velocity, n);
+            const double n_r = n[0], n_th = n[1], n_ph = n[2];
 
             pUt   = ut + n_ph * ephi_t;
             pUr   = n_r  / sqrt_grr;

@@ -470,7 +470,7 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     (void)elliptic_fallback_black;
     (void)anti_fireflies;
     const BackendRequest backend_rq{fp.spacetime, chart, solver_mode, intg, use_bundles,
-                                    Q_bh, Lam, gpu_fp64, geo_out != nullptr};
+                                    Q_bh, Lam, gpu_fp64, geo_out != nullptr, fp.camera_moves()};
     (void)backend_rq;
 #if defined(USE_METAL)
     const MetalPlan plan = plan_metal(backend_rq, cp);

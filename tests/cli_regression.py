@@ -141,6 +141,17 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
                          capture_output=True, text=True, timeout=60)
     check(run.returncode == 0 and max(map(float, re.findall(r'v=([.0-9]+)c', run.stdout)), default=0) == .5,
           "the fastest point of the path has the speed asked for")
+    # The geometry of a moving camera carries its Doppler factor: recoloured, it is the direct render.
+    sky = root / 'sky.ppm'
+    sky.write_bytes(b'P6 4 2 255\n' + bytes([90, 120, 150] * 8))
+    fast = ['--custom-res', '32', '18', '--r-obs', '20', '--fov', '70', '--camera-velocity', '-.5', '0', '.2']
+    kgeo = root / 'fast.kgeo'
+    images = []
+    for args in (fast, [*fast, '--geo-only', '--geo-file', str(kgeo)], ['--color-only', str(kgeo)]):
+        run = subprocess.run([binary, *args, '--bg', str(sky), '--out-dir', str(root)],
+                             capture_output=True, text=True, timeout=60)
+        images += [Path(p).read_bytes() for p in re.findall(r'^Saved: (.+)$', run.stdout, re.MULTILINE)]
+    check(len(images) == 2 and images[0] == images[1], "a moving camera's .kgeo recolours to the direct render")
     for extra, what in (
             (['--wormhole', '--camera-path', str(route), '--r-end', '5'], 'a path with --r-end is refused'),
             (['--wormhole', '--camera-path', str(root / 'none.path')], 'a missing path file is refused'),
@@ -150,7 +161,8 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
              'a path with a velocity of its own is refused'),
             (['--wormhole', '--camera-top-speed', '.5'], 'a top speed without a path is refused'),
             (['--wormhole', '--camera-velocity', '-.8', '.8', '0'], 'a camera faster than light is refused'),
-            (['--camera-velocity', '-.5', '0', '0'], 'a moving camera on a black hole is refused'),
+            (['--camera-velocity', '0', '0', '.5', '--r-obs', '1.9', '--a', '.9', '--theta', '90'],
+             'a moving camera in the ergosphere is refused'),
             (['--wh-camera', 'carried'], 'a carried camera without a wormhole is refused')):
         run = subprocess.run([*hole, '--no-encode', '--frames-dir', str(steps), *extra],
                              capture_output=True, text=True, timeout=60)
