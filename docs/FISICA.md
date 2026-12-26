@@ -499,6 +499,16 @@ scelta fisica. Ogni istante passa per un punto diverso del pixel, quindi gli N r
 lisciano anche i bordi. Se la scena si sposta di molti più pixel di N durante la posa si
 vedono copie separate invece di una scia: serve N più grande.
 
+`--motion-blur auto` sceglie N per ogni fotogramma: un istante per pixel di spostamento,
+fra 8 e 256. Lo spostamento (`camera_sweep.hpp`) è il più lungo fra quelli di una griglia
+5 × 5 di pixel, sommato su quattro tratti della posa e misurato per due profondità: il
+cielo, che si muove solo se la camera gira (orbita, sguardo, campo visivo, aberrazione), e
+ciò che dista quanto il raggio areale della camera, che risente anche del suo spostamento.
+La deflessione della luce non è seguita: una rotazione muove rigidamente anche l'immagine
+deviata, per il resto è una stima. Non contano il moto dei dischi e le variazioni di spin:
+con la camera ferma N è 8. Il minimo serve ai bordi. Nell'attraversamento della gola, a
+960 × 540, sotto un istante per pixel le stelle tornano file di punti.
+
 Per il buco nero l'osservatore di riferimento è quello statico, come per il resto
 della camera: nell'ergosfera non esiste e l'opzione è rifiutata. I raggi partono dalla
 camera in avanti nel tempo, cioè in un mondo a tempo invertito dove camera e disco si

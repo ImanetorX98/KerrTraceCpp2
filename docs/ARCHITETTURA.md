@@ -25,7 +25,8 @@ KerrTraceCpp2/
 ├── renderer/                         il renderer CPU, un header per argomento
 │   ├── cli.hpp                  843  parsing dei flag, frame singolo, animazione
 │   ├── camera_path.hpp          112  percorso della camera (--camera-path)
-│   ├── motion_blur.hpp           50  media degli istanti a otturatore aperto (--motion-blur)
+│   ├── camera_sweep.hpp          73  pixel percorsi durante la posa (--motion-blur auto)
+│   ├── motion_blur.hpp           59  media degli istanti a otturatore aperto (--motion-blur)
 │   ├── render.hpp               350  fase 1 + fase 2 sul backend scelto
 │   ├── backend_select.hpp       168  pianificatore unico CPU/Metal/CUDA
 │   ├── phase1.hpp               280  trace_geodesics: setup del frame, resampling di bordo

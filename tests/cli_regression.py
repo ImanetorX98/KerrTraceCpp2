@@ -155,6 +155,14 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
     blurred = orbit('blurred', '--motion-blur', '8')
     check(len(blurred) == 3 and all(a != b for a, b in zip(blurred, plain)), 'motion blur changes the frames')
     check(orbit('wide', '--motion-blur', '8', '--shutter', '1') not in ([], blurred), 'the shutter sets the length of the blur')
+    folder = root / 'auto'
+    run = subprocess.run([binary, '--anim', '--frames', '3', '--phi-end', '30', '--no-encode', '--custom-res', '32',
+                          '18', '--bg', str(chart), '--fov', '70', '--frames-dir', str(folder), '--motion-blur', 'auto'],
+                         capture_output=True, text=True, timeout=60)
+    counts = set(re.findall(r'instants=(\d+)', run.stdout))
+    check(run.returncode == 0 and len(counts) == 1
+          and [p.read_bytes() for p in sorted(folder.glob('*.png'))][1] == orbit('same', '--motion-blur', *counts)[1],
+          'automatic motion blur is the blur with the number of instants it reports')
     # The geometry of a moving camera carries its Doppler factor: recoloured, it is the direct render.
     sky = root / 'sky.ppm'
     sky.write_bytes(b'P6 4 2 255\n' + bytes([90, 120, 150] * 8))
@@ -179,7 +187,8 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
              'a moving camera in the ergosphere is refused'),
             (['--wh-camera', 'carried'], 'a carried camera without a wormhole is refused'),
             (['--anim', '--shutter', '.5'], 'a shutter without motion blur is refused'),
-            (['--anim', '--motion-blur', '0'], 'motion blur without instants is refused')):
+            (['--anim', '--motion-blur', '0'], 'motion blur without instants is refused'),
+            (['--motion-blur', 'auto'], 'automatic motion blur of a still is refused')):
         run = subprocess.run([*hole, '--no-encode', '--frames-dir', str(steps), *extra],
                              capture_output=True, text=True, timeout=60)
         check(run.returncode != 0, what)
