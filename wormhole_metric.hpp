@@ -409,16 +409,18 @@ struct WormholeCamera {
     double boresight_angle; ///< rotation of boresight away from –ê_ℓ toward –ê_φ (radians)
                             ///< 0 = facing wormhole (standard); π/2 = perpendicular (Interstellar)
     int    width, height;
+    bool   carried;         ///< one camera carried through the throat, not one of each universe:
+                            ///< boresight from –ê_ℓ on both sides, so nothing jumps or mirrors at ℓ=0
 
     WormholeCamera(double l_obs_, double theta_deg, double phi_deg,
                    double fov_deg, int w, int h,
-                   double boresight_deg = 0.0)
+                   double boresight_deg = 0.0, bool carried_ = false)
         : l_obs(l_obs_)
         , theta_obs(theta_deg * M_PI / 180.0)
         , phi_obs(phi_deg  * M_PI / 180.0)
         , fov_h(fov_deg    * M_PI / 180.0)
         , boresight_angle(boresight_deg * M_PI / 180.0)
-        , width(w), height(h) {}
+        , width(w), height(h), carried(carried_) {}
 
     KT_RAY_INLINE WormholeState pixel_ray(int px, int py, const DnegParams& p,
                             double offset_x = 0.0, double offset_y = 0.0) const
@@ -438,7 +440,9 @@ struct WormholeCamera {
         const double ca = ::cos(alpha_eff), sa = ::sin(alpha_eff);
         const double cb = ::cos(beta),      sb = ::sin(beta);
         // Universe A (l≥0): boresight toward −ê_ℓ; Universe B (l<0): toward +ê_ℓ
-        const double b_sign = (l_obs >= 0.0) ? -1.0 : +1.0;
+        // (a camera of that universe). Carried through from A it keeps −ê_ℓ, which is
+        // then the way on into B, and the handedness it had in A.
+        const double b_sign = (l_obs >= 0.0 || carried) ? -1.0 : +1.0;
         const double n_l   = b_sign * ca * cb;
         const double n_th  = -sb;
         const double n_phi = -sa * cb;

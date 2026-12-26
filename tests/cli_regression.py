@@ -119,6 +119,33 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
             (['--wormhole', '--disk-edge', '.25'], False, "the black hole's rims are refused on a wormhole")):
         run = subprocess.run([*hole, *extra], capture_output=True, text=True, timeout=60)
         check((run.returncode == 0) == good, what)
+    # A path through the throat: the animation is the still of a carried camera,
+    # and without --frames its length is the path's.
+    route = root / 'route.path'
+    route.write_text('t r theta look fov\n0 3 72 0 60\n1 -3 72 90 60\n')
+    away = root / 'away.path'
+    away.write_text('t r\n0 40\n1 0.5\n')
+    steps = root / 'steps'
+    wormhole = [binary, '--wormhole', '--custom-res', '16', '9']
+    run = subprocess.run([*wormhole, '--camera-path', str(route), '--fps', '3', '--no-encode',
+                          '--frames-dir', str(steps)], capture_output=True, text=True, timeout=60)
+    check(run.returncode == 0 and len(list(steps.glob('*.png'))) == 3, "a camera path sets the animation's length")
+    run = subprocess.run([*wormhole, '--wh-camera', 'carried', '--r-obs', '-3', '--theta', '72', '--wh-look', '90',
+                          '--fov', '60', '--out-dir', str(root)], capture_output=True, text=True, timeout=60)
+    saved = re.findall(r'^Saved: (.+)$', run.stdout, re.MULTILINE)
+    check(run.returncode == 0 and bool(saved) and (steps / 'frame_00002.png').exists()
+          and Path(saved[-1]).read_bytes() == (steps / 'frame_00002.png').read_bytes(),
+          "the path's last frame is the still of the carried camera")
+    for extra, what in (
+            (['--wormhole', '--camera-path', str(route), '--r-end', '5'], 'a path with --r-end is refused'),
+            (['--wormhole', '--camera-path', str(root / 'none.path')], 'a missing path file is refused'),
+            (['--camera-path', str(route)], "the look column is refused on a black hole"),
+            (['--camera-path', str(away)], 'a path into the black hole is refused'),
+            (['--wh-camera', 'carried'], 'a carried camera without a wormhole is refused')):
+        run = subprocess.run([*hole, '--no-encode', '--frames-dir', str(steps), *extra],
+                             capture_output=True, text=True, timeout=60)
+        check(run.returncode != 0, what)
+
     # The CLI must not claim a successful geometry save when the path is invalid.
     run = subprocess.run([binary, '--geo-only', '--geo-file', str(root / 'missing/frame.kgeo'),
                           '--custom-res', '4', '4', '--max-steps', '20'],

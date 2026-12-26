@@ -1,0 +1,25 @@
+# Through the wormhole in ten seconds, turning round once past the throat.
+# t in seconds, angles in degrees; r is the signed distance from the throat.
+# look: 0 = the way from our universe into the other, 180 = looking back.
+t     r        theta  look
+0.0   25.000   72     0.0
+0.5   20.518   72     0.0
+1.0   16.068   72     0.0
+1.5   12.063   72     0.0
+2.0   8.720    72     0.0
+2.5   6.086    72     0.0
+3.0   4.100    72     0.0
+3.5   2.643    72     0.0
+4.0   1.578    72     0.0
+4.5   0.770    72     0.0
+5.0   0.096    72     2.8
+5.5   -0.561   72     30.0
+6.0   -1.313   72     75.1
+6.5   -2.276   72     124.2
+7.0   -3.575   72     163.8
+7.5   -5.333   72     180.0
+8.0   -7.659   72     180.0
+8.5   -10.607  72     180.0
+9.0   -14.134  72     180.0
+9.5   -18.053  72     180.0
+10.0  -22.000  72     180.0
