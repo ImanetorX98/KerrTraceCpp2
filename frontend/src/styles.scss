@@ -58,7 +58,8 @@ html, body {
 }
 
 @media (max-width: 860px) {
-  .grid { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: minmax(0, 1fr); }   // long log lines must not widen the page
+  .page .app-header { flex-wrap: wrap; }
 }
 
 // ── Panel ──────────────────────────────────────────────────────
@@ -189,6 +190,60 @@ html, body {
   &.active { background: #1e1e1e; color: $text-hi; border: 1px solid $border-hi; }
 }
 
+// ── Sections of the render panel ───────────────────────────────
+.section-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  margin-bottom: 14px;
+  padding: 3px;
+  background: $bg-panel;
+  border: 1px solid $border;
+  border-radius: 8px;
+}
+
+.section-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 2px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: $text-mid;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  cursor: pointer;
+
+  mat-icon { font-size: 18px; width: 18px; height: 18px; line-height: 18px; }
+  &:hover { background: $bg-hover; color: $text-hi; }
+  &.active { background: #1e1e1e; color: $text-hi; border-color: $border-hi; }
+}
+
+.param-group-label {
+  margin: 12px 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  color: $text-lo;
+}
+
+details.more {
+  margin-top: 10px;
+  border-top: 1px solid $border;
+
+  summary {
+    padding: 10px 0 6px;
+    font-size: 12px;
+    color: $text-mid;
+    cursor: pointer;
+    &:hover { color: $text-hi; }
+  }
+}
+
 // ── Numeric input rows ─────────────────────────────────────────
 .param-row {
   display: flex;
@@ -211,6 +266,7 @@ html, body {
 .scene-picker {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
+  &.two { grid-template-columns: repeat(2, 1fr); }
   gap: 4px;
   margin-bottom: 14px;
 

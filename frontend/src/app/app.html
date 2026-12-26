@@ -44,31 +44,153 @@
     <!-- ══════════════════════════════════════════════════════ -->
     <div *ngIf="postProcessTab === 'render'">
 
-      <!-- Resolution -->
-      <div class="panel" style="margin-bottom:14px">
-        <h2>Resolution</h2>
-        <mat-select [(ngModel)]="params.resolution"
-                    style="width:100%;font-size:13px;color:#f0f0f0">
-          <mat-option *ngFor="let r of info?.resolutions ?? []" [value]="r"><span [innerHTML]="r"></span></mat-option>
-        </mat-select>
+      <!-- Sections: one at a time; presets and the render button stay in view -->
+      <div class="section-tabs" role="tablist" aria-label="Opzioni di render">
+        <button *ngFor="let s of sections" class="section-tab" type="button" role="tab"
+                [class.active]="section === s.id" [attr.aria-selected]="section === s.id"
+                (click)="section = s.id"><mat-icon>{{ s.icon }}</mat-icon>{{ s.label }}</button>
       </div>
 
-      <!-- Scene mode -->
-      <div class="panel" style="margin-bottom:14px">
-        <h2>Scene</h2>
-        <div class="scene-picker" role="group" aria-label="Scene">
-          <button *ngFor="let scene of scenes" class="backend-btn"
-                  [class.active]="selectedScene === scene.id"
-                  [attr.aria-pressed]="selectedScene === scene.id"
-                  (click)="setSceneMode(scene.id)">{{ scene.label }}</button>
-        </div>
+      <!-- Scene -->
+      <div class="panel" role="tabpanel" *ngIf="section === 'scene'" style="margin-bottom:14px">
+          <h2>Scena</h2>
+          <div class="scene-picker" role="group" aria-label="Scene">
+            <button *ngFor="let scene of scenes" class="backend-btn"
+                    [class.active]="selectedScene === scene.id"
+                    [attr.aria-pressed]="selectedScene === scene.id"
+                    (click)="setSceneMode(scene.id)">{{ scene.label }}</button>
+          </div>
 
-        <!-- Black hole params -->
-        <div *ngIf="params.scene_mode === 'black_hole'">
-          <div class="param-row">
-            <label>Spin <i>a/M</i></label>
-            <num-input [(value)]="params.a"
-                       [min]="-1" [max]="0.9999" [step]="0.001" [decimals]="3">
+          <!-- Black hole params -->
+          <div *ngIf="params.scene_mode === 'black_hole'">
+            <div class="param-row">
+              <label>Spin <i>a/M</i></label>
+              <num-input [(value)]="params.a"
+                         [min]="-1" [max]="0.9999" [step]="0.001" [decimals]="3">
+              </num-input>
+            </div>
+            <div class="param-row">
+              <label>Charge <i>Q/M</i></label>
+              <num-input [value]="params.q"
+                         (valueChange)="setCharge($event)"
+                         [min]="-1" [max]="1" [step]="0.01" [decimals]="3">
+              </num-input>
+            </div>
+            <div class="param-row">
+              <label>Λ <span style="font-size:10px;color:#555">(×10⁻³)</span></label>
+              <num-input [value]="params.lambda"
+                         (valueChange)="setLambda($event)"
+                         [min]="-5" [max]="5" [step]="0.1" [decimals]="3">
+              </num-input>
+            </div>
+
+            <ng-container *ngIf="params.white_hole">
+              <small>White Hole · CPU</small>
+              <div class="param-row"
+                   matTooltip="Temperatura della materia che esce dal buco bianco. Al centro si vede circa il doppio (più azzurra), al bordo un quarto (rossa).">
+                <label>Temperatura</label>
+                <num-input [(value)]="params.white_hole_temp"
+                           [min]="1500" [max]="15000" [step]="250" [decimals]="0" unit="K">
+                </num-input>
+              </div>
+              <div class="param-row" matTooltip="Luminosità al centro del buco bianco.">
+                <label>Luminosità</label>
+                <num-input [(value)]="params.white_hole_glow"
+                           [min]="0.1" [max]="20" [step]="0.1" [decimals]="2">
+                </num-input>
+              </div>
+            </ng-container>
+          </div>
+
+          <!-- Wormhole params -->
+          <div *ngIf="params.scene_mode === 'wormhole'">
+            <div class="scene-picker" role="group" aria-label="Wormhole metric">
+              <button class="backend-btn" [class.active]="!teoActive" [attr.aria-pressed]="!teoActive"
+                      (click)="selectWormholeMetric('dneg')">DNEG</button>
+              <button class="backend-btn" [class.active]="teoActive" [attr.aria-pressed]="teoActive"
+                      (click)="selectWormholeMetric('teo')">Teo</button>
+            </div>
+            <button type="button" class="backend-btn" (click)="restoreWormholeView()"
+                    title="ρ=1, osservatore a 15, θ=80°, φ=0°, FOV 30°, sfondi 3 e 5">
+              Vista classica · 15 M
+            </button>
+            <div class="param-row" *ngIf="teoActive">
+              <label>Profilo</label>
+              <mat-select [(ngModel)]="params.wh_profile" aria-label="Profilo Teo" style="width:125px">
+                <mat-option value="spherical">Sferico</mat-option>
+                <mat-option value="original">Originale (26)</mat-option>
+              </mat-select>
+            </div>
+            <div class="param-row" *ngIf="teoActive">
+              <label>Spin <i>J/ρ²</i></label>
+              <num-input [(value)]="params.wh_spin" [min]="-1" [max]="1" [step]="0.05" [decimals]="3"></num-input>
+            </div>
+            <div class="param-row">
+              <label>Throat ρ</label>
+              <num-input [(value)]="params.wh_rho"
+                         [min]="0.1" [max]="10" [step]="0.1" [decimals]="2" unit="M">
+              </num-input>
+            </div>
+            <div class="param-row" *ngIf="!teoActive">
+              <label>Lensing M</label>
+              <num-input [(value)]="params.wh_M_lens"
+                         [min]="0.1" [max]="10" [step]="0.1" [decimals]="2" unit="M">
+              </num-input>
+            </div>
+            <div class="param-row" *ngIf="!teoActive">
+              <label>Tunnel <i>a</i></label>
+              <num-input [(value)]="params.wh_a_tunnel"
+                         [min]="0" [max]="5" [step]="0.01" [decimals]="3" unit="M">
+              </num-input>
+            </div>
+            <div class="param-row" *ngIf="!teoActive"
+                 matTooltip="Potenziale gravitazionale −m/r uguale nei due universi. 0 = wormhole di Interstellar, che non attira.">
+              <label>Massa <i>m</i></label>
+              <num-input [(value)]="params.wh_mass"
+                         [min]="0" [max]="5 * params.wh_rho" [step]="0.1" [decimals]="2">
+              </num-input>
+            </div>
+            <div class="param-row" *ngIf="!teoActive"
+                 matTooltip="Rotazione del wormhole. 0 = fermo. Visto dall'universo B gira nel verso opposto.">
+              <label>Spin <i>J/ρ²</i></label>
+              <num-input [value]="params.wh_dneg_spin" (valueChange)="setDnegSpin($event)"
+                         [min]="-1" [max]="1" [step]="0.05" [decimals]="3"></num-input>
+            </div>
+            <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin:8px 0 6px">Orientamento bocca B</div>
+            <div class="param-row">
+              <label>Imbardata</label>
+              <num-input [(value)]="params.wh_mouth_yaw" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
+            </div>
+            <div class="param-row">
+              <label>Beccheggio</label>
+              <num-input [(value)]="params.wh_mouth_pitch" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
+            </div>
+            <div class="param-row">
+              <label>Rollio</label>
+              <num-input [(value)]="params.wh_mouth_roll" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
+            </div>
+            <div style="margin-top:6px;color:#555;font-size:11px;line-height:1.4">
+              ℓ &gt; 0 → Universe A · ℓ &lt; 0 → Universe B (through throat)
+            </div>
+          </div>
+      </div>
+
+      <!-- Disk -->
+      <div class="panel" role="tabpanel" *ngIf="section === 'disk' && !params.wormhole" style="margin-bottom:14px">
+        <h2>Disco</h2>
+        <div class="switch-row" matTooltip="Spento: nessun disco, solo il buco e il cielo deformato."
+             tabindex="0" role="switch" [attr.aria-checked]="params.disk_visible"
+             (click)="params.disk_visible = !params.disk_visible"
+             (keydown.enter)="params.disk_visible = !params.disk_visible"
+             (keydown.space)="$event.preventDefault(); params.disk_visible = !params.disk_visible">
+          <label>Disco di accrescimento</label>
+          <button class="switch" type="button" tabindex="-1" [class.on]="params.disk_visible"></button>
+        </div>
+        <ng-container *ngIf="params.disk_visible">
+          <div class="param-row" *ngIf="params.disk_visible">
+            <label>Disk r<sub>out</sub></label>
+            <num-input [(value)]="params.disk_out"
+                       [min]="6" [max]="60" [step]="0.5" [decimals]="1" unit="M">
             </num-input>
           </div>
           <div class="param-row"
@@ -80,107 +202,493 @@
               <mat-option [value]="-1">−φ fisso</mat-option>
             </mat-select>
           </div>
-          <div class="param-row">
-            <label>Charge <i>Q/M</i></label>
-            <num-input [value]="params.q"
-                       (valueChange)="setCharge($event)"
-                       [min]="-1" [max]="1" [step]="0.01" [decimals]="3">
-            </num-input>
+          <div class="param-group-label">Stile del disco</div>
+          <div class="scene-picker two" role="group" aria-label="Stile del disco">
+            <button class="backend-btn" [class.active]="diskStyle === 'standard'" [attr.aria-pressed]="diskStyle === 'standard'"
+                    matTooltip="I colori della palette, bordi netti: l'aspetto di sempre."
+                    (click)="setDiskStyle('standard')">Standard</button>
+            <button class="backend-btn" [class.active]="diskStyle === 'wormhole'" [attr.aria-pressed]="diskStyle === 'wormhole'"
+                    matTooltip="Bordi sfumati e colore dalla temperatura, come i dischi del wormhole."
+                    (click)="setDiskStyle('wormhole')">Wormhole</button>
           </div>
-          <div class="param-row">
-            <label>Λ <span style="font-size:10px;color:#555">(×10⁻³)</span></label>
-            <num-input [value]="params.lambda"
-                       (valueChange)="setLambda($event)"
-                       [min]="-5" [max]="5" [step]="0.1" [decimals]="3">
-            </num-input>
-          </div>
-          <div class="param-row" *ngIf="params.disk_visible">
-            <label>Disk r<sub>out</sub></label>
-            <num-input [(value)]="params.disk_out"
-                       [min]="6" [max]="60" [step]="0.5" [decimals]="1" unit="M">
-            </num-input>
-          </div>
-          <div class="switch-row" matTooltip="Spento: nessun disco, solo il buco e il cielo deformato."
-               tabindex="0" role="switch" [attr.aria-checked]="params.disk_visible"
-               (click)="params.disk_visible = !params.disk_visible"
-               (keydown.enter)="params.disk_visible = !params.disk_visible"
-               (keydown.space)="$event.preventDefault(); params.disk_visible = !params.disk_visible">
-            <label>Disco di accrescimento</label>
-            <button class="switch" type="button" tabindex="-1" [class.on]="params.disk_visible"></button>
-          </div>
-
-          <ng-container *ngIf="params.white_hole">
-            <small>White Hole · CPU</small>
-            <div class="param-row"
-                 matTooltip="Temperatura della materia che esce dal buco bianco. Al centro si vede circa il doppio (più azzurra), al bordo un quarto (rossa).">
-              <label>Temperatura</label>
-              <num-input [(value)]="params.white_hole_temp"
-                         [min]="1500" [max]="15000" [step]="250" [decimals]="0" unit="K">
+          <ng-container *ngIf="diskStyle === 'wormhole'">
+            <div class="param-row" style="margin-bottom:10px" *ngIf="!params.bundles"
+                 matTooltip="Parte della larghezza del disco su cui l'opacità sfuma a zero, a entrambi i bordi. 0 = bordi netti; 0.25 toglie il bordo interno scuro. Il colore si calcola sulla CPU.">
+              <label>Bordi sfumati</label>
+              <num-input [(value)]="params.disk_edge"
+                         [min]="0" [max]="0.5" [step]="0.05" [decimals]="2">
               </num-input>
             </div>
-            <div class="param-row" matTooltip="Luminosità al centro del buco bianco.">
-              <label>Luminosità</label>
-              <num-input [(value)]="params.white_hole_glow"
-                         [min]="0.1" [max]="20" [step]="0.1" [decimals]="2">
+            <div class="param-row" style="margin-bottom:10px"
+                 matTooltip="Colora il disco secondo la temperatura dell'anello più luminoso, come nei dischi del wormhole. Spento = colori della palette. Il colore si calcola sulla CPU.">
+              <label>Colore da temperatura</label>
+              <button class="switch" type="button" aria-label="Colore da temperatura" style="margin-left:auto"
+                      [class.on]="params.disk_temperature > 0" (click)="toggleDiskTemperature()"></button>
+            </div>
+            <div class="param-row" style="margin-bottom:10px" *ngIf="params.disk_temperature > 0">
+              <label>Temperatura</label>
+              <num-input [(value)]="params.disk_temperature"
+                         [min]="800" [max]="40000" [step]="100" [decimals]="0" unit="K">
               </num-input>
             </div>
           </ng-container>
-        </div>
+          <div class="param-group-label">Palette</div>
+          <div style="display:flex;gap:6px;margin-bottom:10px">
+            <button class="backend-btn"
+                    [class.active]="params.disk_palette === 'blackbody'"
+                    (click)="params.disk_palette = 'blackbody'">Blackbody</button>
+            <button class="backend-btn"
+                    [class.active]="params.disk_palette === 'stratified'"
+                    (click)="params.disk_palette = 'stratified'">Stratificata</button>
+            <button class="backend-btn"
+                    [class.active]="params.disk_palette === 'interstellar'"
+                    (click)="params.disk_palette = 'interstellar'">Interstellar</button>
+          </div>
+          <div class="param-row" style="margin-bottom:10px">
+            <label>Disk brightness ×</label>
+            <num-input [(value)]="params.disk_brightness"
+                       [min]="0.0" [max]="100.0" [step]="0.1" [decimals]="2">
+            </num-input>
+          </div>
+          <div class="param-row" style="margin-bottom:10px">
+            <label>Disk opacity</label>
+            <num-input [(value)]="params.disk_opacity"
+                       [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
+            </num-input>
+          </div>
+          <div class="switch-row"
+               tabindex="0"
+               role="switch"
+               [attr.aria-checked]="params.doppler_enabled"
+               [attr.aria-disabled]="false"
+               (click)="params.doppler_enabled = !params.doppler_enabled"
+               (keydown.enter)="params.doppler_enabled = !params.doppler_enabled"
+               (keydown.space)="$event.preventDefault(); params.doppler_enabled = !params.doppler_enabled">
+            <label>Doppler boost</label>
+            <button class="switch" type="button" tabindex="-1" [class.on]="params.doppler_enabled"></button>
+          </div>
+          <details class="more">
+            <summary>Dettagli della palette</summary>
+            <div *ngIf="params.disk_palette === 'blackbody'" class="param-row"
+                 matTooltip="Temperatura di colore T ∝ (6M/r)^q. 0.75 è la legge del disco sottile; 0.5 riproduce le immagini precedenti.">
+              <label>Esponente temperatura q</label>
+              <num-input [(value)]="params.disk_temp_exponent"
+                         [min]="0.0" [max]="2.0" [step]="0.05" [decimals]="2">
+              </num-input>
+            </div>
+            <div *ngIf="params.disk_palette === 'stratified'">
+              <div class="param-row">
+                <label>Rings</label>
+                <num-input [(value)]="params.disk_rings"
+                           [min]="1" [max]="32" [step]="1" [decimals]="0">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Sectors</label>
+                <num-input [(value)]="params.disk_sectors"
+                           [min]="1" [max]="256" [step]="1" [decimals]="0">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Blend σ</label>
+                <num-input [(value)]="params.disk_sigma"
+                           [min]="0.1" [max]="2.0" [step]="0.05" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Hue offset</label>
+                <num-input [(value)]="params.disk_hue_offset"
+                           [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
+                </num-input>
+              </div>
+            </div>
+            <div *ngIf="params.disk_palette === 'interstellar'">
+              <div class="param-row"
+                   matTooltip="Posizione dei colori lungo il disco secondo una temperatura T ∝ r^-q: 0.75 tiene il bianco vicino al bordo interno; 0 è la rampa lineare precedente.">
+                <label>Rampa colori q</label>
+                <num-input [(value)]="params.interstellar_ramp_exponent"
+                           [min]="0.0" [max]="2.0" [step]="0.05" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Ω0</label>
+                <num-input [(value)]="params.interstellar_omega0"
+                           [min]="0.01" [max]="10.0" [step]="0.05" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>p (radial)</label>
+                <num-input [(value)]="params.interstellar_p"
+                           [min]="0.1" [max]="8.0" [step]="0.1" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="switch-row"
+                   tabindex="0"
+                   role="switch"
+                   [attr.aria-checked]="params.interstellar_physical_profile"
+                   [attr.aria-disabled]="false"
+                   (click)="params.interstellar_physical_profile = !params.interstellar_physical_profile"
+                   (keydown.enter)="params.interstellar_physical_profile = !params.interstellar_physical_profile"
+                   (keydown.space)="$event.preventDefault(); params.interstellar_physical_profile = !params.interstellar_physical_profile">
+                <label>Physical radial profile</label>
+                <button class="switch" type="button" tabindex="-1" [class.on]="params.interstellar_physical_profile"></button>
+              </div>
+              <div class="param-row" [style.opacity]="params.interstellar_physical_profile ? 0.45 : 1">
+                <label>Artistic exponent p</label>
+                <num-input [(value)]="params.interstellar_p"
+                           [min]="0.1" [max]="6.0" [step]="0.1" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="switch-row"
+                   tabindex="0"
+                   role="switch"
+                   [attr.aria-checked]="params.interstellar_inner_glow"
+                   [attr.aria-disabled]="false"
+                   (click)="params.interstellar_inner_glow = !params.interstellar_inner_glow"
+                   (keydown.enter)="params.interstellar_inner_glow = !params.interstellar_inner_glow"
+                   (keydown.space)="$event.preventDefault(); params.interstellar_inner_glow = !params.interstellar_inner_glow">
+                <label>Inner glow (artistic)</label>
+                <button class="switch" type="button" tabindex="-1" [class.on]="params.interstellar_inner_glow"></button>
+              </div>
+              <div class="param-row" [style.opacity]="params.interstellar_inner_glow ? 1 : 0.45">
+                <label>Inner falloff</label>
+                <num-input [(value)]="params.interstellar_inner_falloff_scale"
+                           [min]="0.01" [max]="20.0" [step]="0.05" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Band strength</label>
+                <num-input [(value)]="params.interstellar_band_strength"
+                           [min]="0.0" [max]="2.0" [step]="0.01" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Band frequency</label>
+                <num-input [(value)]="params.interstellar_band_frequency"
+                           [min]="0.0" [max]="80.0" [step]="0.5" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Band warp</label>
+                <num-input [(value)]="params.interstellar_band_warp"
+                           [min]="0.0" [max]="10.0" [step]="0.1" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Turbulence</label>
+                <num-input [(value)]="params.interstellar_turbulence_strength"
+                           [min]="0.0" [max]="4.0" [step]="0.05" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>HDR intensity</label>
+                <num-input [(value)]="params.interstellar_hdr_intensity"
+                           [min]="0.0" [max]="100.0" [step]="0.1" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Softness in</label>
+                <num-input [(value)]="params.interstellar_softness_in_scale"
+                           [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Softness out</label>
+                <num-input [(value)]="params.interstellar_softness_out_scale"
+                           [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Edge transparency</label>
+                <num-input [(value)]="params.interstellar_edge_transparency"
+                           [min]="0.0" [max]="0.3" [step]="0.005" [decimals]="3">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Outer color R</label>
+                <num-input [(value)]="params.interstellar_outer_r"
+                           [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Outer color G</label>
+                <num-input [(value)]="params.interstellar_outer_g"
+                           [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Outer color B</label>
+                <num-input [(value)]="params.interstellar_outer_b"
+                           [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
+                </num-input>
+              </div>
+              <div class="param-row">
+                <label>Time phase</label>
+                <num-input [(value)]="params.interstellar_time"
+                           [min]="-10000" [max]="10000" [step]="0.1" [decimals]="2">
+                </num-input>
+              </div>
+            </div>
+          </details>
+          <details class="more">
+            <summary>Profilo di luminosità</summary>
+            <div style="display:flex;gap:6px;margin-bottom:10px">
+              <button class="backend-btn"
+                      [class.active]="params.disk_radial_profile === 'page_thorne'"
+                      (click)="params.disk_radial_profile = 'page_thorne'">
+                Page-Thorne
+              </button>
+              <button class="backend-btn"
+                      [class.active]="params.disk_radial_profile === 'physical_nt'"
+                      (click)="params.disk_radial_profile = 'physical_nt'">
+                Physical NT
+              </button>
+            </div>
+            <div class="param-row">
+              <label>Inner floor (norm)</label>
+              <num-input [(value)]="params.disk_inner_emission_floor"
+                         [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
+              </num-input>
+            </div>
+            <div class="param-row" style="margin-bottom:10px">
+              <label>Inner floor width</label>
+              <num-input [(value)]="params.disk_inner_emission_floor_width"
+                         [min]="0.01" [max]="2.0" [step]="0.01" [decimals]="3">
+              </num-input>
+            </div>
+            <div class="switch-row"
+                 tabindex="0"
+                 role="switch"
+                 [attr.aria-checked]="params.radial_term_zero_torque"
+                 [attr.aria-disabled]="false"
+                 (click)="params.radial_term_zero_torque = !params.radial_term_zero_torque"
+                 (keydown.enter)="params.radial_term_zero_torque = !params.radial_term_zero_torque"
+                 (keydown.space)="$event.preventDefault(); params.radial_term_zero_torque = !params.radial_term_zero_torque">
+              <label>Term: zero-torque (1-√rISCO/r)</label>
+              <button class="switch" type="button" tabindex="-1" [class.on]="params.radial_term_zero_torque"></button>
+            </div>
+            <div class="switch-row"
+                 tabindex="0"
+                 role="switch"
+                 [attr.aria-checked]="params.radial_term_r3_decay"
+                 [attr.aria-disabled]="false"
+                 (click)="params.radial_term_r3_decay = !params.radial_term_r3_decay"
+                 (keydown.enter)="params.radial_term_r3_decay = !params.radial_term_r3_decay"
+                 (keydown.space)="$event.preventDefault(); params.radial_term_r3_decay = !params.radial_term_r3_decay">
+              <label>Term: radial decay (1/r³)</label>
+              <button class="switch" type="button" tabindex="-1" [class.on]="params.radial_term_r3_decay"></button>
+            </div>
+            <div class="switch-row"
+                 [class.disabled]="params.disk_radial_profile !== 'physical_nt'"
+                 [matTooltip]="params.disk_radial_profile !== 'physical_nt' ? 'Attivo solo con profilo Physical NT' : ''"
+                 [attr.tabindex]="params.disk_radial_profile === 'physical_nt' ? 0 : -1"
+                 role="switch"
+                 [attr.aria-checked]="params.radial_term_relativistic"
+                 [attr.aria-disabled]="params.disk_radial_profile !== 'physical_nt'"
+                 (click)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_relativistic = !params.radial_term_relativistic)"
+                 (keydown.enter)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_relativistic = !params.radial_term_relativistic)"
+                 (keydown.space)="$event.preventDefault(); params.disk_radial_profile === 'physical_nt' && (params.radial_term_relativistic = !params.radial_term_relativistic)">
+              <label>Term: relativistic √(C/A)</label>
+              <button class="switch"
+                      type="button"
+                      tabindex="-1"
+                      [class.on]="params.radial_term_relativistic"
+                      [disabled]="params.disk_radial_profile !== 'physical_nt'"></button>
+            </div>
+            <div class="switch-row"
+                 [class.disabled]="params.disk_radial_profile !== 'physical_nt'"
+                 [matTooltip]="params.disk_radial_profile !== 'physical_nt' ? 'Attivo solo con profilo Physical NT' : ''"
+                 [attr.tabindex]="params.disk_radial_profile === 'physical_nt' ? 0 : -1"
+                 role="switch"
+                 [attr.aria-checked]="params.radial_term_b_denom"
+                 [attr.aria-disabled]="params.disk_radial_profile !== 'physical_nt'"
+                 (click)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_b_denom = !params.radial_term_b_denom)"
+                 (keydown.enter)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_b_denom = !params.radial_term_b_denom)"
+                 (keydown.space)="$event.preventDefault(); params.disk_radial_profile === 'physical_nt' && (params.radial_term_b_denom = !params.radial_term_b_denom)">
+              <label>Term: 1/B denominator</label>
+              <button class="switch"
+                      type="button"
+                      tabindex="-1"
+                      [class.on]="params.radial_term_b_denom"
+                      [disabled]="params.disk_radial_profile !== 'physical_nt'"></button>
+            </div>
+          </details>
+          <details class="more">
+            <summary>Diagnostica degli anelli</summary>
+            <div class="switch-row"
+                 matTooltip="Diagnostica: colora ogni pixel del disco per ordine dell'immagine (arancio diretta, azzurro n=1, magenta n=2, bianco n≥3)."
+                 tabindex="0" role="switch" [attr.aria-checked]="params.ring_order_view"
+                 (click)="params.ring_order_view = !params.ring_order_view"
+                 (keydown.enter)="params.ring_order_view = !params.ring_order_view"
+                 (keydown.space)="$event.preventDefault(); params.ring_order_view = !params.ring_order_view">
+              <label>Vista per ordine</label>
+              <button class="switch" type="button" tabindex="-1" [class.on]="params.ring_order_view"></button>
+            </div>
+            <div class="switch-row"
+                 matTooltip="Diagnostica: colorazione normale, poi gli anelli n=1 in azzurro e n≥2 in viola alla stessa luminosità."
+                 tabindex="0" role="switch" [attr.aria-checked]="params.ring_tint"
+                 (click)="params.ring_tint = !params.ring_tint"
+                 (keydown.enter)="params.ring_tint = !params.ring_tint"
+                 (keydown.space)="$event.preventDefault(); params.ring_tint = !params.ring_tint">
+              <label>Tinta per ordine</label>
+              <button class="switch" type="button" tabindex="-1" [class.on]="params.ring_tint"></button>
+            </div>
+          </details>
+        </ng-container>
+      </div>
 
-        <!-- Wormhole params -->
-        <div *ngIf="params.scene_mode === 'wormhole'">
-          <div class="scene-picker" role="group" aria-label="Wormhole metric">
-            <button class="backend-btn" [class.active]="!teoActive" [attr.aria-pressed]="!teoActive"
-                    (click)="selectWormholeMetric('dneg')">DNEG</button>
-            <button class="backend-btn" [class.active]="teoActive" [attr.aria-pressed]="teoActive"
-                    (click)="selectWormholeMetric('teo')">Teo</button>
-          </div>
-          <button type="button" class="backend-btn" (click)="restoreWormholeView()"
-                  title="ρ=1, osservatore a 15, θ=80°, φ=0°, FOV 30°, sfondi 3 e 5">
-            Vista classica · 15 M
-          </button>
-          <div class="param-row" *ngIf="teoActive">
-            <label>Profilo</label>
-            <mat-select [(ngModel)]="params.wh_profile" aria-label="Profilo Teo" style="width:125px">
-              <mat-option value="spherical">Sferico</mat-option>
-              <mat-option value="original">Originale (26)</mat-option>
+      <div *ngIf="section === 'disk' && params.wormhole" role="tabpanel" class="panel" style="margin-bottom:14px">
+        <h2>Dischi di accrescimento</h2>
+        <mat-select aria-label="Dischi wormhole" [ngModel]="params.wh_disks"
+                    (ngModelChange)="selectDisks($event)">
+          <mat-option value="none">Nessuno</mat-option>
+          <mat-option value="a">Solo A · ℓ &gt; 0</mat-option>
+          <mat-option value="b">Solo B · ℓ &lt; 0</mat-option>
+          <mat-option value="both">Entrambi</mat-option>
+        </mat-select>
+        <p *ngIf="disksActive" style="color:#aaa;font-size:12px">
+          CPU · senza .kgeo. Il segno di v/c indica il verso di rotazione al bordo interno.
+        </p>
+        <mat-select *ngIf="disksActive && !teoActive && params.wh_mass > 0" aria-label="Orbite dei dischi"
+                    [(ngModel)]="params.wh_circular">
+          <mat-option [value]="false">Velocità scelta</mat-option>
+          <mat-option [value]="true">Orbite circolari (calcolate)</mat-option>
+        </mat-select>
+        <mat-select *ngIf="disksActive && circularDisks" aria-label="Luminosità dei dischi"
+                    [(ngModel)]="params.wh_derived_flux">
+          <mat-option [value]="false">Luminosità della palette</mat-option>
+          <mat-option [value]="true">Luminosità calcolata dalle orbite</mat-option>
+        </mat-select>
+        <div class="param-row" *ngIf="disksActive"
+             matTooltip="Parte della larghezza di ogni disco su cui l'opacità sfuma a zero, a entrambi i bordi. 0 = bordi netti.">
+          <label>Bordi sfumati</label>
+          <num-input [(value)]="params.wh_disk_edge" [min]="0" [max]="0.5" [step]="0.05" [decimals]="2"></num-input>
+        </div>
+        <ng-container *ngFor="let side of diskSides">
+          <ng-container *ngIf="activeDisk(side) as disk">
+            <hr class="divider">
+            <h2>Disco {{side.toUpperCase()}} · {{(params.r_obs >= 0) === (side === 'a') ? 'locale' : 'remoto'}}</h2>
+            <mat-select [(ngModel)]="disk.palette" [attr.aria-label]="'Palette '+side">
+              <mat-option value="blackbody">Blackbody</mat-option>
+              <mat-option value="stratified">Stratificata</mat-option>
+              <mat-option value="interstellar">Interstellar</mat-option>
             </mat-select>
-          </div>
-          <div class="param-row" *ngIf="teoActive">
-            <label>Spin <i>J/ρ²</i></label>
-            <num-input [(value)]="params.wh_spin" [min]="-1" [max]="1" [step]="0.05" [decimals]="3"></num-input>
-          </div>
-          <div class="param-row">
-            <label>Throat ρ</label>
-            <num-input [(value)]="params.wh_rho"
-                       [min]="0.1" [max]="10" [step]="0.1" [decimals]="2" unit="M">
-            </num-input>
-          </div>
-          <div class="param-row" *ngIf="!teoActive">
-            <label>Lensing M</label>
-            <num-input [(value)]="params.wh_M_lens"
-                       [min]="0.1" [max]="10" [step]="0.1" [decimals]="2" unit="M">
-            </num-input>
-          </div>
-          <div class="param-row" *ngIf="!teoActive">
-            <label>Tunnel <i>a</i></label>
-            <num-input [(value)]="params.wh_a_tunnel"
-                       [min]="0" [max]="5" [step]="0.01" [decimals]="3" unit="M">
-            </num-input>
-          </div>
-          <div class="param-row" *ngIf="!teoActive"
-               matTooltip="Potenziale gravitazionale −m/r uguale nei due universi. 0 = wormhole di Interstellar, che non attira.">
-            <label>Massa <i>m</i></label>
-            <num-input [(value)]="params.wh_mass"
-                       [min]="0" [max]="5 * params.wh_rho" [step]="0.1" [decimals]="2">
-            </num-input>
-          </div>
-          <div class="param-row" *ngIf="!teoActive"
-               matTooltip="Rotazione del wormhole. 0 = fermo. Visto dall'universo B gira nel verso opposto.">
-            <label>Spin <i>J/ρ²</i></label>
-            <num-input [value]="params.wh_dneg_spin" (valueChange)="setDnegSpin($event)"
-                       [min]="-1" [max]="1" [step]="0.05" [decimals]="3"></num-input>
-          </div>
+            <div class="param-row">
+              <label>Raggio interno</label>
+              <num-input [(value)]="disk.inner" [min]="0.1" [max]="999" [step]="0.1" [decimals]="2"></num-input>
+            </div>
+            <div class="param-row">
+              <label>Raggio esterno</label>
+              <num-input [(value)]="disk.outer" [min]="0.2" [max]="1000" [step]="0.1" [decimals]="2"></num-input>
+            </div>
+            <div class="param-row">
+              <label>Luminosità ×</label>
+              <num-input [(value)]="disk.brightness" [min]="0" [max]="100" [step]="0.1" [decimals]="2"></num-input>
+            </div>
+            <div class="param-row">
+              <label>Opacità</label>
+              <num-input [(value)]="disk.opacity" [min]="0" [max]="1" [step]="0.05" [decimals]="2"></num-input>
+            </div>
+            <div class="param-row">
+              <label>Temperatura (K)</label>
+              <num-input [(value)]="disk.temperature" [min]="800" [max]="40000" [step]="100" [decimals]="0"></num-input>
+            </div>
+            <div class="param-row">
+              <label>Velocità v/c</label>
+              <num-input [(value)]="disk.speed" [min]="-0.95" [max]="0.95" [step]="0.05" [decimals]="2"></num-input>
+            </div>
+            <div class="param-row" *ngIf="disk.palette === 'stratified'">
+              <label>Corone</label>
+              <num-input [(value)]="disk.rings" [min]="1" [max]="512" [step]="1" [decimals]="0"></num-input>
+            </div>
+            <div class="param-row" *ngIf="disk.palette === 'stratified'">
+              <label>Settori</label>
+              <num-input [(value)]="disk.sectors" [min]="1" [max]="2048" [step]="1" [decimals]="0"></num-input>
+            </div>
+            <div class="param-row" *ngIf="disk.palette === 'stratified'">
+              <label>Sigma</label>
+              <num-input [(value)]="disk.sigma" [min]="0.05" [max]="3" [step]="0.05" [decimals]="2"></num-input>
+            </div>
+            <div class="param-row" *ngIf="disk.palette === 'interstellar'">
+              <label>Turbolenza</label>
+              <num-input [(value)]="disk.turbulence" [min]="0" [max]="5" [step]="0.1" [decimals]="1"></num-input>
+            </div>
+            <div class="param-row">
+              <label>Inclinazione</label>
+              <num-input [(value)]="disk.tilt" [min]="-180" [max]="180" [step]="5" [decimals]="1" unit="°"></num-input>
+            </div>
+            <div class="param-row" *ngIf="disk.tilt !== 0">
+              <label>Verso φ</label>
+              <num-input [(value)]="disk.tilt_azimuth" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
+            </div>
+            <p *ngIf="disk.tilt !== 0 && spinningWormhole" style="color:#aaa;font-size:12px">
+              Con spin è un’istantanea: la precessione del disco non è calcolata.
+            </p>
+            <p *ngIf="circularDisks && spinningWormhole" style="color:#aaa;font-size:12px">
+              Parte dall’ultima orbita stabile, calcolata per questo lato e questo verso. Di v/c conta solo il segno.
+            </p>
+            <p *ngIf="circularDisks && !spinningWormhole" style="color:#aaa;font-size:12px">
+              Parte da r = {{ innerRadius(disk) | number:'1.0-2' }} (ultima orbita stabile: 2m). Di v/c conta solo il segno.
+            </p>
+            <p *ngIf="!validRadii(disk)" role="alert" style="color:#edbd76">
+              Serve ρ &lt; raggio interno &lt; raggio esterno.
+            </p>
+          </ng-container>
+        </ng-container>
+      </div>
+
+      <!-- Camera and sky -->
+      <div class="panel" role="tabpanel" *ngIf="section === 'camera'" style="margin-bottom:14px">
+        <h2>Camera</h2>
+        <div class="param-row">
+          <label>Inclination θ</label>
+          <num-input [(value)]="params.theta"
+                     [min]="1" [max]="89" [step]="1" [decimals]="0" unit="°">
+          </num-input>
+        </div>
+        <div class="param-row">
+          <label>Azimuth φ</label>
+          <num-input [(value)]="params.phi"
+                     [min]="-180" [max]="180" [step]="5" [decimals]="0" unit="°">
+          </num-input>
+        </div>
+        <div class="param-row">
+          <label><i>r</i><sub>obs</sub></label>
+          <num-input [(value)]="params.r_obs"
+                     [min]="5" [max]="500" [step]="1" [decimals]="0" unit="M">
+          </num-input>
+        </div>
+        <div class="param-row">
+          <label>FOV</label>
+          <num-input [(value)]="params.fov"
+                     [min]="1" [max]="120" [step]="1" [decimals]="0" unit="°">
+          </num-input>
+        </div>
+        <hr class="divider">
+        <h2>{{ params.wormhole ? 'Universe A background' : 'Background HDRI' }}</h2>
+        <mat-select [(ngModel)]="params.background" placeholder="Black"
+                    style="width:100%;font-size:13px">
+          <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg">
+            <span [innerHTML]="bg === 'black.png' ? 'Black' : bg"></span>
+          </mat-option>
+        </mat-select>
+        <div class="switch-row" style="margin-top:8px"
+             matTooltip="Lo sfondo copre mezzo giro di cielo e nell'altra metà è ripetuto specchiato: i bordi combaciano sempre. Per le foto che non sono panorami 360° senza cucitura (tutte quelle in assets/backgrounds). Si spegne passando al wormhole: lì la piega dello specchio finisce in vista e raddoppia il cielo."
+             tabindex="0" role="switch" [attr.aria-checked]="params.bg_mirror"
+             (click)="params.bg_mirror = !params.bg_mirror"
+             (keydown.enter)="params.bg_mirror = !params.bg_mirror"
+             (keydown.space)="$event.preventDefault(); params.bg_mirror = !params.bg_mirror">
+          <label>Sfondo specchiato (senza cucitura)</label>
+          <button class="switch" type="button" tabindex="-1" [class.on]="params.bg_mirror"></button>
+        </div>
+        <div class="param-row" *ngIf="isHdrBackground()"
+             matTooltip="Cielo HDR (.hdr): è luce vera, compressa insieme al disco. 1 = cielo scuro con stelle nitide, valori più alti lo schiariscono.">
+          <label>Esposizione cielo</label>
+          <num-input [(value)]="params.sky_exposure"
+                     [min]="0.05" [max]="50" [step]="0.25" [decimals]="2">
+          </num-input>
+        </div>
+        <ng-container *ngIf="params.scene_mode === 'wormhole'">
           <div style="margin-top:8px">
             <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:6px">Universe B background</div>
             <div *ngIf="!params.bg_b && params.background === 'black.png'" style="color:#e5b459;font-size:12px">
@@ -192,301 +700,20 @@
               <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg"><span [innerHTML]="bg"></span></mat-option>
             </mat-select>
           </div>
-          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin:8px 0 6px">Orientamento bocca B</div>
-          <div class="param-row">
-            <label>Imbardata</label>
-            <num-input [(value)]="params.wh_mouth_yaw" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
-          </div>
-          <div class="param-row">
-            <label>Beccheggio</label>
-            <num-input [(value)]="params.wh_mouth_pitch" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
-          </div>
-          <div class="param-row">
-            <label>Rollio</label>
-            <num-input [(value)]="params.wh_mouth_roll" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
-          </div>
-          <div style="margin-top:6px;color:#555;font-size:11px;line-height:1.4">
-            ℓ &gt; 0 → Universe A · ℓ &lt; 0 → Universe B (through throat)
-          </div>
-        </div>
+        </ng-container>
       </div>
 
-        <div *ngIf="params.wormhole" class="panel" style="margin-bottom:14px">
-          <h2>Dischi di accrescimento</h2>
-          <mat-select aria-label="Dischi wormhole" [ngModel]="params.wh_disks"
-                      (ngModelChange)="selectDisks($event)">
-            <mat-option value="none">Nessuno</mat-option>
-            <mat-option value="a">Solo A · ℓ &gt; 0</mat-option>
-            <mat-option value="b">Solo B · ℓ &lt; 0</mat-option>
-            <mat-option value="both">Entrambi</mat-option>
-          </mat-select>
-          <p *ngIf="disksActive" style="color:#aaa;font-size:12px">
-            CPU · senza .kgeo. Il segno di v/c indica il verso di rotazione al bordo interno.
-          </p>
-          <mat-select *ngIf="disksActive && !teoActive && params.wh_mass > 0" aria-label="Orbite dei dischi"
-                      [(ngModel)]="params.wh_circular">
-            <mat-option [value]="false">Velocità scelta</mat-option>
-            <mat-option [value]="true">Orbite circolari (calcolate)</mat-option>
-          </mat-select>
-          <mat-select *ngIf="disksActive && circularDisks" aria-label="Luminosità dei dischi"
-                      [(ngModel)]="params.wh_derived_flux">
-            <mat-option [value]="false">Luminosità della palette</mat-option>
-            <mat-option [value]="true">Luminosità calcolata dalle orbite</mat-option>
-          </mat-select>
-          <div class="param-row" *ngIf="disksActive"
-               matTooltip="Parte della larghezza di ogni disco su cui l'opacità sfuma a zero, a entrambi i bordi. 0 = bordi netti.">
-            <label>Bordi sfumati</label>
-            <num-input [(value)]="params.wh_disk_edge" [min]="0" [max]="0.5" [step]="0.05" [decimals]="2"></num-input>
-          </div>
-          <ng-container *ngFor="let side of diskSides">
-            <ng-container *ngIf="activeDisk(side) as disk">
-              <hr class="divider">
-              <h2>Disco {{side.toUpperCase()}} · {{(params.r_obs >= 0) === (side === 'a') ? 'locale' : 'remoto'}}</h2>
-              <mat-select [(ngModel)]="disk.palette" [attr.aria-label]="'Palette '+side">
-                <mat-option value="blackbody">Blackbody</mat-option>
-                <mat-option value="stratified">Stratificata</mat-option>
-                <mat-option value="interstellar">Interstellar</mat-option>
-              </mat-select>
-              <div class="param-row">
-                <label>Raggio interno</label>
-                <num-input [(value)]="disk.inner" [min]="0.1" [max]="999" [step]="0.1" [decimals]="2"></num-input>
-              </div>
-              <div class="param-row">
-                <label>Raggio esterno</label>
-                <num-input [(value)]="disk.outer" [min]="0.2" [max]="1000" [step]="0.1" [decimals]="2"></num-input>
-              </div>
-              <div class="param-row">
-                <label>Luminosità ×</label>
-                <num-input [(value)]="disk.brightness" [min]="0" [max]="100" [step]="0.1" [decimals]="2"></num-input>
-              </div>
-              <div class="param-row">
-                <label>Opacità</label>
-                <num-input [(value)]="disk.opacity" [min]="0" [max]="1" [step]="0.05" [decimals]="2"></num-input>
-              </div>
-              <div class="param-row">
-                <label>Temperatura (K)</label>
-                <num-input [(value)]="disk.temperature" [min]="800" [max]="40000" [step]="100" [decimals]="0"></num-input>
-              </div>
-              <div class="param-row">
-                <label>Velocità v/c</label>
-                <num-input [(value)]="disk.speed" [min]="-0.95" [max]="0.95" [step]="0.05" [decimals]="2"></num-input>
-              </div>
-              <div class="param-row" *ngIf="disk.palette === 'stratified'">
-                <label>Corone</label>
-                <num-input [(value)]="disk.rings" [min]="1" [max]="512" [step]="1" [decimals]="0"></num-input>
-              </div>
-              <div class="param-row" *ngIf="disk.palette === 'stratified'">
-                <label>Settori</label>
-                <num-input [(value)]="disk.sectors" [min]="1" [max]="2048" [step]="1" [decimals]="0"></num-input>
-              </div>
-              <div class="param-row" *ngIf="disk.palette === 'stratified'">
-                <label>Sigma</label>
-                <num-input [(value)]="disk.sigma" [min]="0.05" [max]="3" [step]="0.05" [decimals]="2"></num-input>
-              </div>
-              <div class="param-row" *ngIf="disk.palette === 'interstellar'">
-                <label>Turbolenza</label>
-                <num-input [(value)]="disk.turbulence" [min]="0" [max]="5" [step]="0.1" [decimals]="1"></num-input>
-              </div>
-              <div class="param-row">
-                <label>Inclinazione</label>
-                <num-input [(value)]="disk.tilt" [min]="-180" [max]="180" [step]="5" [decimals]="1" unit="°"></num-input>
-              </div>
-              <div class="param-row" *ngIf="disk.tilt !== 0">
-                <label>Verso φ</label>
-                <num-input [(value)]="disk.tilt_azimuth" [min]="-360" [max]="360" [step]="5" [decimals]="1" unit="°"></num-input>
-              </div>
-              <p *ngIf="disk.tilt !== 0 && spinningWormhole" style="color:#aaa;font-size:12px">
-                Con spin è un’istantanea: la precessione del disco non è calcolata.
-              </p>
-              <p *ngIf="circularDisks && spinningWormhole" style="color:#aaa;font-size:12px">
-                Parte dall’ultima orbita stabile, calcolata per questo lato e questo verso. Di v/c conta solo il segno.
-              </p>
-              <p *ngIf="circularDisks && !spinningWormhole" style="color:#aaa;font-size:12px">
-                Parte da r = {{ innerRadius(disk) | number:'1.0-2' }} (ultima orbita stabile: 2m). Di v/c conta solo il segno.
-              </p>
-              <p *ngIf="!validRadii(disk)" role="alert" style="color:#edbd76">
-                Serve ρ &lt; raggio interno &lt; raggio esterno.
-              </p>
-            </ng-container>
-          </ng-container>
-        </div>
-
-      <!-- Camera -->
-      <div class="panel" style="margin-bottom:14px">
-        <h2>Camera</h2>
-
-        <div class="param-row">
-          <label>Inclination θ</label>
-          <num-input [(value)]="params.theta"
-                     [min]="1" [max]="89" [step]="1" [decimals]="0" unit="°">
-          </num-input>
-        </div>
-
-        <div class="param-row">
-          <label>Azimuth φ</label>
-          <num-input [(value)]="params.phi"
-                     [min]="-180" [max]="180" [step]="5" [decimals]="0" unit="°">
-          </num-input>
-        </div>
-
-        <div class="param-row">
-          <label><i>r</i><sub>obs</sub></label>
-          <num-input [(value)]="params.r_obs"
-                     [min]="5" [max]="500" [step]="1" [decimals]="0" unit="M">
-          </num-input>
-        </div>
-
-        <div class="param-row">
-          <label>FOV</label>
-          <num-input [(value)]="params.fov"
-                     [min]="1" [max]="120" [step]="1" [decimals]="0" unit="°">
-          </num-input>
-        </div>
-      </div>
-
-      <!-- Options -->
-      <div class="panel" style="margin-bottom:14px">
-        <h2>Options</h2>
-
-        <!-- Backend -->
-        <div style="margin-bottom:14px">
-          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Compute backend</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button *ngFor="let b of (info?.backends ?? ['cpu'])"
-                    class="backend-btn"
-                    [class.active]="params.backend === b"
-                    [disabled]="(params.white_hole || cpuWormhole) && b !== 'cpu'"
-                    (click)="setBackend(b)">
-              <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px"
-                        [fontIcon]="b === 'metal' ? 'memory' : b === 'cuda' ? 'developer_board' : 'computer'">
-              </mat-icon>
-              <span [innerHTML]="b === 'metal' ? 'Metal GPU' : b === 'cuda' ? 'CUDA GPU' : 'CPU'"></span>
-            </button>
-          </div>
-        </div>
-
-        <div style="margin-bottom:14px">
-          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Integration chart</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button class="backend-btn"
-                    [class.active]="params.integration_chart === 'ks'"
-                    (click)="selectIntegrationChart('ks')">
-              Kerr-Schild (KS)
-            </button>
-            <button class="backend-btn"
-                    [class.active]="params.integration_chart === 'gks'"
-                    (click)="selectIntegrationChart('gks')">
-              Generalized KS (GKS)
-            </button>
-            <button class="backend-btn"
-                    [class.active]="params.integration_chart === 'bl'"
-                    [disabled]="true"
-                    [matTooltip]="'Selezione automatica attiva: usa KS/GKS in base a Q e Λ'"
-                    (click)="selectIntegrationChart('bl')">
-              Boyer-Lindquist (BL)
-            </button>
-          </div>
-          <div style="margin-top:6px;color:#787c84;font-size:11px;line-height:1.35">
-            Auto chart: <b>KS</b> quando <code>Q=0</code> e <code>Λ=0</code>, altrimenti <b>GKS</b>.
-          </div>
-        </div>
-
-        <div class="switch-row"
-             tabindex="0"
-             role="switch"
-             [attr.aria-checked]="params.bundles"
-             [attr.aria-disabled]="false"
-             (click)="toggleBundles()"
-             (keydown.enter)="toggleBundles()"
-             (keydown.space)="$event.preventDefault(); toggleBundles()">
-          <label>Ray bundles</label>
-          <button class="switch" type="button" tabindex="-1" [class.on]="params.bundles"></button>
-        </div>
-        <div class="switch-row"
-             [class.disabled]="!params.bundles"
-             [attr.tabindex]="params.bundles ? 0 : -1"
-             role="switch"
-             [attr.aria-checked]="params.anti_fireflies"
-             [attr.aria-disabled]="!params.bundles"
-             (click)="toggleAntiFireflies()"
-             (keydown.enter)="toggleAntiFireflies()"
-             (keydown.space)="$event.preventDefault(); toggleAntiFireflies()">
-          <label>Anti-fireflies (bundle)</label>
-          <button class="switch"
-                  type="button"
-                  tabindex="-1"
-                  [class.on]="params.anti_fireflies"
-                  [disabled]="!params.bundles"></button>
-        </div>
-        <div class="switch-row"
-             [class.disabled]="params.backend === 'cpu'"
-             [matTooltip]="params.backend === 'cpu' ? 'Disponibile solo con backend GPU' : ''"
-             [attr.tabindex]="params.backend !== 'cpu' ? 0 : -1"
-             role="switch"
-             [attr.aria-checked]="params.gpu_fp64"
-             [attr.aria-disabled]="params.backend === 'cpu'"
-             (click)="toggleGpuFp64()"
-             (keydown.enter)="toggleGpuFp64()"
-             (keydown.space)="$event.preventDefault(); toggleGpuFp64()">
-          <label>GPU FP64 (experimental)</label>
-          <button class="switch"
-                  type="button"
-                  tabindex="-1"
-                  [class.on]="params.gpu_fp64"
-                  [disabled]="params.backend === 'cpu'"></button>
-        </div>
-        <div class="switch-row" *ngIf="!dnegWormhole"
-             tabindex="0"
-             role="switch"
-             [attr.aria-checked]="integrationSettings.dopri5"
-             [attr.aria-disabled]="false"
-             (click)="toggleIntegrator()"
-             (keydown.enter)="toggleIntegrator()"
-             (keydown.space)="$event.preventDefault(); toggleIntegrator()">
-          <label>DOPRI5 integrator</label>
-          <button class="switch" type="button" tabindex="-1" [class.on]="integrationSettings.dopri5"></button>
-        </div>
-        <div class="switch-row"
-             tabindex="0"
-             role="switch"
-             [attr.aria-checked]="params.doppler_enabled"
-             [attr.aria-disabled]="false"
-             (click)="params.doppler_enabled = !params.doppler_enabled"
-             (keydown.enter)="params.doppler_enabled = !params.doppler_enabled"
-             (keydown.space)="$event.preventDefault(); params.doppler_enabled = !params.doppler_enabled">
-          <label>Doppler boost</label>
-          <button class="switch" type="button" tabindex="-1" [class.on]="params.doppler_enabled"></button>
-        </div>
-        <div class="param-row">
-          <label>Max steps</label>
-          <num-input [(value)]="params.max_steps"
-                     [min]="1000" [max]="1000000" [step]="1000" [decimals]="0">
-          </num-input>
-        </div>
-        <div class="param-row">
-          <label>Step init</label>
-          <num-input [(value)]="params.step_init"
-                     [min]="0.0001" [max]="10" [step]="0.05" [decimals]="4">
-          </num-input>
-        </div>
-        <div class="param-row" *ngIf="standardCpuKs && integrationSettings.dopri5">
-          <label>Precisione DOPRI5</label>
-          <mat-select aria-label="Precisione DOPRI5" style="width: 120px"
-                      [(ngModel)]="integrationSettings.integrator_tol" placeholder="Personalizzata">
-            <mat-option [value]="1e-7">Preview</mat-option>
-            <mat-option [value]="1e-8">Fast</mat-option>
-            <mat-option [value]="1e-9">Standard</mat-option>
-            <mat-option [value]="1e-10">High Precision</mat-option>
-          </mat-select>
-        </div>
-        <div class="param-row">
-          <label>Integrator tol</label>
-          <num-input [(value)]="integrationSettings.integrator_tol" [scientific]="true"
-                     [min]="1e-10" [max]="0.01" [step]="1e-10" [decimals]="10">
-          </num-input>
-        </div>
+      <!-- Quality -->
+      <div class="panel" role="tabpanel" *ngIf="section === 'quality'" style="margin-bottom:14px">
+        <h2>Qualità</h2>
+        <div class="param-group-label">Risoluzione</div>
+        <mat-select [(ngModel)]="params.resolution"
+                    style="width:100%;font-size:13px;color:#f0f0f0">
+          <mat-option *ngFor="let r of info?.resolutions ?? []" [value]="r"><span [innerHTML]="r"></span></mat-option>
+        </mat-select>
+        <div style="height:12px"></div>
         <div style="margin:4px 0 8px">
-          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Qualità</div>
+          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Livello</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <button class="backend-btn"
                     matTooltip="1 raggio per pixel: veloce, per esplorare. Gli anelli sottili possono apparire tratteggiati."
@@ -514,67 +741,33 @@
         <div style="margin:-4px 0 8px;color:#787c84;font-size:12px;line-height:1.35">
           Multi-pass subpixel AA (stile KerrTrace Python). Più alto = meno sgranatura, ma render più lento.
           <span *ngIf="raysPerFrame() !== null" style="display:block;margin-top:3px"
-                [innerHTML]="'Raggi/frame stimati: ' + fmtInt(raysPerFrame()!) + ' (' + fmtInt(currentResolutionSize()!.w) + '\xD7' + fmtInt(currentResolutionSize()!.h) + ' \xD7 ' + params.camera_spp + ')'">
+                [innerHTML]="'Raggi/frame stimati: ' + fmtInt(raysPerFrame()!) + ' (' + fmtInt(currentResolutionSize()!.w) + '×' + fmtInt(currentResolutionSize()!.h) + ' × ' + params.camera_spp + ')'">
           </span>
         </div>
-        <div style="margin:12px 0 6px">
-          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Solver mode</div>
+        <ng-container *ngIf="params.scene_mode === 'black_hole'">
+          <div class="param-row" style="margin-bottom:10px"
+               matTooltip="Ritraccia con K×K raggi i pixel dove cambia l'ordine dell'anello: gli anelli sottili diventano continui. 1 = spento, 4 consigliato.">
+            <label>Raffinamento anelli K</label>
+            <num-input [(value)]="params.ring_refine"
+                       [min]="1" [max]="16" [step]="1" [decimals]="0">
+            </num-input>
+          </div>
+        </ng-container>
+        <hr class="divider">
+        <div style="margin-bottom:14px">
+          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Compute backend</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
-            <button class="backend-btn"
-                    [class.active]="params.solver_mode === 'standard'"
-                    (click)="params.solver_mode = 'standard'">
-              Standard RK
-            </button>
-            <button class="backend-btn"
-                    [class.active]="params.solver_mode === 'semi_analytic'"
-                    (click)="params.solver_mode = 'semi_analytic'">
-              Semi-analytic
-            </button>
-            <button class="backend-btn"
-                    [class.active]="params.solver_mode === 'elliptic_closed'"
-                    [disabled]="!isEllipticClosedAvailable()"
-                    [matTooltip]="!isEllipticClosedAvailable() ? 'Elliptic-closed richiede Q=0 e Λ=0' : ''"
-                    (click)="params.solver_mode = 'elliptic_closed'">
-              Elliptic-closed
+            <button *ngFor="let b of (info?.backends ?? ['cpu'])"
+                    class="backend-btn"
+                    [class.active]="params.backend === b"
+                    [disabled]="(params.white_hole || cpuWormhole) && b !== 'cpu'"
+                    (click)="setBackend(b)">
+              <mat-icon style="font-size:14px;width:14px;height:14px;margin-right:4px"
+                        [fontIcon]="b === 'metal' ? 'memory' : b === 'cuda' ? 'developer_board' : 'computer'">
+              </mat-icon>
+              <span [innerHTML]="b === 'metal' ? 'Metal GPU' : b === 'cuda' ? 'CUDA GPU' : 'CPU'"></span>
             </button>
           </div>
-        </div>
-        <div class="switch-row"
-             tabindex="0"
-             role="switch"
-             [attr.aria-checked]="params.anim"
-             [attr.aria-disabled]="false"
-             (click)="params.anim = !params.anim"
-             (keydown.enter)="params.anim = !params.anim"
-             (keydown.space)="$event.preventDefault(); params.anim = !params.anim">
-          <label>Animation mode</label>
-          <button class="switch" type="button" tabindex="-1" [class.on]="params.anim"></button>
-        </div>
-
-        <hr class="divider">
-
-        <h2>{{ params.wormhole ? 'Universe A background' : 'Background HDRI' }}</h2>
-        <mat-select [(ngModel)]="params.background" placeholder="Black"
-                    style="width:100%;font-size:13px">
-          <mat-option *ngFor="let bg of info?.backgrounds ?? []" [value]="bg">
-            <span [innerHTML]="bg === 'black.png' ? 'Black' : bg"></span>
-          </mat-option>
-        </mat-select>
-        <div class="switch-row" style="margin-top:8px"
-             matTooltip="Lo sfondo copre mezzo giro di cielo e nell'altra metà è ripetuto specchiato: i bordi combaciano sempre. Per le foto che non sono panorami 360° senza cucitura (tutte quelle in assets/backgrounds). Si spegne passando al wormhole: lì la piega dello specchio finisce in vista e raddoppia il cielo."
-             tabindex="0" role="switch" [attr.aria-checked]="params.bg_mirror"
-             (click)="params.bg_mirror = !params.bg_mirror"
-             (keydown.enter)="params.bg_mirror = !params.bg_mirror"
-             (keydown.space)="$event.preventDefault(); params.bg_mirror = !params.bg_mirror">
-          <label>Sfondo specchiato (senza cucitura)</label>
-          <button class="switch" type="button" tabindex="-1" [class.on]="params.bg_mirror"></button>
-        </div>
-        <div class="param-row" *ngIf="isHdrBackground()"
-             matTooltip="Cielo HDR (.hdr): è luce vera, compressa insieme al disco. 1 = cielo scuro con stelle nitide, valori più alti lo schiariscono.">
-          <label>Esposizione cielo</label>
-          <num-input [(value)]="params.sky_exposure"
-                     [min]="0.05" [max]="50" [step]="0.25" [decimals]="2">
-          </num-input>
         </div>
         <div class="switch-row" *ngIf="!disksActive"
              [matTooltip]="params.backend === 'cpu' ? 'Salva la geometria (.kgeo) per ricolorare senza ritracciare.' : 'Salvare la geometria richiede la CPU: con questa opzione il frame non gira sulla GPU.'"
@@ -594,364 +787,26 @@
           <label>Geometria sulla GPU</label>
           <button class="switch" type="button" tabindex="-1" [class.on]="params.gpu_geometry"></button>
         </div>
-
-        <ng-container *ngIf="params.scene_mode === 'black_hole'">
-          <hr class="divider">
-
-          <div class="param-row" style="margin-bottom:10px">
-            <label>Disk brightness ×</label>
-            <num-input [(value)]="params.disk_brightness"
-                       [min]="0.0" [max]="100.0" [step]="0.1" [decimals]="2">
-            </num-input>
-          </div>
-          <div class="param-row" style="margin-bottom:10px">
-            <label>Disk opacity</label>
-            <num-input [(value)]="params.disk_opacity"
-                       [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
-            </num-input>
-          </div>
-          <div class="param-row" style="margin-bottom:10px" *ngIf="!params.bundles"
-               matTooltip="Parte della larghezza del disco su cui l'opacità sfuma a zero, a entrambi i bordi. 0 = bordi netti; 0.25 toglie il bordo interno scuro. Il colore si calcola sulla CPU.">
-            <label>Bordi sfumati</label>
-            <num-input [(value)]="params.disk_edge"
-                       [min]="0" [max]="0.5" [step]="0.05" [decimals]="2">
-            </num-input>
-          </div>
-          <div class="param-row" style="margin-bottom:10px"
-               matTooltip="Colora il disco secondo la temperatura dell'anello più luminoso, come nei dischi del wormhole. Spento = colori della palette. Il colore si calcola sulla CPU.">
-            <label>Colore da temperatura</label>
-            <button class="switch" type="button" aria-label="Colore da temperatura"
-                    [class.on]="params.disk_temperature > 0" (click)="toggleDiskTemperature()"></button>
-          </div>
-          <div class="param-row" style="margin-bottom:10px" *ngIf="params.disk_temperature > 0">
-            <label>Temperatura massima</label>
-            <num-input [(value)]="params.disk_temperature"
-                       [min]="800" [max]="40000" [step]="100" [decimals]="0" unit="K">
-            </num-input>
-          </div>
-
-          <h2>Disk palette</h2>
-          <div style="display:flex;gap:6px;margin-bottom:10px">
-            <button class="backend-btn"
-                    [class.active]="params.disk_palette === 'blackbody'"
-                    (click)="params.disk_palette = 'blackbody'">Blackbody</button>
-            <button class="backend-btn"
-                    [class.active]="params.disk_palette === 'stratified'"
-                    (click)="params.disk_palette = 'stratified'">Stratificata</button>
-            <button class="backend-btn"
-                    [class.active]="params.disk_palette === 'interstellar'"
-                    (click)="params.disk_palette = 'interstellar'">Interstellar</button>
-          </div>
-
-          <div *ngIf="params.disk_palette === 'blackbody'" class="param-row"
-               matTooltip="Temperatura di colore T ∝ (6M/r)^q. 0.75 è la legge del disco sottile; 0.5 riproduce le immagini precedenti.">
-            <label>Esponente temperatura q</label>
-            <num-input [(value)]="params.disk_temp_exponent"
-                       [min]="0.0" [max]="2.0" [step]="0.05" [decimals]="2">
-            </num-input>
-          </div>
-
-          <h2>Anelli di fotoni</h2>
-          <div class="switch-row"
-               matTooltip="Diagnostica: colora ogni pixel del disco per ordine dell'immagine (arancio diretta, azzurro n=1, magenta n=2, bianco n≥3)."
-               tabindex="0" role="switch" [attr.aria-checked]="params.ring_order_view"
-               (click)="params.ring_order_view = !params.ring_order_view"
-               (keydown.enter)="params.ring_order_view = !params.ring_order_view"
-               (keydown.space)="$event.preventDefault(); params.ring_order_view = !params.ring_order_view">
-            <label>Vista per ordine</label>
-            <button class="switch" type="button" tabindex="-1" [class.on]="params.ring_order_view"></button>
-          </div>
-          <div class="switch-row"
-               matTooltip="Diagnostica: colorazione normale, poi gli anelli n=1 in azzurro e n≥2 in viola alla stessa luminosità."
-               tabindex="0" role="switch" [attr.aria-checked]="params.ring_tint"
-               (click)="params.ring_tint = !params.ring_tint"
-               (keydown.enter)="params.ring_tint = !params.ring_tint"
-               (keydown.space)="$event.preventDefault(); params.ring_tint = !params.ring_tint">
-            <label>Tinta per ordine</label>
-            <button class="switch" type="button" tabindex="-1" [class.on]="params.ring_tint"></button>
-          </div>
-          <div class="param-row" style="margin-bottom:10px"
-               matTooltip="Ritraccia con K×K raggi i pixel dove cambia l'ordine dell'anello: gli anelli sottili diventano continui. 1 = spento, 4 consigliato.">
-            <label>Raffinamento anelli K</label>
-            <num-input [(value)]="params.ring_refine"
-                       [min]="1" [max]="16" [step]="1" [decimals]="0">
-            </num-input>
-          </div>
-
-          <h2>Luminosity profile</h2>
-          <div style="display:flex;gap:6px;margin-bottom:10px">
-            <button class="backend-btn"
-                    [class.active]="params.disk_radial_profile === 'page_thorne'"
-                    (click)="params.disk_radial_profile = 'page_thorne'">
-              Page-Thorne
-            </button>
-            <button class="backend-btn"
-                    [class.active]="params.disk_radial_profile === 'physical_nt'"
-                    (click)="params.disk_radial_profile = 'physical_nt'">
-              Physical NT
-            </button>
-          </div>
-          <div class="param-row">
-            <label>Inner floor (norm)</label>
-            <num-input [(value)]="params.disk_inner_emission_floor"
-                       [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
-            </num-input>
-          </div>
-          <div class="param-row" style="margin-bottom:10px">
-            <label>Inner floor width</label>
-            <num-input [(value)]="params.disk_inner_emission_floor_width"
-                       [min]="0.01" [max]="2.0" [step]="0.01" [decimals]="3">
-            </num-input>
-          </div>
-          <div class="switch-row"
-               tabindex="0"
-               role="switch"
-               [attr.aria-checked]="params.radial_term_zero_torque"
-               [attr.aria-disabled]="false"
-               (click)="params.radial_term_zero_torque = !params.radial_term_zero_torque"
-               (keydown.enter)="params.radial_term_zero_torque = !params.radial_term_zero_torque"
-               (keydown.space)="$event.preventDefault(); params.radial_term_zero_torque = !params.radial_term_zero_torque">
-            <label>Term: zero-torque (1-√rISCO/r)</label>
-            <button class="switch" type="button" tabindex="-1" [class.on]="params.radial_term_zero_torque"></button>
-          </div>
-          <div class="switch-row"
-               tabindex="0"
-               role="switch"
-               [attr.aria-checked]="params.radial_term_r3_decay"
-               [attr.aria-disabled]="false"
-               (click)="params.radial_term_r3_decay = !params.radial_term_r3_decay"
-               (keydown.enter)="params.radial_term_r3_decay = !params.radial_term_r3_decay"
-               (keydown.space)="$event.preventDefault(); params.radial_term_r3_decay = !params.radial_term_r3_decay">
-            <label>Term: radial decay (1/r³)</label>
-            <button class="switch" type="button" tabindex="-1" [class.on]="params.radial_term_r3_decay"></button>
-          </div>
-          <div class="switch-row"
-               [class.disabled]="params.disk_radial_profile !== 'physical_nt'"
-               [matTooltip]="params.disk_radial_profile !== 'physical_nt' ? 'Attivo solo con profilo Physical NT' : ''"
-               [attr.tabindex]="params.disk_radial_profile === 'physical_nt' ? 0 : -1"
-               role="switch"
-               [attr.aria-checked]="params.radial_term_relativistic"
-               [attr.aria-disabled]="params.disk_radial_profile !== 'physical_nt'"
-               (click)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_relativistic = !params.radial_term_relativistic)"
-               (keydown.enter)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_relativistic = !params.radial_term_relativistic)"
-               (keydown.space)="$event.preventDefault(); params.disk_radial_profile === 'physical_nt' && (params.radial_term_relativistic = !params.radial_term_relativistic)">
-            <label>Term: relativistic √(C/A)</label>
-            <button class="switch"
-                    type="button"
-                    tabindex="-1"
-                    [class.on]="params.radial_term_relativistic"
-                    [disabled]="params.disk_radial_profile !== 'physical_nt'"></button>
-          </div>
-          <div class="switch-row"
-               [class.disabled]="params.disk_radial_profile !== 'physical_nt'"
-               [matTooltip]="params.disk_radial_profile !== 'physical_nt' ? 'Attivo solo con profilo Physical NT' : ''"
-               [attr.tabindex]="params.disk_radial_profile === 'physical_nt' ? 0 : -1"
-               role="switch"
-               [attr.aria-checked]="params.radial_term_b_denom"
-               [attr.aria-disabled]="params.disk_radial_profile !== 'physical_nt'"
-               (click)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_b_denom = !params.radial_term_b_denom)"
-               (keydown.enter)="params.disk_radial_profile === 'physical_nt' && (params.radial_term_b_denom = !params.radial_term_b_denom)"
-               (keydown.space)="$event.preventDefault(); params.disk_radial_profile === 'physical_nt' && (params.radial_term_b_denom = !params.radial_term_b_denom)">
-            <label>Term: 1/B denominator</label>
-            <button class="switch"
-                    type="button"
-                    tabindex="-1"
-                    [class.on]="params.radial_term_b_denom"
-                    [disabled]="params.disk_radial_profile !== 'physical_nt'"></button>
-          </div>
-          <div *ngIf="params.disk_palette === 'stratified'">
-            <div class="param-row">
-              <label>Rings</label>
-              <num-input [(value)]="params.disk_rings"
-                         [min]="1" [max]="32" [step]="1" [decimals]="0">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Sectors</label>
-              <num-input [(value)]="params.disk_sectors"
-                         [min]="1" [max]="256" [step]="1" [decimals]="0">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Blend σ</label>
-              <num-input [(value)]="params.disk_sigma"
-                         [min]="0.1" [max]="2.0" [step]="0.05" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Hue offset</label>
-              <num-input [(value)]="params.disk_hue_offset"
-                         [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
-              </num-input>
-            </div>
-          </div>
-          <div *ngIf="params.disk_palette === 'interstellar'">
-            <div class="param-row"
-                 matTooltip="Posizione dei colori lungo il disco secondo una temperatura T ∝ r^-q: 0.75 tiene il bianco vicino al bordo interno; 0 è la rampa lineare precedente.">
-              <label>Esponente rampa colori</label>
-              <num-input [(value)]="params.interstellar_ramp_exponent"
-                         [min]="0.0" [max]="2.0" [step]="0.05" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Ω0</label>
-              <num-input [(value)]="params.interstellar_omega0"
-                         [min]="0.01" [max]="10.0" [step]="0.05" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>p (radial)</label>
-              <num-input [(value)]="params.interstellar_p"
-                         [min]="0.1" [max]="8.0" [step]="0.1" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="switch-row"
-                 tabindex="0"
-                 role="switch"
-                 [attr.aria-checked]="params.interstellar_physical_profile"
-                 [attr.aria-disabled]="false"
-                 (click)="params.interstellar_physical_profile = !params.interstellar_physical_profile"
-                 (keydown.enter)="params.interstellar_physical_profile = !params.interstellar_physical_profile"
-                 (keydown.space)="$event.preventDefault(); params.interstellar_physical_profile = !params.interstellar_physical_profile">
-              <label>Physical radial profile</label>
-              <button class="switch" type="button" tabindex="-1" [class.on]="params.interstellar_physical_profile"></button>
-            </div>
-            <div class="param-row" [style.opacity]="params.interstellar_physical_profile ? 0.45 : 1">
-              <label>Artistic exponent p</label>
-              <num-input [(value)]="params.interstellar_p"
-                         [min]="0.1" [max]="6.0" [step]="0.1" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="switch-row"
-                 tabindex="0"
-                 role="switch"
-                 [attr.aria-checked]="params.interstellar_inner_glow"
-                 [attr.aria-disabled]="false"
-                 (click)="params.interstellar_inner_glow = !params.interstellar_inner_glow"
-                 (keydown.enter)="params.interstellar_inner_glow = !params.interstellar_inner_glow"
-                 (keydown.space)="$event.preventDefault(); params.interstellar_inner_glow = !params.interstellar_inner_glow">
-              <label>Inner glow (artistic)</label>
-              <button class="switch" type="button" tabindex="-1" [class.on]="params.interstellar_inner_glow"></button>
-            </div>
-            <div class="param-row" [style.opacity]="params.interstellar_inner_glow ? 1 : 0.45">
-              <label>Inner falloff</label>
-              <num-input [(value)]="params.interstellar_inner_falloff_scale"
-                         [min]="0.01" [max]="20.0" [step]="0.05" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Band strength</label>
-              <num-input [(value)]="params.interstellar_band_strength"
-                         [min]="0.0" [max]="2.0" [step]="0.01" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Band frequency</label>
-              <num-input [(value)]="params.interstellar_band_frequency"
-                         [min]="0.0" [max]="80.0" [step]="0.5" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Band warp</label>
-              <num-input [(value)]="params.interstellar_band_warp"
-                         [min]="0.0" [max]="10.0" [step]="0.1" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Turbulence</label>
-              <num-input [(value)]="params.interstellar_turbulence_strength"
-                         [min]="0.0" [max]="4.0" [step]="0.05" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>HDR intensity</label>
-              <num-input [(value)]="params.interstellar_hdr_intensity"
-                         [min]="0.0" [max]="100.0" [step]="0.1" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Softness in</label>
-              <num-input [(value)]="params.interstellar_softness_in_scale"
-                         [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Softness out</label>
-              <num-input [(value)]="params.interstellar_softness_out_scale"
-                         [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Edge transparency</label>
-              <num-input [(value)]="params.interstellar_edge_transparency"
-                         [min]="0.0" [max]="0.3" [step]="0.005" [decimals]="3">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Outer color R</label>
-              <num-input [(value)]="params.interstellar_outer_r"
-                         [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Outer color G</label>
-              <num-input [(value)]="params.interstellar_outer_g"
-                         [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Outer color B</label>
-              <num-input [(value)]="params.interstellar_outer_b"
-                         [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="3">
-              </num-input>
-            </div>
-            <div class="param-row">
-              <label>Time phase</label>
-              <num-input [(value)]="params.interstellar_time"
-                         [min]="-10000" [max]="10000" [step]="0.1" [decimals]="2">
-              </num-input>
-            </div>
-          </div>
-        </ng-container>
       </div>
 
-      <!-- Preset manager -->
-      <div class="panel" style="margin-bottom:14px">
-        <h2>Preset manager</h2>
-        <div class="preset-row">
-          <input
-            class="preset-input"
-            type="text"
-            [(ngModel)]="presetDraftName"
-            placeholder="Nome preset (es: KS_720p_GPU)"
-            (keydown.enter)="saveCurrentPreset()"
-          />
-          <button class="action-btn primary compact" (click)="saveCurrentPreset()">Save</button>
+      <!-- Animation -->
+      <div class="panel" role="tabpanel" *ngIf="section === 'anim'" style="margin-bottom:14px">
+        <h2>Animazione</h2>
+        <div class="switch-row"
+             tabindex="0"
+             role="switch"
+             [attr.aria-checked]="params.anim"
+             [attr.aria-disabled]="false"
+             (click)="params.anim = !params.anim"
+             (keydown.enter)="params.anim = !params.anim"
+             (keydown.space)="$event.preventDefault(); params.anim = !params.anim">
+          <label>Animation mode</label>
+          <button class="switch" type="button" tabindex="-1" [class.on]="params.anim"></button>
         </div>
-        <div class="preset-row" style="margin-top:8px">
-          <mat-select [(ngModel)]="selectedPresetName" placeholder="Select preset"
-                      style="flex:1;font-size:13px">
-            <mat-option *ngFor="let p of presets" [value]="p.name">
-              <span [innerHTML]="p.name"></span>
-            </mat-option>
-          </mat-select>
-        </div>
-        <div class="preset-row" style="margin-top:8px">
-          <button class="action-btn primary compact"
-                  [disabled]="!selectedPresetName"
-                  (click)="applySelectedPreset()">
-            Apply
-          </button>
-          <button class="action-btn danger compact"
-                  [disabled]="!selectedPresetName"
-                  (click)="deleteSelectedPreset()">
-            Delete
-          </button>
-        </div>
+        <div class="section-hint" *ngIf="!params.anim">Accendila per scegliere durata e movimenti: il pulsante Render produrrà un video.</div>
       </div>
 
-      <!-- Animation panel -->
-      <div class="panel anim-panel" style="margin-bottom:14px" *ngIf="params.anim">
+      <div class="panel anim-panel" style="margin-bottom:14px" *ngIf="section === 'anim' && params.anim">
         <h2>Animation</h2>
 
         <div class="anim-preset-row">
@@ -1055,6 +910,180 @@
         </div>
       </div>
 
+      <!-- Advanced -->
+      <div class="panel" role="tabpanel" *ngIf="section === 'advanced'" style="margin-bottom:14px">
+        <h2>Avanzate</h2>
+        <div style="margin-bottom:14px">
+          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Integration chart</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="backend-btn"
+                    [class.active]="params.integration_chart === 'ks'"
+                    (click)="selectIntegrationChart('ks')">
+              Kerr-Schild (KS)
+            </button>
+            <button class="backend-btn"
+                    [class.active]="params.integration_chart === 'gks'"
+                    (click)="selectIntegrationChart('gks')">
+              Generalized KS (GKS)
+            </button>
+            <button class="backend-btn"
+                    [class.active]="params.integration_chart === 'bl'"
+                    [disabled]="true"
+                    [matTooltip]="'Selezione automatica attiva: usa KS/GKS in base a Q e Λ'"
+                    (click)="selectIntegrationChart('bl')">
+              Boyer-Lindquist (BL)
+            </button>
+          </div>
+          <div style="margin-top:6px;color:#787c84;font-size:11px;line-height:1.35">
+            Auto chart: <b>KS</b> quando <code>Q=0</code> e <code>Λ=0</code>, altrimenti <b>GKS</b>.
+          </div>
+        </div>
+        <div style="margin:12px 0 6px">
+          <div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.1em;font-weight:600;margin-bottom:8px">Solver mode</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap">
+            <button class="backend-btn"
+                    [class.active]="params.solver_mode === 'standard'"
+                    (click)="params.solver_mode = 'standard'">
+              Standard RK
+            </button>
+            <button class="backend-btn"
+                    [class.active]="params.solver_mode === 'semi_analytic'"
+                    (click)="params.solver_mode = 'semi_analytic'">
+              Semi-analytic
+            </button>
+            <button class="backend-btn"
+                    [class.active]="params.solver_mode === 'elliptic_closed'"
+                    [disabled]="!isEllipticClosedAvailable()"
+                    [matTooltip]="!isEllipticClosedAvailable() ? 'Elliptic-closed richiede Q=0 e Λ=0' : ''"
+                    (click)="params.solver_mode = 'elliptic_closed'">
+              Elliptic-closed
+            </button>
+          </div>
+        </div>
+        <div class="switch-row"
+             tabindex="0"
+             role="switch"
+             [attr.aria-checked]="params.bundles"
+             [attr.aria-disabled]="false"
+             (click)="toggleBundles()"
+             (keydown.enter)="toggleBundles()"
+             (keydown.space)="$event.preventDefault(); toggleBundles()">
+          <label>Ray bundles</label>
+          <button class="switch" type="button" tabindex="-1" [class.on]="params.bundles"></button>
+        </div>
+        <div class="switch-row"
+             [class.disabled]="!params.bundles"
+             [attr.tabindex]="params.bundles ? 0 : -1"
+             role="switch"
+             [attr.aria-checked]="params.anti_fireflies"
+             [attr.aria-disabled]="!params.bundles"
+             (click)="toggleAntiFireflies()"
+             (keydown.enter)="toggleAntiFireflies()"
+             (keydown.space)="$event.preventDefault(); toggleAntiFireflies()">
+          <label>Anti-fireflies (bundle)</label>
+          <button class="switch"
+                  type="button"
+                  tabindex="-1"
+                  [class.on]="params.anti_fireflies"
+                  [disabled]="!params.bundles"></button>
+        </div>
+        <div class="switch-row"
+             [class.disabled]="params.backend === 'cpu'"
+             [matTooltip]="params.backend === 'cpu' ? 'Disponibile solo con backend GPU' : ''"
+             [attr.tabindex]="params.backend !== 'cpu' ? 0 : -1"
+             role="switch"
+             [attr.aria-checked]="params.gpu_fp64"
+             [attr.aria-disabled]="params.backend === 'cpu'"
+             (click)="toggleGpuFp64()"
+             (keydown.enter)="toggleGpuFp64()"
+             (keydown.space)="$event.preventDefault(); toggleGpuFp64()">
+          <label>GPU FP64 (experimental)</label>
+          <button class="switch"
+                  type="button"
+                  tabindex="-1"
+                  [class.on]="params.gpu_fp64"
+                  [disabled]="params.backend === 'cpu'"></button>
+        </div>
+        <div class="switch-row" *ngIf="!dnegWormhole"
+             tabindex="0"
+             role="switch"
+             [attr.aria-checked]="integrationSettings.dopri5"
+             [attr.aria-disabled]="false"
+             (click)="toggleIntegrator()"
+             (keydown.enter)="toggleIntegrator()"
+             (keydown.space)="$event.preventDefault(); toggleIntegrator()">
+          <label>DOPRI5 integrator</label>
+          <button class="switch" type="button" tabindex="-1" [class.on]="integrationSettings.dopri5"></button>
+        </div>
+        <div class="param-row">
+          <label>Max steps</label>
+          <num-input [(value)]="params.max_steps"
+                     [min]="1000" [max]="1000000" [step]="1000" [decimals]="0">
+          </num-input>
+        </div>
+        <div class="param-row">
+          <label>Step init</label>
+          <num-input [(value)]="params.step_init"
+                     [min]="0.0001" [max]="10" [step]="0.05" [decimals]="4">
+          </num-input>
+        </div>
+        <div class="param-row" *ngIf="standardCpuKs && integrationSettings.dopri5">
+          <label>Precisione DOPRI5</label>
+          <mat-select aria-label="Precisione DOPRI5" style="width: 120px"
+                      [(ngModel)]="integrationSettings.integrator_tol" placeholder="Personalizzata">
+            <mat-option [value]="1e-7">Preview</mat-option>
+            <mat-option [value]="1e-8">Fast</mat-option>
+            <mat-option [value]="1e-9">Standard</mat-option>
+            <mat-option [value]="1e-10">High Precision</mat-option>
+          </mat-select>
+        </div>
+        <div class="param-row">
+          <label>Integrator tol</label>
+          <num-input [(value)]="integrationSettings.integrator_tol" [scientific]="true"
+                     [min]="1e-10" [max]="0.01" [step]="1e-10" [decimals]="10">
+          </num-input>
+        </div>
+      </div>
+
+      <!-- Preset manager -->
+      <div class="panel" style="margin-bottom:14px">
+        <h2>Preset manager</h2>
+        <div class="preset-row">
+          <input
+            class="preset-input"
+            type="text"
+            [(ngModel)]="presetDraftName"
+            placeholder="Nome preset (es: KS_720p_GPU)"
+            (keydown.enter)="saveCurrentPreset()"
+          />
+          <button class="action-btn primary compact" (click)="saveCurrentPreset()">Save</button>
+        </div>
+        <div class="preset-row" style="margin-top:8px">
+          <mat-select [(ngModel)]="selectedPresetName" placeholder="Select preset"
+                      style="flex:1;font-size:13px">
+            <mat-option *ngFor="let p of presets" [value]="p.name">
+              <span [innerHTML]="p.name"></span>
+            </mat-option>
+          </mat-select>
+        </div>
+        <div class="preset-row" style="margin-top:8px">
+          <button class="action-btn primary compact"
+                  [disabled]="!selectedPresetName"
+                  (click)="applySelectedPreset()">
+            Apply
+          </button>
+          <button class="action-btn danger compact"
+                  [disabled]="!selectedPresetName"
+                  (click)="deleteSelectedPreset()">
+            Delete
+          </button>
+        </div>
+      </div>
+
+      <div class="section-hint" role="alert" *ngIf="invalidDisks" style="color:#edbd76;margin-bottom:10px">
+        I raggi di un disco non sono validi: correggili nella scheda Disco.
+      </div>
+
       <!-- Actions -->
       <div class="actions">
         <button class="action-btn primary"
@@ -1076,7 +1105,7 @@
           <ng-template #renderProgressPending>
             <span>In corso...</span>
           </ng-template>
-          <span *ngIf="eta() > 0" [innerHTML]="fmtClock(elapsed()) + ' elapsed \xB7 ETA ' + fmtClock(eta())"></span>
+          <span *ngIf="eta() > 0" [innerHTML]="fmtClock(elapsed()) + ' elapsed · ETA ' + fmtClock(eta())"></span>
           <span *ngIf="eta() <= 0" [innerHTML]="fmtClock(elapsed()) + ' elapsed'"></span>
         </div>
         <mat-progress-bar
@@ -1161,7 +1190,7 @@
           <ng-template #recolorProgressPending>
             <span>In corso...</span>
           </ng-template>
-          <span *ngIf="eta() > 0" [innerHTML]="fmtClock(elapsed()) + ' elapsed \xB7 ETA ' + fmtClock(eta())"></span>
+          <span *ngIf="eta() > 0" [innerHTML]="fmtClock(elapsed()) + ' elapsed · ETA ' + fmtClock(eta())"></span>
           <span *ngIf="eta() <= 0" [innerHTML]="fmtClock(elapsed()) + ' elapsed'"></span>
         </div>
         <mat-progress-bar
@@ -1302,7 +1331,7 @@
                   [innerHTML]="queueStatusLabel(active.status)">
             </span>
             <span class="job-id" [innerHTML]="'#' + active.id"></span>
-            <span class="job-meta" [innerHTML]="active.resolution + ' \xB7 ' + (active.backend | uppercase) + ' \xB7 ' + (active.chart | uppercase)"></span>
+            <span class="job-meta" [innerHTML]="active.resolution + ' · ' + (active.backend | uppercase) + ' · ' + (active.chart | uppercase)"></span>
             <button class="backend-btn" (click)="cancelQueuedJob(active.id)">Cancel</button>
           </div>
           <div class="job-progress-row">
@@ -1312,7 +1341,7 @@
               <span>Calcolo iniziale...</span>
             </ng-template>
             <span *ngIf="(active.etaSmoothedSec ?? active.etaSec ?? 0) > 0; else queueEtaPending"
-                  [innerHTML]="fmtClock(active.elapsedSec ?? 0) + ' elapsed \xB7 ETA ' + fmtClock(active.etaSmoothedSec ?? active.etaSec ?? 0)"></span>
+                  [innerHTML]="fmtClock(active.elapsedSec ?? 0) + ' elapsed · ETA ' + fmtClock(active.etaSmoothedSec ?? active.etaSec ?? 0)"></span>
             <ng-template #queueEtaPending>
               <span [innerHTML]="fmtClock(active.elapsedSec ?? 0) + ' elapsed'"></span>
             </ng-template>
@@ -1333,7 +1362,7 @@
           <div class="job-head">
             <span class="job-badge" [ngClass]="queueStatusClass(q.status)" [innerHTML]="queueStatusLabel(q.status)"></span>
             <span class="job-id" [innerHTML]="'#' + q.id"></span>
-            <span class="job-meta" [innerHTML]="q.resolution + ' \xB7 ' + (q.backend | uppercase) + ' \xB7 pos ' + q.queueIndex"></span>
+            <span class="job-meta" [innerHTML]="q.resolution + ' · ' + (q.backend | uppercase) + ' · pos ' + q.queueIndex"></span>
             <div style="display:flex;gap:4px">
               <button class="backend-btn" (click)="moveQueuedJob(q.id, 'up')">↑</button>
               <button class="backend-btn" (click)="moveQueuedJob(q.id, 'down')">↓</button>
@@ -1347,7 +1376,7 @@
           <div class="job-head">
             <span class="job-badge" [ngClass]="queueStatusClass(rj.status)" [innerHTML]="queueStatusLabel(rj.status)"></span>
             <span class="job-id" [innerHTML]="'#' + rj.id"></span>
-            <span class="job-meta" [innerHTML]="rj.resolution + ' \xB7 ' + (rj.backend | uppercase)"></span>
+            <span class="job-meta" [innerHTML]="rj.resolution + ' · ' + (rj.backend | uppercase)"></span>
             <div style="display:flex;gap:4px">
               <button class="backend-btn" (click)="retryRecentJob(rj.id)">Retry</button>
               <button class="backend-btn" (click)="duplicateRecentJob(rj.id)">Duplicate</button>
@@ -1533,7 +1562,7 @@
             <button *ngIf="historyMode==='search'" class="backend-btn" (click)="historyPrevPage()" [disabled]="!historyHasPrev">Prev</button>
             <button *ngIf="historyMode==='search'" class="backend-btn" (click)="historyNextPage()" [disabled]="!historyHasNext">Next</button>
           </div>
-          <div class="history-summary" [innerHTML]="'Pagina ' + historyPage + ' / ' + historyTotalPages + ' \xB7 Totale ' + historyTotal">
+          <div class="history-summary" [innerHTML]="'Pagina ' + historyPage + ' / ' + historyTotalPages + ' · Totale ' + historyTotal">
           </div>
         </div>
 

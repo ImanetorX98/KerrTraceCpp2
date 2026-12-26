@@ -228,6 +228,17 @@ export class App implements OnInit, OnDestroy {
   colorParams: ColorizeParams = { geoFile: '', exposure: 1.0, gamma: 2.2, tempScale: 1.0 };
   postProcessTab: 'render' | 'recolor' | 'navigate' = 'render';
 
+  // ── Sections of the render panel ──────────────────────────────
+  readonly sections = [
+    { id: 'scene',    label: 'Scena',         icon: 'public' },
+    { id: 'disk',     label: 'Disco',         icon: 'album' },
+    { id: 'camera',   label: 'Camera e cielo', icon: 'videocam' },
+    { id: 'quality',  label: 'Qualità',       icon: 'high_quality' },
+    { id: 'anim',     label: 'Animazione',    icon: 'movie' },
+    { id: 'advanced', label: 'Avanzate',      icon: 'settings' },
+  ] as const;
+  section: (typeof this.sections)[number]['id'] = 'scene';
+
   // ── Navigate ──────────────────────────────────────────────────
   navTheta        = 80;
   navPhi          = 0;
@@ -574,6 +585,32 @@ export class App implements OnInit, OnDestroy {
     this.params.bundles = !this.params.bundles;
     if (!this.params.bundles) {
       this.params.anti_fireflies = false;
+    }
+  }
+
+  // Standard: the palette as it is, sharp rims. Wormhole: faded rims and the
+  // colour of the wormhole's disks. The palette itself is a separate choice.
+  get diskStyle(): 'standard' | 'wormhole' {
+    return this.params.disk_edge > 0 || this.params.disk_temperature > 0 ? 'wormhole' : 'standard';
+  }
+
+  private standardBrightness: number | null = null;
+
+  setDiskStyle(style: 'standard' | 'wormhole') {
+    if (style === this.diskStyle) return;
+    const p = this.params;
+    if (style === 'wormhole') {
+      p.disk_edge = 0.25;
+      p.disk_temperature = 7000;
+      if (p.disk_palette !== 'blackbody') {   // the tint darkens the other palettes
+        this.standardBrightness = p.disk_brightness;
+        p.disk_brightness *= 3;
+      }
+    } else {
+      p.disk_edge = 0;
+      p.disk_temperature = 0;
+      if (this.standardBrightness !== null) p.disk_brightness = this.standardBrightness;
+      this.standardBrightness = null;
     }
   }
 
@@ -1181,6 +1218,7 @@ export class App implements OnInit, OnDestroy {
       if (!this.params.wormhole) this.holeBackground = this.params.background;
       this.wormholeBackground = next.background;
     }
+    this.standardBrightness = null;
     this.params = next;
     if (this.cpuWormhole) this.setBackend('cpu');
     this.setWhiteHole(next.scene_mode !== 'wormhole' && next.white_hole);
