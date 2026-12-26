@@ -24,7 +24,7 @@ KerrTraceCpp2/
 ├── main.cpp                      29  solo stb + main(): include renderer/cli.hpp
 ├── renderer/                         il renderer CPU, un header per argomento
 │   ├── cli.hpp                  843  parsing dei flag, frame singolo, animazione
-│   ├── camera_path.hpp          134  percorso della camera (--camera-path)
+│   ├── camera_path.hpp          112  percorso della camera (--camera-path)
 │   ├── render.hpp               350  fase 1 + fase 2 sul backend scelto
 │   ├── backend_select.hpp       168  pianificatore unico CPU/Metal/CUDA
 │   ├── phase1.hpp               280  trace_geodesics: setup del frame, resampling di bordo
