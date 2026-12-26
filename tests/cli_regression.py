@@ -136,11 +136,21 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
     check(run.returncode == 0 and bool(saved) and (steps / 'frame_00002.png').exists()
           and Path(saved[-1]).read_bytes() == (steps / 'frame_00002.png').read_bytes(),
           "the path's last frame is the still of the carried camera")
+    run = subprocess.run([*wormhole, '--camera-path', str(route), '--fps', '3', '--no-encode',
+                          '--camera-top-speed', '.5', '--frames-dir', str(steps)],
+                         capture_output=True, text=True, timeout=60)
+    check(run.returncode == 0 and max(map(float, re.findall(r'v=([.0-9]+)c', run.stdout)), default=0) == .5,
+          "the fastest point of the path has the speed asked for")
     for extra, what in (
             (['--wormhole', '--camera-path', str(route), '--r-end', '5'], 'a path with --r-end is refused'),
             (['--wormhole', '--camera-path', str(root / 'none.path')], 'a missing path file is refused'),
             (['--camera-path', str(route)], "the look column is refused on a black hole"),
             (['--camera-path', str(away)], 'a path into the black hole is refused'),
+            (['--wormhole', '--camera-path', str(route), '--camera-velocity', '-.5', '0', '0'],
+             'a path with a velocity of its own is refused'),
+            (['--wormhole', '--camera-top-speed', '.5'], 'a top speed without a path is refused'),
+            (['--wormhole', '--camera-velocity', '-.8', '.8', '0'], 'a camera faster than light is refused'),
+            (['--camera-velocity', '-.5', '0', '0'], 'a moving camera on a black hole is refused'),
             (['--wh-camera', 'carried'], 'a carried camera without a wormhole is refused')):
         run = subprocess.run([*hole, '--no-encode', '--frames-dir', str(steps), *extra],
                              capture_output=True, text=True, timeout=60)

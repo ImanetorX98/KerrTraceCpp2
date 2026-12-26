@@ -73,5 +73,7 @@ struct FrameParams {
     double wh_M_lens     = 1.0;   ///< lensing parameter M
     double wh_look_deg   = 0.0;   ///< boresight rotation away from –ê_ℓ (0=toward wormhole, 90=perpendicular)
     bool   wh_carried    = false; ///< the camera was carried through the throat (WormholeCamera::carried)
+    double camera_beta[3]{};      ///< camera velocity (WormholeCamera::velocity)
+    bool   camera_moves() const { return camera_beta[0] != 0 || camera_beta[1] != 0 || camera_beta[2] != 0; }
     double wh_sky_dist   = 1.0e4; ///< |ℓ| of the two celestial spheres (paper: ±∞)
 };

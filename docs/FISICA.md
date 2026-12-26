@@ -473,8 +473,27 @@ e si specchierebbe. Con `--wh-camera carried` la terna è la stessa dalle due pa
 `--wh-look 0` è sempre −ê_ℓ (dal nostro universo verso l'altro), 180 è guardare
 indietro. Oltre la gola la sua immagine è quella statica con look 180 − look,
 specchiata. `kerrtrace.camera_path` controlla continuità e corrispondenza.
-La camera resta ferma in ogni fotogramma: aberrazione e Doppler dovuti alla sua
-velocità non ci sono ancora.
+Senza le opzioni qui sotto la camera è ferma in ogni fotogramma.
+
+**Velocità della camera** (wormhole, CPU). `--camera-velocity <r> <theta> <phi>` dà a
+un fotogramma la velocità β rispetto all'osservatore locale fermo (a momento angolare
+nullo se c'è rotazione), in unità di c. Con n′ la direzione guardata dalla camera:
+
+- aberrazione: n = D [n′ + (γ²/(γ+1) (β·n′) − γ) β];
+- Doppler: D = ν_camera/ν_ferma = 1/[γ(1 − β·n′)].
+
+Il redshift del disco diventa D·g. Un cielo fotografico non ha spettro: la sua luce
+è trattata come quella di un corpo nero a 6500 K, che D porta a D × 6500 K; ogni
+canale è moltiplicato per il rapporto delle due leggi di Planck a 610, 550 e 465 nm.
+È un'approssimazione, e lo stesso vale per i cieli HDR.
+
+Con `--camera-path`, `--camera-top-speed <β>` prende la velocità dal percorso: il
+punto più veloce va a β, gli altri in proporzione. È una scelta di scala, perché i
+secondi del film non sono legati alla massa. Predefinito: spento.
+
+Verifiche in `kerrtrace.camera_path`: formule di aberrazione e Doppler, angoli solidi
+in D², raggi nulli, e una camera che viaggia con il disco ne vede la luce accanto a
+sé senza spostamento.
 
 `--camera-path <file>` legge il percorso di un'animazione: la prima riga dà i nomi
 delle colonne (`t` in secondi, poi a scelta `r theta phi look fov`), le altre i

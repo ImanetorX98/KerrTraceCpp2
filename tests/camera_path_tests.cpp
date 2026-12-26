@@ -1,5 +1,6 @@
-// The camera path of an animation, and the camera carried through the throat.
-#include "renderer/tracer_wormhole.hpp"
+// The camera path of an animation, the camera carried through the throat and its velocity.
+#include "stb_image.h"
+#include "renderer/wormhole_disks.hpp"
 #include "renderer/camera_path.hpp"
 #include <cstdio>
 
@@ -74,5 +75,55 @@ int main() {
     check(same_a, "before the throat it is the camera as it was");
     check(mirrored, "past the throat it is the mirror of universe B's camera");
     check(null, "its rays are null");
+
+    // Moving camera, against the textbook: cos = (cos' - b)/(1 - b cos') along the motion.
+    bool aberration = true, area = true, moving_null = true, comoving = true;
+    for (const double b : {.1, .5, .9}) {
+        WormholeCamera moving(5, 90, 0, 100, W, H);
+        moving.velocity[0] = -b;   // straight towards the wormhole, the middle of the image
+        for (int x = 0; x < W; ++x) {
+            const double seen = moving.fov_h*(x-.5*(W-1))/(W-1);
+            double doppler = 0;
+            const auto ray = moving.pixel_ray(x, H/2, still, 0, 0, &doppler);
+            aberration &= std::fabs(-ray.p_l - (std::cos(seen)-b)/(1-b*std::cos(seen))) < 1e-12
+                       && std::fabs(doppler - std::sqrt(1-b*b)/(1-b*std::cos(seen))) < 1e-12;
+        }
+    }
+    const double areal = dneg_profile(5, spinning).r;
+    for (const DnegParams* p : {&still, &spinning}) {
+        WormholeCamera rest(5, 90, 0, 60, W, H, 25, true), moving = rest;
+        moving.velocity[0] = -.3; moving.velocity[1] = .2; moving.velocity[2] = .5;
+        const auto direction = [&](const WormholeCamera& c, double x, double y) {
+            const auto s = c.pixel_ray(0, 0, *p, x, y);
+            return std::array<double,3>{s.p_l, s.p_theta/areal, s.L/areal};
+        };
+        const auto solid = [&](const WormholeCamera& c, double x, double y) {
+            const double h = 1e-3;
+            const auto a = direction(c, x-h, y), b = direction(c, x+h, y), d = direction(c, x, y-h), e = direction(c, x, y+h);
+            const double u[]{b[0]-a[0], b[1]-a[1], b[2]-a[2]}, v[]{e[0]-d[0], e[1]-d[1], e[2]-d[2]};
+            return std::sqrt(std::pow(u[1]*v[2]-u[2]*v[1],2)+std::pow(u[2]*v[0]-u[0]*v[2],2)+std::pow(u[0]*v[1]-u[1]*v[0],2));
+        };
+        // A disk element's own observer: it sees the light it emits unshifted.
+        const double speed = -.6;
+        WormholeCamera rider = rest;
+        rider.velocity[2] = speed;
+        for (int y = 0; y < H; y += 6) for (int x = 0; x < W; x += 5) {
+            double doppler = 0;
+            const auto ray = moving.pixel_ray(x, y, *p, 0, 0, &doppler);
+            moving_null &= std::fabs(wormhole_hamiltonian(ray, *p)) < 1e-12;
+            // I/nu^3 is conserved, and so is nu^2 times the solid angle.
+            area &= std::fabs(solid(moving, x, y)/solid(rest, x, y)/(doppler*doppler) - 1) < 1e-5;
+            const auto own = rider.pixel_ray(x, y, *p, 0, 0, &doppler);
+            comoving &= std::fabs(wormhole_emitter_energy(own, *p, {}, speed)/doppler - 1) < 1e-12;
+        }
+    }
+    check(aberration, "aberration and Doppler of a camera heading for the wormhole");
+    check(area, "solid angles scale with the square of the Doppler factor");
+    check(moving_null, "the moving camera's rays are null");
+    check(comoving, "a camera riding the disk sees the light beside it unshifted");
+    double same[3], blue[3], red[3];
+    sky_doppler_gain(1, same); sky_doppler_gain(1.5, blue); sky_doppler_gain(1/1.5, red);
+    check(same[0] == 1 && same[1] == 1 && same[2] == 1 && blue[2] > blue[1] && blue[1] > blue[0] && blue[0] > 1
+          && red[2] < red[1] && red[1] < red[0] && red[0] < 1, "the sky ahead is brighter and bluer, behind dimmer and redder");
     return failures != 0;
 }

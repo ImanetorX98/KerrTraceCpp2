@@ -265,8 +265,10 @@ static WormholePixelTracer make_wormhole_tracer(
     const double spin = -fp.wh_spin;
     DnegParams params{fp.wh_rho, fp.wh_a_tunnel, fp.wh_M_lens, fp.wh_teo, spin, fp.wh_spherical, fp.wh_mass};
     if (!fp.wh_teo) params.drag = dneg_drag(params, spin);
+    WormholeCamera camera(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H, fp.wh_look_deg, fp.wh_carried);
+    std::copy_n(fp.camera_beta, 3, camera.velocity);
     return WormholePixelTracer{
-        WormholeCamera(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H, fp.wh_look_deg, fp.wh_carried),
+        camera,
         params,
         escape_radius, ctl, pixel_offset_x, pixel_offset_y,
         wormhole_rotation(fp.wh_mouth_b[0], fp.wh_mouth_b[1], fp.wh_mouth_b[2])};
