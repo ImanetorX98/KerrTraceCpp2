@@ -50,7 +50,7 @@ Fatte: D1, D3, B2, A1, D2, A5, D4 (PR #1–#6), C1 (temperatura r^-3/4 nel corpo
 | C6 | wormhole con potenziale, disco, rotazione | L / XL | **priorità per un'immagine da pubblicare**: studio sotto |
 | C7 | cambio di carta, classificazione di Carter, disco spesso, spettri | XL | |
 | C8 | buco bianco | M | fatto su CPU (`--white-hole`, Schwarzschild e Kerr, PR #40), interfaccia con "Buco bianco" e "Disco di accrescimento" (PR #41). Resta: Metal, l'orizzonte dietro un disco semitrasparente |
-| E3 | camera in movimento e video | L | fatti percorso a fotogrammi chiave (`--camera-path`) e camera che attraversa la gola (`--wh-camera carried`), aberrazione e Doppler della camera per il wormhole (`--camera-velocity`, `--camera-top-speed`). Restano: la stessa velocità per il buco nero, sfocatura di movimento, percorso nell'interfaccia |
+| E3 | camera in movimento e video | L | fatti percorso a fotogrammi chiave (`--camera-path`) e camera che attraversa la gola (`--wh-camera carried`), aberrazione e Doppler della camera per wormhole e buco nero (`--camera-velocity`, `--camera-top-speed`, CPU). Restano: la velocità su Metal, il wormhole su Metal, sfocatura di movimento, percorso nell'interfaccia |
 | E1 | modalità interattiva nativa | XL | piano sotto |
 
 ---

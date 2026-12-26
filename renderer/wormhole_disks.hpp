@@ -329,15 +329,6 @@ static WormholeMaterial wormhole_screen_material(const FrameParams& fp, const Dn
     return WormholeMaterial(d,p,side);
 }
 
-// The sky seen by a moving camera. A photograph has no spectrum: its light is taken
-// as that of a black body at 6500 K, which a Doppler factor D turns into one at
-// D x 6500 K, dimmer or brighter included. The gain is the ratio of the two Planck
-// laws at the wavelengths of the three channels (610, 550 and 465 nm).
-static KT_RAY_INLINE void sky_doppler_gain(double doppler, double* gain) {
-    const double x[]{3.6287, 4.0246, 4.7602};   // hc/(lambda k 6500 K)
-    for (int i=0;i<3;++i) gain[i] = doppler==1 ? 1 : ::expm1(x[i])/::expm1(x[i]/doppler);
-}
-
 static std::vector<RGB> render_wormhole_disks(int W,int H,const FrameParams& fp,
     const IntegratorControls& ctl,double ox,double oy,const BackgroundImage& bg,
     const BackgroundImage* bg_b,const ColorParams& cp,std::vector<LightSample>* output) {

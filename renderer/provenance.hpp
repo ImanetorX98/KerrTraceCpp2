@@ -72,11 +72,6 @@ static KGeoProvenance kgeo_provenance(int W, int H, const FrameParams& fp, bool 
         p.set("wormhole.a_tunnel", fp.wh_a_tunnel);
         p.set("wormhole.M_lens", fp.wh_M_lens);
         p.set("wormhole.look_deg", fp.wh_look_deg);
-        if (fp.camera_moves()) {
-            p.set("camera.beta_r", fp.camera_beta[0]);
-            p.set("camera.beta_theta", fp.camera_beta[1]);
-            p.set("camera.beta_phi", fp.camera_beta[2]);
-        }
         if (fp.wh_carried) p.set("wormhole.camera", "carried");
         p.set("wormhole.sky_dist", fp.wh_sky_dist);
         if (fp.wh_mass != 0) p.set("wormhole.mass", fp.wh_mass);
@@ -99,6 +94,11 @@ static KGeoProvenance kgeo_provenance(int W, int H, const FrameParams& fp, bool 
     p.set("camera.theta_deg", fp.theta);
     p.set("camera.phi_deg", fp.phi);
     p.set("camera.fov_deg", fp.fov);
+    if (fp.camera_moves()) {
+        p.set("camera.beta_r", fp.camera_beta[0]);
+        p.set("camera.beta_theta", fp.camera_beta[1]);
+        p.set("camera.beta_phi", fp.camera_beta[2]);
+    }
     p.set("disk.r_out", fp.disk_out);
     p.set("solver.mode", solver_mode_name(solver_mode));
     p.set("solver.chart", chart == CoordinateChart::KS ? "ks" : chart == CoordinateChart::GKS ? "gks" : "bl");

@@ -1,4 +1,5 @@
 #pragma once
+#include "renderer/camera_boost.hpp"
 #include "renderer/rk4_adaptive.hpp"
 #include "renderer/rk4.hpp"
 // ============================================================
@@ -447,25 +448,11 @@ struct WormholeCamera {
         // (a camera of that universe). Carried through from A it keeps −ê_ℓ, which is
         // then the way on into B, and the handedness it had in A.
         const double b_sign = (l_obs >= 0.0 || carried) ? -1.0 : +1.0;
-        double n_l   = b_sign * ca * cb;
-        double n_th  = -sb;
-        double n_phi = -sa * cb;
-
-        // A moving camera: the pixel's direction is the one it sees; the ray needs that
-        // of the observer at rest beside it (aberration). The light arrives with
-        // doppler times the frequency that observer measures.
-        const double b2 = velocity[0]*velocity[0] + velocity[1]*velocity[1] + velocity[2]*velocity[2];
-        double shift = 1;
-        if (b2 > 0) {
-            const double gamma = 1/::sqrt(1-b2);
-            const double along = velocity[0]*n_l + velocity[1]*n_th + velocity[2]*n_phi;
-            shift = 1/(gamma*(1-along));
-            const double k = gamma*gamma/(gamma+1)*along - gamma;
-            n_l   = (n_l   + k*velocity[0])*shift;
-            n_th  = (n_th  + k*velocity[1])*shift;
-            n_phi = (n_phi + k*velocity[2])*shift;
-        }
+        // A moving camera: the ray needs the direction of the observer at rest beside it.
+        double n[3]{b_sign * ca * cb, -sb, -sa * cb};
+        const double shift = kt::camera_boost(velocity, n);
         if (doppler) *doppler = shift;
+        const double n_l = n[0], n_th = n[1], n_phi = n[2];
 
         // Effective r at observer
         const double r_obs_eff = p.teo ? teo_profile(l_obs,p.rho).r : dneg_profile(l_obs, p).r;

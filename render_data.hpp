@@ -52,8 +52,22 @@ struct GeoPixel {
     float   second_r, second_redshift, second_phi;
     uint8_t second_hit;         // 1 when the fields above hold a hit, else 0
     uint8_t second_ring_order;  // equator crossings before it, as ring_order
+    // Doppler factor of a moving camera, already in the redshifts above, for the
+    // sky: 16 bits, low byte first, see camera_doppler. 0 = camera at rest.
     uint8_t _pad2[2];
 };
+
+// Logarithmic, 1e-4 per step: speeds up to 0.99 c give factors from 1/14.1 to 14.1.
+inline void set_camera_doppler(GeoPixel& p, double doppler) {
+    const long code = std::lround(32768 + 1e4*std::log(doppler));
+    const uint16_t bits = uint16_t(code < 1 ? 1 : code > 65535 ? 65535 : code);
+    p._pad2[0] = uint8_t(bits & 255);
+    p._pad2[1] = uint8_t(bits >> 8);
+}
+inline double camera_doppler(const GeoPixel& p) {
+    const int bits = p._pad2[0] | (p._pad2[1] << 8);
+    return bits ? std::exp(1e-4*(bits - 32768)) : 1.0;
+}
 
 inline uint8_t trace_status(const GeoPixel& p) {
     return p.outcome == 1 ? p._pad[1] : p.outcome;
