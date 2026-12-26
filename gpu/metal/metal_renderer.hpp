@@ -89,6 +89,8 @@ struct CameraParams_C {
     int   geo_export;                 // 1 = write GeoPixel records only (--gpu-geometry)
     int   disk_layers;                // disk hits a semi-transparent disk records (--disk-layers)
     float disk_edge;                  // width fraction of the fading rims (--disk-edge)
+    float velocity_r, velocity_theta, velocity_phi;   // the camera's, see kt::RayCamera
+    float camera_doppler;             // set per pixel by the shader (move_camera)
 };
 
 /// Floating-point mode the shader is compiled in (audit B1, --metal-math).

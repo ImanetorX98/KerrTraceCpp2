@@ -446,6 +446,14 @@ if(BUILD_TESTING)
             "-framework Metal" "-framework Foundation" "-framework CoreGraphics")
         add_test(NAME kerrtrace.metal_geometry COMMAND kerrtrace_metal_geometry_test)
         set_tests_properties(kerrtrace.metal_geometry PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
+        add_executable(kerrtrace_metal_velocity_test tests/metal_velocity_regression.mm
+            gpu/metal/metal_renderer.mm)
+        target_compile_definitions(kerrtrace_metal_velocity_test PRIVATE USE_METAL)
+        target_compile_options(kerrtrace_metal_velocity_test PRIVATE -O2 -Wno-unused-function)
+        target_link_libraries(kerrtrace_metal_velocity_test PRIVATE
+            "-framework Metal" "-framework Foundation" "-framework CoreGraphics")
+        add_test(NAME kerrtrace.metal_velocity COMMAND kerrtrace_metal_velocity_test)
+        set_tests_properties(kerrtrace.metal_velocity PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 600)
         add_executable(kerrtrace_metal_math_test tests/metal_math_regression.mm
             gpu/metal/metal_renderer.mm)
         target_compile_definitions(kerrtrace_metal_math_test PRIVATE USE_METAL)

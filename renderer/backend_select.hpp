@@ -139,11 +139,10 @@ static MetalPlan plan_metal(const BackendRequest& rq, const ColorParams& cp) {
     const bool bundle_ok = rq.use_bundles && p.chart_ok && p.solver == RaySolverMode::STANDARD;
     const bool single_ok = !rq.use_bundles && p.chart_ok && p.solver_supported;
     p.base_can_use_gpu = bundle_ok || single_ok;
-    p.cpu_reason = rq.camera_moves ? "a moving camera is implemented on the CPU only"
-                                   : metal_cpu_reason(cp, rq.use_bundles, rq.export_geo);
+    p.cpu_reason = metal_cpu_reason(cp, rq.use_bundles, rq.export_geo);
     p.can_use_gpu = p.base_can_use_gpu && !rq.gpu_fp64 &&
                     spacetime_traits(rq.spacetime).gpu_kernels && !p.cpu_reason;
-    p.gpu_geometry = cp.gpu_geometry && p.cpu_reason && !rq.camera_moves && single_ok &&
+    p.gpu_geometry = cp.gpu_geometry && p.cpu_reason && single_ok &&
                      p.solver == RaySolverMode::STANDARD && !rq.gpu_fp64 &&
                      spacetime_traits(rq.spacetime).gpu_kernels && !metal_geometry_cpu_reason(cp);
     return p;
