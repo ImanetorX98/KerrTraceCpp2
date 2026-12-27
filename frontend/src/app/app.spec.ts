@@ -38,6 +38,17 @@ describe('App', () => {
     expect(app.params).toEqual(standard);
   });
 
+  it('offers 8K for images only and brings a video back to 4K', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    app.info = { backgrounds: [], backends: [], resolutions: ['4K', '8K'], maxVideoWidth: 4096,
+                 resolutionSizes: { '4K': { w: 3840, h: 2160 }, '8K': { w: 7680, h: 4320 } } };
+    expect(app.resolutionChoices).toEqual(['4K', '8K']);
+    app.params.resolution = '8K';
+    app.setAnim(true);
+    expect(app.params.resolution).toBe('4K');
+    expect(app.resolutionChoices).toEqual(['4K']);
+  });
+
   it('should create the app', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;

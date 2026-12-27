@@ -496,7 +496,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   applyAnimationPreset(mode: 'black_hole' | 'wormhole') {
-    this.params.anim = true;
+    this.setAnim(true);
     this.setSceneMode(mode);
 
     if (mode === 'black_hole') {
@@ -559,6 +559,20 @@ export class App implements OnInit, OnDestroy {
   // a Teo ray near the throat lands up to 1.8 px off on the sky, 0.05 px at
   // 1e-7 (docs/FISICA.md). Standard KS on the CPU keeps its own DOPRI5 at 1e-9.
   private tolBeforeFinal: number | null = null;
+  // 8K and 16K are for single images: a video stops at 4K.
+  isHuge(resolution: string) {
+    return (this.info?.resolutionSizes?.[resolution]?.w ?? 0) > (this.info?.maxVideoWidth ?? Infinity);
+  }
+
+  get resolutionChoices() {
+    return (this.info?.resolutions ?? []).filter(r => !this.params.anim || !this.isHuge(r));
+  }
+
+  setAnim(on: boolean) {
+    this.params.anim = on;
+    if (on && this.isHuge(this.params.resolution)) this.params.resolution = '4K';
+  }
+
   setQuality(level: 'preview' | 'final') {
     this.params.camera_spp = level === 'final' ? 16 : 1;
     if (level === 'final' && this.params.backend !== 'cpu') {

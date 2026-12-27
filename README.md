@@ -292,7 +292,7 @@ Useful flags:
   averaged; the sub-pixel n>=2 rings come out continuous instead of dotted.
   4 is a good default: ~+25% on the CPU, 0.3 s -> 1.1 s on Metal at 720p;
   1 = off)
-- `--4k`, `--2k`, `--720p`, `--custom-res W H`
+- `--4k`, `--2k`, `--720p`, `--custom-res W H` (images up to 16K, 15360x8640; videos up to 4K)
 - `--camera-path FILE` (animation along keyframes: a header line naming the
   columns `t` and any of `r theta phi look fov`, then one keyframe per line;
   see `assets/paths/wormhole_crossing.path`, which goes through the wormhole)

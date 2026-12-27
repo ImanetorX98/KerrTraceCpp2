@@ -188,6 +188,8 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
             (['--wh-camera', 'carried'], 'a carried camera without a wormhole is refused'),
             (['--anim', '--shutter', '.5'], 'a shutter without motion blur is refused'),
             (['--anim', '--motion-blur', '0'], 'motion blur without instants is refused'),
+            (['--anim', '--custom-res', '7680', '4320'], 'a video above 4K is refused'),
+            (['--custom-res', '20000', '10'], 'an image wider than 16K is refused'),
             (['--motion-blur', 'auto'], 'automatic motion blur of a still is refused')):
         run = subprocess.run([*hole, '--no-encode', '--frames-dir', str(steps), *extra],
                              capture_output=True, text=True, timeout=60)

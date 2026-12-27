@@ -747,6 +747,12 @@ static int run_cli(int argc, char** argv) {
     const int H = custom_h ? custom_h : res_4k ? 2160 : res_2k ? 1440
                 : res_720p ? 720  : hd_preview ? 480 : preview ? 270 : 1080;
     checked_pixel_count(uint32_t(W), uint32_t(H));
+    // Videos up to 4K (4096 for the cinema format), single images up to 16K; either way up.
+    const int longer=std::max(W,H), shorter=std::min(W,H);
+    if (anim_mode && (longer>4096 || shorter>2160))
+        throw std::invalid_argument("A video is at most 4K (4096x2160): larger sizes are for single images");
+    if (longer>16384 || size_t(W)*size_t(H)>size_t(15360)*8640)
+        throw std::invalid_argument("An image is at most 16K (15360x8640 pixels, 16384 on a side)");
 
     const double default_r_obs = 60.0;
     // A signed radial coordinate (wormhole l) allows an observer on the far side;

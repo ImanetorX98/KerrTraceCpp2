@@ -1,6 +1,7 @@
 export interface ApiInfo {
   resolutions: string[];
   resolutionSizes?: Record<string, { w: number; h: number }>;
+  maxVideoWidth?: number;
   backgrounds: string[];
   backends: string[];
   version?: string;
