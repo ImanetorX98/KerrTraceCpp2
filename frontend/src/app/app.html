@@ -237,7 +237,7 @@
             </div>
           </ng-container>
           <div class="param-group-label">Palette</div>
-          <div class="scene-picker">
+          <div class="scene-picker two">
             <button class="backend-btn"
                     [class.active]="params.disk_palette === 'blackbody'"
                     (click)="params.disk_palette = 'blackbody'">Corpo nero</button>
@@ -247,14 +247,45 @@
             <button class="backend-btn"
                     [class.active]="params.disk_palette === 'interstellar'"
                     (click)="params.disk_palette = 'interstellar'">Interstellar</button>
+            <button class="backend-btn"
+                    [class.active]="params.disk_palette === 'radio'"
+                    matTooltip="La luce radio di un gas caldo e trasparente, come nelle foto dell'Event Horizon Telescope. Il colore indica solo l'intensità. Si calcola sulla CPU."
+                    (click)="params.disk_palette = 'radio'">Radio (EHT)</button>
           </div>
+          <ng-container *ngIf="params.disk_palette === 'radio'">
+            <button class="action-btn" type="button" style="width:100%;margin-bottom:10px"
+                    matTooltip="Imposta spin, inclinazione, distanza e risoluzione del modello che somiglia di più alla foto di M87*."
+                    (click)="viewLikeM87()">Vista come M87*</button>
+            <div class="param-row"
+                 matTooltip="Larghezza a metà altezza della macchia con cui il radiotelescopio vede un punto, in unità di M. 0 = immagine nitida; 5.3 è l'EHT su M87*.">
+              <label>Fascio del telescopio</label>
+              <num-input [(value)]="params.beam" [min]="0" [max]="100" [step]="0.5" [decimals]="1" unit="M"></num-input>
+            </div>
+          </ng-container>
+          <ng-container *ngIf="params.disk_palette === 'radio' || params.disk_palette === 'interstellar'">
+            <div class="param-row"
+                 matTooltip="Il gas interno gira più in fretta di quello esterno e stira le macchie. A righe: si avvolgono, come nelle visualizzazioni della NASA. Rinnovata: svaniscono e ne nascono di nuove. Rigida: girano tutte insieme. Il colore si calcola sulla CPU.">
+              <label>Trama</label>
+              <mat-select [(ngModel)]="params.disk_flow" aria-label="Trama del disco">
+                <mat-option value="">Ferma</mat-option>
+                <mat-option value="wind">A righe</mat-option>
+                <mat-option value="renew">Rinnovata</mat-option>
+                <mat-option value="rigid">Rigida</mat-option>
+              </mat-select>
+            </div>
+            <div class="param-row" *ngIf="params.disk_flow"
+                 matTooltip="Da quanto tempo il gas sta girando all'inizio. Con la trama a righe: più è alto, più le righe sono numerose e sottili. Circa 100 per un disco ben rigato.">
+              <label>Età della trama</label>
+              <num-input [(value)]="params.disk_time" [min]="0" [max]="1000" [step]="20" [decimals]="0" unit="M"></num-input>
+            </div>
+          </ng-container>
           <div class="param-row" style="margin-bottom:10px">
             <label>Luminosità ×</label>
             <num-input [(value)]="params.disk_brightness"
                        [min]="0.0" [max]="100.0" [step]="0.1" [decimals]="2">
             </num-input>
           </div>
-          <div class="param-row" style="margin-bottom:10px">
+          <div class="param-row" style="margin-bottom:10px" *ngIf="params.disk_palette !== 'radio'">
             <label>Opacità</label>
             <num-input [(value)]="params.disk_opacity"
                        [min]="0.0" [max]="1.0" [step]="0.01" [decimals]="2">
@@ -279,6 +310,16 @@
               <num-input [(value)]="params.disk_temp_exponent"
                          [min]="0.0" [max]="2.0" [step]="0.05" [decimals]="2">
               </num-input>
+            </div>
+            <div *ngIf="params.disk_palette === 'radio'">
+              <div class="param-row" matTooltip="Quanto in fretta cala l'emissione allontanandosi: r^-p.">
+                <label>p (radiale)</label>
+                <num-input [(value)]="params.radio_index" [min]="0" [max]="20" [step]="0.5" [decimals]="1"></num-input>
+              </div>
+              <div class="param-row" matTooltip="Quanto cala l'emissione con la frequenza, ν^-α. L'effetto Doppler conta come g^(3+α).">
+                <label>α (spettro)</label>
+                <num-input [(value)]="params.radio_spectrum" [min]="-3" [max]="3" [step]="0.1" [decimals]="1"></num-input>
+              </div>
             </div>
             <div *ngIf="params.disk_palette === 'stratified'">
               <div class="param-row">
@@ -674,14 +715,19 @@
         <div class="param-row">
           <label><i>r</i><sub>obs</sub></label>
           <num-input [(value)]="params.r_obs"
-                     [min]="5" [max]="500" [step]="1" [decimals]="0" unit="M">
+                     [min]="5" [max]="1000" [step]="1" [decimals]="0" unit="M">
           </num-input>
         </div>
         <div class="param-row">
           <label>FOV</label>
           <num-input [(value)]="params.fov"
-                     [min]="1" [max]="120" [step]="1" [decimals]="0" unit="°">
+                     [min]="1" [max]="120" [step]="1" [decimals]="1" unit="°">
           </num-input>
+        </div>
+        <div class="param-row" *ngIf="!params.wormhole"
+             matTooltip="Gira l'immagine in senso antiorario, come inclinando la macchina fotografica. Si calcola sulla CPU.">
+          <label>Rotazione immagine</label>
+          <num-input [(value)]="params.camera_roll" [min]="-180" [max]="180" [step]="5" [decimals]="0" unit="°"></num-input>
         </div>
         <hr class="divider">
         <h2>{{ params.wormhole ? 'Sfondo universo A' : 'Sfondo' }}</h2>

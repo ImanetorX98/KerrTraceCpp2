@@ -26,6 +26,7 @@ public:
     double fov_h;        ///< horizontal field-of-view  (radians)
     int    width, height;
     double velocity[3]{};   ///< see kt::RayCamera::velocity
+    double roll = 0;        ///< see kt::RayCamera::roll
 
     /// @param r_         observer radius (e.g. 500 M)
     /// @param theta_deg  inclination in degrees (90° = equatorial)
@@ -38,7 +39,7 @@ public:
 
     // ── pixel → initial geodesic state ───────────────────────
     kt::RayCamera ray_camera() const {
-        return {r_obs, theta_obs, phi_obs, fov_h, width, height, {velocity[0], velocity[1], velocity[2]}};
+        return {r_obs, theta_obs, phi_obs, fov_h, width, height, {velocity[0], velocity[1], velocity[2]}, roll};
     }
 
     GeodesicState pixel_ray(int px, int py, const KNdSMetric& g,

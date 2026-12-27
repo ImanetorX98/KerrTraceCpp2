@@ -14,6 +14,7 @@
 static Camera frame_camera(const FrameParams& fp, const KNdSMetric& g, int W, int H) {
     Camera cam(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H);
     std::copy_n(fp.camera_beta, 3, cam.velocity);
+    cam.roll = fp.camera_roll * M_PI / 180.0;
     if (fp.camera_moves() && !std::isfinite(g.static_observer_ut(cam.r_obs, cam.theta_obs)))
         throw std::invalid_argument("The camera's velocity is measured by an observer at rest, and nothing"
                                     " is at rest where the camera is: move it out of the ergosphere");

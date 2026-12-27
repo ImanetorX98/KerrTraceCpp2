@@ -92,12 +92,18 @@ export interface RenderParams {
   disk_temp_exponent: number;  // --disk-temp-exponent (blackbody, 0.75 physical, 0.5 legacy)
   interstellar_ramp_exponent: number; // --disk-interstellar-ramp-exponent (0 = linear legacy)
   // Disk palette
-  disk_palette: 'blackbody' | 'stratified' | 'interstellar';
+  disk_palette: 'blackbody' | 'stratified' | 'interstellar' | 'radio';
   disk_radial_profile: 'page_thorne' | 'physical_nt';
   disk_brightness: number;
   disk_opacity: number;
   disk_edge: number;           // --disk-edge, fraction of the width, 0 = sharp rims
   disk_temperature: number;    // --disk-temperature, K of the brightest ring, 0 = the palette's colours
+  disk_flow: '' | 'renew' | 'rigid' | 'wind';   // --disk-flow; '' = the texture stands still
+  disk_time: number;           // --disk-time, units of M
+  radio_index: number;         // --radio-index
+  radio_spectrum: number;      // --radio-spectrum
+  beam: number;                // --beam, units of M at the hole, radio palette only
+  camera_roll: number;         // --camera-roll, degrees anticlockwise, black hole only
   doppler_enabled: boolean;
   disk_inner_emission_floor: number;
   disk_inner_emission_floor_width: number;

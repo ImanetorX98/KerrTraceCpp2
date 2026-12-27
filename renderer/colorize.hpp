@@ -383,15 +383,18 @@ static std::vector<LightSample> colorize_light(
             const double cov = (cp.bundle_filter && std::isfinite(p.coverage))
                              ? clamp(double(p.coverage), 0.0, 1.0) : 1.0;
             const double alpha = kt::disk_alpha(p.r, r_disk_in, r_disk_out, cp) * cov;
-            s.disk = {alpha * L1.r, alpha * L1.g, alpha * L1.b};
+            // Optically thin gas: the crossings add up and hide nothing.
+            const bool thin = cp.palette == DiskPalette::RADIO;
+            const double w1 = thin ? 2.0 * alpha : alpha;
+            s.disk = {w1 * L1.r, w1 * L1.g, w1 * L1.b};
             if (alpha < 1.0 - 1e-9) {
-                double behind = 1.0 - alpha;
+                double behind = thin ? 1.0 : 1.0 - alpha;
                 if (p.second_hit) {
                     const double a2 = kt::disk_alpha(p.second_r, r_disk_in, r_disk_out, cp);
                     const Light L2 = light_at(p.second_r, p.second_phi, p.second_redshift);
-                    s.disk.r += behind * a2 * L2.r; s.disk.g += behind * a2 * L2.g;
-                    s.disk.b += behind * a2 * L2.b;
-                    behind *= 1.0 - a2;
+                    const double w2 = thin ? 2.0 * a2 : behind * a2;
+                    s.disk.r += w2 * L2.r; s.disk.g += w2 * L2.g; s.disk.b += w2 * L2.b;
+                    if (!thin) behind *= 1.0 - a2;
                 }
                 const uint8_t code = p._pad[1];
                 if (code == 0) sky_of(bg, p, behind, s);
@@ -407,4 +410,33 @@ static std::vector<LightSample> colorize_light(
         }
     });
     return out;
+}
+
+// What a telescope with a Gaussian beam sees: `fwhm` in pixels, on light, so that a
+// bright thin ring keeps its flux. Outside the frame there is nothing.
+static void blur_light(std::vector<LightSample>& light, int W, int H, double fwhm) {
+    const double sigma = fwhm / 2.3548200450309493;
+    const int reach = int(std::ceil(4.0 * sigma));
+    if (!(sigma > 0.0) || light.size() != size_t(W) * size_t(H)) return;
+    std::vector<double> weight(size_t(reach) + 1);
+    double sum = 0.0;
+    for (int k = 0; k <= reach; ++k) {
+        weight[k] = std::exp(-0.5 * k * k / (sigma * sigma));
+        sum += k ? 2.0 * weight[k] : weight[k];
+    }
+    for (double& w : weight) w /= sum;
+    std::vector<LightSample> across(light.size());
+    const auto pass = [&](const std::vector<LightSample>& from, std::vector<LightSample>& to, bool rows) {
+        parallel_rows(H, [&](int y) {
+            for (int x = 0; x < W; ++x) {
+                LightSample s;
+                const int at = rows ? x : y, end = rows ? W : H;
+                for (int j = std::max(0, at - reach); j <= std::min(end - 1, at + reach); ++j)
+                    s.add(from[rows ? size_t(y) * W + j : size_t(j) * W + x], weight[size_t(std::abs(j - at))]);
+                to[size_t(y) * W + x] = s;
+            }
+        });
+    };
+    pass(light, across, true);
+    pass(across, light, false);
 }

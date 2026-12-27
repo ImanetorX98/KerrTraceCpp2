@@ -447,6 +447,30 @@ static KT_RAY_INLINE double interstellar_ramp_position(double r, double r_in, do
     return kt::palette_clamp((1.0 - ::pow(rr, -q)) / span, 0.0, 1.0);
 }
 
+// DiskFlow::RENEW: three copies of the texture, each sheared for one lifetime about the
+// middle of it, when it is whole, and seen with the weight (1+cos)/3, zero when it is
+// replaced by another turned at random. Three weights a third of a life apart add up
+// to 1, and their squares to 1/2: neither the light nor the contrast pulsates.
+struct DiskPatch { double weight, age, turn; };
+static KT_RAY_INLINE DiskPatch disk_patch(int k, double time, double life) {
+    const double x = time/life+k/3., birth = ::floor(x), t = x-birth-0.5;
+    const double seed = ::sin(12.9898*birth+78.233*k)*43758.5453;
+    return {(1+::cos(2*M_PI*t))/3, t*life, 2*M_PI*(seed-::floor(seed))};
+}
+
+// How far the gas at r has carried the texture, for the time `age` or (RIGID) at the pace
+// of the middle of the disk. `a` is the spin as the orbit sees it. In the picture a
+// disk of positive sense goes towards -phi: the rays run forwards in time from the
+// camera, a time-reversed world (see kt::RayCamera::velocity).
+static KT_RAY_INLINE double disk_orbit_pace(double r, double M, double a) {
+    return ::sqrt(M) / (r * ::sqrt(r) + a * ::sqrt(M));
+}
+static KT_RAY_INLINE double disk_texture_turn(double r, double r_in, double r_out, double M, double a,
+                                              double age, const ColorParams& cp) {
+    const double at = cp.disk_flow == DiskFlow::RIGID ? ::sqrt(r_in * r_out) : r;
+    return (cp.disk_sense < 0 ? 1.0 : -1.0) * disk_orbit_pace(at, M, a) * age;
+}
+
 // Interstellar cinematic disk coloring (artist-driven):
 // annulus mask + radial emissivity + differential rotation advection +
 // stretched turbulence + logarithmic radial bands + warm HDR palette.
@@ -455,7 +479,8 @@ static KT_RAY_INLINE Light disk_light_interstellar(double r, double phi,
                                     double r_in, double r_out,
                                     double M, double a, double r_isco,
                                     const ColorParams& cp,
-                                    double flux_ref) {
+                                    double flux_ref,
+                                    double turn = 0.0) {
     (void)M;
 
     const double t = cp.interstellar_time;
@@ -464,7 +489,7 @@ static KT_RAY_INLINE Light disk_light_interstellar(double r, double phi,
     const double omega = omega0 * ::pow(kt::palette_max(r / kt::palette_max(r_in, 1e-12), 1e-6), -1.5);
     // The texture turns with the disk: towards -phi for an explicit sense -1
     // (the legacy corotating disk always turned it towards +phi).
-    const double phit = phi - (cp.disk_sense < 0 ? -omega : omega) * t;
+    const double phit = phi - (cp.disk_sense < 0 ? -omega : omega) * t - turn;
 
     const double mask = interstellar_disk_soft_mask(r, phi, r_in, r_out, cp);
     if (mask <= 1e-6) return {0.0, 0.0, 0.0};
@@ -551,7 +576,8 @@ static KT_RAY_INLINE Light disk_light_interstellar_nasa(double r, double phi,
                                          double red,
                                          double r_in, double r_out,
                                          double r_isco,
-                                         const ColorParams& cp) {
+                                         const ColorParams& cp,
+                                    double turn = 0.0) {
     const double x = kt::palette_clamp((r - r_in) / kt::palette_max(r_out - r_in, 1e-12), 0.0, 1.0);
     const double t = cp.interstellar_time;
 
@@ -563,7 +589,7 @@ static KT_RAY_INLINE Light disk_light_interstellar_nasa(double r, double phi,
         ::pow(kt::palette_max(r / kt::palette_max(r_in, 1e-12), 1e-6), -1.5);
     // The texture turns with the disk: towards -phi for an explicit sense -1
     // (the legacy corotating disk always turned it towards +phi).
-    const double phit = phi - (cp.disk_sense < 0 ? -omega : omega) * t;
+    const double phit = phi - (cp.disk_sense < 0 ? -omega : omega) * t - turn;
 
     // Power-law only: no exponential inner_glow so the outer disk stays visible.
     // The NASA render shows significant emission out to large r.
@@ -636,6 +662,20 @@ static KT_RAY_INLINE RGB disk_colour_interstellar_nasa(double r, double phi,
                                          double r_isco,
                                          const ColorParams& cp) {
     return light_to_display(disk_light_interstellar_nasa(r, phi, red, r_in, r_out, r_isco, cp), cp);
+}
+
+// Millimetre-wave light of hot, optically thin gas, as in the pictures of the Event
+// Horizon Telescope. The patches are lognormal, of mean about 1. The colour stands
+// for brightness alone: orange, turning to white through the tone map.
+static KT_RAY_INLINE Light disk_light_radio(double r, double phi, double red,
+                                    double r_in, const ColorParams& cp, double turn = 0.0) {
+    const double x = kt::palette_max(r / kt::palette_max(r_in, 1e-12), 1.0);
+    const double phi_w = fract01((phi - turn) / (2.0 * 3.14159265358979323846));
+    const double n = (fbm2d_tiled(6.0 * ::log(x), 6.0 * phi_w, 41.0, 4, 0, 6, false) - 0.5) / 0.16;
+    const double s = 0.8 * cp.interstellar_turbulence_strength;
+    double I = 10.0 * kt::palette_max(0.0, cp.disk_brightness) * ::pow(x, -cp.radio_p) * ::exp(s * n - 0.5 * s * s);
+    if (cp.doppler_enabled) I *= ::pow(kt::palette_clamp(red, 0.0, 10.0), 3.0 + cp.radio_alpha);
+    return {I, 0.30 * I, 0.045 * I};
 }
 
 // Blackbody colour temperature: 6500 K at r = 6M for g = 1, times (6M/r)^exponent
@@ -728,17 +768,19 @@ KT_RAY_INLINE double disk_rim_fade(double r, double rin, double rout, double edg
 
 // The disk's opacity where a ray meets it. Below 1 the ray goes on behind it.
 KT_RAY_INLINE double disk_alpha(double r, double rin, double rout, const ColorParams& cp) {
-    return palette_clamp(cp.disk_opacity,0.,1.)*disk_rim_fade(r,rin,rout,cp.disk_edge);
+    // Radio gas is transparent: 1/2 makes the ray go on, and colorize_light doubles it back.
+    return (cp.palette == DiskPalette::RADIO ? .5 : palette_clamp(cp.disk_opacity,0.,1.))
+        *disk_rim_fade(r,rin,rout,cp.disk_edge);
 }
 
 KT_RAY_INLINE bool disk_translucent(const ColorParams& cp) {
-    return cp.disk_opacity < 1.-1e-9 || cp.disk_edge > 0.;
+    return cp.disk_opacity < 1.-1e-9 || cp.disk_edge > 0. || cp.palette == DiskPalette::RADIO;
 }
 
 // How many disk hits a ray records. Behind a faded rim there may be the disk
 // again, and leaving it out would show the sky through it.
 KT_RAY_INLINE int disk_layer_count(const ColorParams& cp) {
-    const int least = cp.disk_edge > 0. ? 2 : 1;
+    const int least = cp.disk_edge > 0. || cp.palette == DiskPalette::RADIO ? 2 : 1;
     return cp.disk_layers > least ? cp.disk_layers : least;
 }
 
@@ -755,25 +797,39 @@ KT_RAY_INLINE bool disk_gap(double r, double phi, double rin, double rout, const
 
 KT_RAY_INLINE Light palette_light_untinted(double rr, double pp, double red,
                                   double r_disk_in, double r_disk_out, double M_bh,
-                                  double a_bh, double r_isco, const ColorParams& cp, double flux_ref) {
+                                  double a_bh, double r_isco, const ColorParams& cp, double flux_ref,
+                                  double turn = 0.0) {
 
     if (cp.palette == DiskPalette::STRATIFIED)
         return disk_light_stratified(rr, pp, red, r_disk_in, r_disk_out,
                                      M_bh, a_bh, r_isco, cp, flux_ref);
     if (cp.palette == DiskPalette::INTERSTELLAR)
         return disk_light_interstellar(rr, pp, red, r_disk_in, r_disk_out,
-                                       M_bh, a_bh, r_isco, cp, flux_ref);
+                                       M_bh, a_bh, r_isco, cp, flux_ref, turn);
+    if (cp.palette == DiskPalette::RADIO) return disk_light_radio(rr, pp, red, r_disk_in, cp, turn);
     if (cp.palette == DiskPalette::INTERSTELLAR_NASA)
         return disk_light_interstellar_nasa(rr, pp, red, r_disk_in, r_disk_out,
-                                            r_isco, cp);
+                                            r_isco, cp, turn);
     return disk_light(rr, red, M_bh, a_bh, r_isco, r_disk_out, cp, flux_ref);
 }
 
 KT_RAY_INLINE Light palette_light(double rr, double pp, double red,
                                   double r_disk_in, double r_disk_out, double M_bh,
                                   double a_bh, double r_isco, const ColorParams& cp, double flux_ref) {
-    Light c = palette_light_untinted(rr, pp, red, r_disk_in, r_disk_out, M_bh, a_bh, r_isco, cp, flux_ref);
-    if (cp.disk_temperature > 0. && cp.palette != DiskPalette::BLACKBODY) {
+    const auto aged = [&](double age, double turn) {
+        return palette_light_untinted(rr, pp, red, r_disk_in, r_disk_out, M_bh, a_bh, r_isco, cp, flux_ref,
+            turn + (cp.disk_moves ? disk_texture_turn(rr, r_disk_in, r_disk_out, M_bh, a_bh, age, cp) : 0.0));
+    };
+    Light c{0.0, 0.0, 0.0};
+    if (cp.disk_moves && cp.disk_flow == DiskFlow::RENEW) {
+        const double life = 2.0 * 3.14159265358979323846 / disk_orbit_pace(r_disk_in, M_bh, a_bh);
+        for (int k = 0; k < 3; ++k) {
+            const DiskPatch patch = disk_patch(k, cp.disk_time, life);
+            const Light one = aged(patch.age, patch.turn);
+            c.r += patch.weight * one.r; c.g += patch.weight * one.g; c.b += patch.weight * one.b;
+        }
+    } else c = aged(cp.disk_time, 0.0);
+    if (cp.disk_temperature > 0. && cp.palette != DiskPalette::BLACKBODY && cp.palette != DiskPalette::RADIO) {
         const double F = disk_flux_raw(rr, r_isco, a_bh, cp)/palette_max(1e-12, flux_ref);
         const RGB tint = blackbody(disk_flux_temperature(F, palette_max(red, 0.), cp));
         c.r *= tint.r/255.; c.g *= tint.g/255.; c.b *= tint.b/255.;

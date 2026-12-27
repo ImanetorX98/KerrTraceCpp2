@@ -148,6 +148,12 @@ export class App implements OnInit, OnDestroy {
     disk_opacity: 1.0,
     disk_edge: 0,
     disk_temperature: 0,
+    disk_flow: '',
+    disk_time: 100,
+    radio_index: 6,
+    radio_spectrum: 1,
+    beam: 0,
+    camera_roll: 0,
     doppler_enabled: true,
     disk_inner_emission_floor: 0.0,
     disk_inner_emission_floor_width: 0.25,
@@ -714,6 +720,17 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
+  // The black hole of the comparison with the Event Horizon Telescope's picture:
+  // the beam is its 20 microarcseconds, at 3.75 for one M.
+  viewLikeM87() {
+    Object.assign(this.params, {
+      a: 0.7, theta: 163, phi: 0, r_obs: 1000, fov: 3.4, camera_roll: 108,
+      disk_visible: true, disk_out: 30, disk_sense: 1, disk_palette: 'radio', disk_brightness: 3,
+      disk_flow: 'wind', disk_time: 100, radio_index: 6, radio_spectrum: 1, beam: 5.3,
+      disk_edge: 0, disk_temperature: 0, background: 'black.png',
+    } satisfies Partial<RenderParams>);
+  }
+
   // Off, or a warm yellow to start from.
   toggleDiskTemperature() {
     this.params.disk_temperature = this.params.disk_temperature > 0 ? 0 : 7000;
@@ -755,6 +772,8 @@ export class App implements OnInit, OnDestroy {
       snapshot.save_geo = false;
       snapshot.gpu_geometry = false;
     }
+    if (!snapshot.wormhole && (snapshot.disk_palette === 'radio' || snapshot.camera_roll !== 0))
+      snapshot.bundles = snapshot.anti_fireflies = false;   // neither works with beams
     if (snapshot.bundles) snapshot.disk_edge = 0;   // beams are not followed behind the disk
     snapshot.dopri5 = this.integrationSettings.dopri5;
     snapshot.integrator_tol = this.integrationSettings.integrator_tol;
@@ -1308,6 +1327,12 @@ export class App implements OnInit, OnDestroy {
     next.wh_disk_edge ??= 0;
     next.wh_disk_flow ??= '';
     next.wh_disk_time ??= 0;
+    next.disk_flow ??= '';
+    next.disk_time ??= 100;
+    next.radio_index ??= 6;
+    next.radio_spectrum ??= 1;
+    next.beam ??= 0;
+    next.camera_roll ??= 0;
     next.disk_edge ??= 0;
     next.disk_temperature ??= 0;
     next.wh_mouth_yaw ??= 0;

@@ -43,11 +43,6 @@ static constexpr SpacetimeTraits spacetime_traits(Spacetime s) {
 }
 
 // ── Per-frame camera/physics parameters ───────────────────────
-// What becomes of a disk's texture, which the gas shears as the inner rings overtake the
-// outer ones. WIND: nothing, it winds up. RENEW: patches fade out and new ones in, as
-// turbulence does. RIGID: it turns as one piece.
-enum class DiskFlow : uint8_t { WIND, RENEW, RIGID };
-
 struct WormholeDisk {
     bool enabled=false;
     DiskPalette palette=DiskPalette::INTERSTELLAR;
@@ -80,6 +75,8 @@ struct FrameParams {
     double wh_M_lens     = 1.0;   ///< lensing parameter M
     double wh_look_deg   = 0.0;   ///< boresight rotation away from –ê_ℓ (0=toward wormhole, 90=perpendicular)
     bool   wh_carried    = false; ///< the camera was carried through the throat (WormholeCamera::carried)
+    double disk_time     = 0;     ///< age of the black hole disk's texture (ColorParams::disk_moves), units of M
+    double camera_roll   = 0;     ///< deg: the picture turned anticlockwise, black hole only
     double camera_beta[3]{};      ///< camera velocity (WormholeCamera::velocity)
     bool   camera_moves() const { return camera_beta[0] != 0 || camera_beta[1] != 0 || camera_beta[2] != 0; }
     double wh_sky_dist   = 1.0e4; ///< |ℓ| of the two celestial spheres (paper: ±∞)

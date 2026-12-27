@@ -38,6 +38,16 @@ describe('App', () => {
     expect(app.params).toEqual(standard);
   });
 
+  it('sets up the view of M87* and keeps beams away from the radio palette', () => {
+    const app = TestBed.createComponent(App).componentInstance;
+    expect([app.params.disk_flow, app.params.beam, app.params.camera_roll]).toEqual(['', 0, 0]);
+    app.params.bundles = true;
+    expect((app as any).renderSnapshot().bundles).toBe(true);
+    app.viewLikeM87();
+    const sent = (app as any).renderSnapshot();
+    expect([sent.disk_palette, sent.disk_flow, sent.beam, sent.bundles]).toEqual(['radio', 'wind', 5.3, false]);
+  });
+
   it('offers 8K for images only and brings a video back to 4K', () => {
     const app = TestBed.createComponent(App).componentInstance;
     app.info = { backgrounds: [], backends: [], resolutions: ['4K', '8K'], maxVideoWidth: 4096,

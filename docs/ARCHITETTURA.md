@@ -260,7 +260,7 @@ bordo (2.11× totale a 720p).
 
 ## Le palette (fase 2)
 
-Quattro, tutte funzioni pure di `(r, φ)` più scalari per-pixel — per questo il
+Cinque, tutte funzioni pure di `(r, φ)` più scalari per-pixel — per questo il
 filtro d'impronta sta **fuori** da esse e nessuna ha dovuto cambiare.
 
 | palette | flag | note |
@@ -269,6 +269,7 @@ filtro d'impronta sta **fuori** da esse e nessuna ha dovuto cambiare.
 | stratified | `--disk-stratified` | piastrelle con `cell_hash`; su Metal dalla tabella `stratified_cell_table` |
 | interstellar | `--disk-interstellar` | bande + turbolenza, default |
 | NASA | `--disk-nasa` | turbolenza propria, `--disk-nasa-gain` |
+| radio | `--disk-radio` | gas trasparente: gli attraversamenti si sommano in luce (`colorize_light`), solo CPU |
 
 **Trappola dell'azimut**: le texture sono funzioni di φ, che ha un taglio di ramo.
 Il rumore a reticolo va **piastrellato** (`fbm2d_tiled`) o si vede una barra

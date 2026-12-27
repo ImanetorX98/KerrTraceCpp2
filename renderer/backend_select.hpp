@@ -17,6 +17,8 @@
     if (cp.disk_temperature > 0.0 || cp.nt_gaussian_taper || cp.planck_emission || cp.radial_ring_taper || cp.zero_torque_taper)
         return "the selected emission/taper controls require CPU shading";
     if (cp.white_hole) return "--white-hole is implemented on the CPU only";
+    if (cp.palette == DiskPalette::RADIO) return "the radio palette is shaded on the CPU";
+    if (cp.disk_moves) return "--disk-time and --disk-flow are shaded on the CPU";
     return nullptr;
 }
 
@@ -25,6 +27,7 @@
 // A semi-transparent disk it can: the geometry kernel goes on through it.
 static const char* metal_geometry_cpu_reason(const ColorParams& cp) {
     if (cp.legacy_noise_hash) return "--legacy-noise decides the disk's gaps on the CPU only";
+    if (cp.palette == DiskPalette::RADIO) return "the radio gas is transparent, which its rays must know";
     if (cp.white_hole) return "the white hole's light is computed by the CPU tracers";
     return nullptr;
 }
@@ -112,6 +115,7 @@ struct BackendRequest {
     bool export_geo;   ///< a .kgeo is written alongside the image
     bool camera_moves = false;
     bool teo = false;  ///< the wormhole is Teo's, not DNEG's
+    bool camera_rolls = false;
 };
 
 /// A DNEG frame whose rays Metal traces (wormhole.metal), the CPU colouring them.
@@ -152,9 +156,10 @@ static MetalPlan plan_metal(const BackendRequest& rq, const ColorParams& cp) {
     const bool single_ok = !rq.use_bundles && p.chart_ok && p.solver_supported;
     p.base_can_use_gpu = bundle_ok || single_ok;
     p.cpu_reason = metal_cpu_reason(cp, rq.use_bundles, rq.export_geo);
+    if (rq.camera_rolls) p.cpu_reason = "--camera-roll is implemented on the CPU only";
     p.can_use_gpu = p.base_can_use_gpu && !rq.gpu_fp64 &&
                     spacetime_traits(rq.spacetime).gpu_kernels && !p.cpu_reason;
-    p.gpu_geometry = cp.gpu_geometry && p.cpu_reason && single_ok &&
+    p.gpu_geometry = cp.gpu_geometry && !rq.camera_rolls && p.cpu_reason && single_ok &&
                      p.solver == RaySolverMode::STANDARD && !rq.gpu_fp64 &&
                      spacetime_traits(rq.spacetime).gpu_kernels && !metal_geometry_cpu_reason(cp);
     return p;
@@ -177,7 +182,7 @@ static CudaPlan plan_cuda(const BackendRequest& rq, const ColorParams& cp) {
     p.chart_ok = (p.chart == CoordinateChart::BL) ||
                  (p.chart == CoordinateChart::KS && ks_chart_supported);
     p.metric_ok = (std::abs(rq.Q_bh) <= 1e-15 && std::abs(rq.Lam) <= 1e-15);
-    p.cpu_reason = rq.camera_moves ? "a moving camera is implemented on the CPU only"
+    p.cpu_reason = rq.camera_rolls ? "--camera-roll is implemented on the CPU only" : rq.camera_moves ? "a moving camera is implemented on the CPU only"
                                    : cuda_cpu_reason(cp, rq.use_bundles, rq.solver_mode, rq.intg);
     p.can_use_gpu = !p.cpu_reason && p.chart_ok && p.metric_ok &&
                     spacetime_traits(rq.spacetime).gpu_kernels;

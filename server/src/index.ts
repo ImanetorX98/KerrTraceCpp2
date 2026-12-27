@@ -930,6 +930,8 @@ function buildNavArgs(msg: Partial<RenderParams>) {
     if (Number.isFinite(p)) args.push('--disk-interstellar-p', String(p));
   } else if (palette === 'stratified') {
     args.push('--disk-stratified');
+  } else if (palette === 'radio') {
+    args.push('--disk-radio');
   }
 
   const brightness = Number(msg.disk_brightness);
@@ -1501,12 +1503,37 @@ app.post('/api/render', (req, res) => {
       const v = Number(p.interstellar_time);
       if (Number.isFinite(v)) args.push('--disk-interstellar-time', String(v));
     }
+  } else if (paletteMode === 'radio' && !p.wormhole) {
+    args.push('--disk-radio');
+    for (const [name, value, flag, low, high] of [
+      ['Indice radiale', p.radio_index ?? 6, '--radio-index', 0, 20],
+      ['Indice spettrale', p.radio_spectrum ?? 1, '--radio-spectrum', -3, 3],
+      ['Fascio del telescopio', p.beam ?? 0, '--beam', 0, 1000],
+    ] as const) {
+      if (!Number.isFinite(value) || value < low || value > high)
+        return res.status(400).json({error: `${name}: valore non valido (da ${low} a ${high})`});
+      args.push(flag, String(value));
+    }
   } else {
     args.push('--disk-blackbody');
     if (p.disk_temp_exponent !== undefined) {
       const v = Number(p.disk_temp_exponent);
       if (Number.isFinite(v)) args.push('--disk-temp-exponent', String(Math.max(0, v)));
     }
+  }
+
+  // The black hole's texture carried by its gas, and the picture turned about the axis.
+  if (!p.wormhole) {
+    const flow = p.disk_flow || '', age = Number(p.disk_time ?? 0), roll = Number(p.camera_roll ?? 0);
+    if (flow && !['renew', 'rigid', 'wind'].includes(flow))
+      return res.status(400).json({error: 'Trama del disco non valida'});
+    if (!(age >= 0 && age <= 1e6)) return res.status(400).json({error: 'Età della trama non valida'});
+    if (!(Math.abs(roll) <= 360)) return res.status(400).json({error: 'Rotazione immagine non valida (±360°)'});
+    if ((paletteMode === 'radio' || roll !== 0) && p.bundles)
+      return res.status(400).json({error: 'La palette Radio e la rotazione dell\'immagine non funzionano con i fasci di raggi'});
+    if (flow && (paletteMode === 'radio' || paletteMode === 'interstellar'))
+      args.push('--disk-flow', flow, '--disk-time', String(age));
+    if (roll !== 0) args.push('--camera-roll', String(roll));
   }
 
   // Rims and temperature of the disk: the black hole's, or the wormhole's edge.
