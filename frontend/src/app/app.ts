@@ -320,6 +320,13 @@ export class App implements OnInit, OnDestroy {
   }
 
   // ── Sections of the render panel ──────────────────────────────
+  readonly areas = [
+    { id: 'render',   label: 'Render',   icon: 'photo_camera' },
+    { id: 'recolor',  label: 'Ricolora', icon: 'palette' },
+    { id: 'navigate', label: 'Naviga',   icon: '360' },
+    { id: 'verify',   label: 'Verifica', icon: 'fact_check' },
+  ] as const;
+
   readonly sections = [
     { id: 'scene',    label: 'Scena',         icon: 'public' },
     { id: 'disk',     label: 'Disco',         icon: 'album' },
@@ -926,6 +933,8 @@ export class App implements OnInit, OnDestroy {
   }
 
   startRender() {
+    // On a phone the image is above the controls.
+    if (this.isMobileView()) window.scrollTo({ top: 0, behavior: 'smooth' });
     // Keep legacy payload field in sync for backward compatibility.
     this.enforceSolverConstraints();
     this.params.semi_analytic = this.params.solver_mode === 'semi_analytic';
