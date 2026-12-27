@@ -134,6 +134,7 @@ static int run_cli(int argc, char** argv) {
     int blur_samples=0;       // --motion-blur; 0: not given
     bool blur_auto=false;     // --motion-blur auto: blur_samples chosen frame by frame
     std::optional<DiskFlow> disk_flow;   // --wh-disk-flow
+    double disk_time=0;       // --wh-disk-time: the texture's age at the start, units of M
     double time_scale=0;      // --time-scale, units of M per second of film; 0: not given
     double shutter=-1;        // --shutter, in frames
     std::string arg_out_dir;   // --out-dir
@@ -490,6 +491,14 @@ static int run_cli(int argc, char** argv) {
             else throw std::invalid_argument("Expected --wh-disk-flow wind, renew or rigid");
             continue;
         }
+        if (arg=="--wh-disk-time") {
+            const std::string token = ++i<argc ? argv[i] : "";
+            size_t used=0;
+            try { disk_time=std::stod(token,&used); } catch (const std::exception&) { used=0; }
+            if (used==0 || used!=token.size() || !(disk_time>=0 && disk_time<=1e6))
+                throw std::invalid_argument("Expected --wh-disk-time <units of M, 0 to 1e6>");
+            continue;
+        }
         if (arg=="--time-scale") {
             const std::string token = ++i<argc ? argv[i] : "";
             size_t used=0;
@@ -670,8 +679,8 @@ static int run_cli(int argc, char** argv) {
     if (wh_carried && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-camera requires --wormhole");
     const bool camera_moves = camera_top_speed>0 || camera_beta[0]!=0 || camera_beta[1]!=0 || camera_beta[2]!=0;
-    if (disk_flow && (arg_spacetime!=Spacetime::DNEG_WORMHOLE || !anim_mode))
-        throw std::invalid_argument("--wh-disk-flow is for animations of a --wormhole");
+    if ((disk_flow || disk_time>0) && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
+        throw std::invalid_argument("--wh-disk-flow and --wh-disk-time require --wormhole");
     // The physical clock runs long enough to wind the texture up into threads.
     for (auto& d : wh_disks) d.flow=disk_flow.value_or(time_scale>0 ? DiskFlow::RENEW : DiskFlow::WIND);
     if (time_scale>0 && !anim_mode)
@@ -957,6 +966,7 @@ static int run_cli(int argc, char** argv) {
     std::copy_n(wh_disks,2,base_frame.wh_disks);
     std::copy_n(wh_mouth_b,3,base_frame.wh_mouth_b);
     base_frame.wh_mass = wh_mass;
+    base_frame.wh_time = disk_time;
     base_frame.wh_teo = wh_teo;
     base_frame.wh_spherical = wh_spherical;
     base_frame.wh_spin = wh_spin;
@@ -1309,11 +1319,13 @@ static int run_cli(int argc, char** argv) {
             const auto v=path_velocity(phase);
             for (int k=0;k<3;++k) fp.camera_beta[k]=v[k]*speed_scale;
         }
-        fp.wh_time = frame/std::max(1,anim_fps);
+        const double seconds = frame/std::max(1,anim_fps);
+        fp.wh_time = disk_time+seconds;
         if (time_scale>0) {
             const auto v=clock_velocity(phase,time_scale);
             std::copy_n(v.begin(),3,fp.camera_beta);
-            clock.set(fp,fp.wh_time*time_scale);
+            clock.set(fp,seconds*time_scale);
+            fp.wh_time += disk_time;
         }
         return fp;
     };

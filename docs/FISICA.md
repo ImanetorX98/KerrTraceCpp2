@@ -513,7 +513,9 @@ raggio √(r_in r_out): niente fili, ma il gas non scorre alla sua velocità. `r
 stira con la Ω vera per un giro del bordo interno, è intera a metà vita e viene sostituita
 quando il suo peso (1 + cos)/3 è zero. La somma dei pesi è 1 e quella dei quadrati 1/2,
 quindi luce e contrasto non pulsano; la turbolenza è moltiplicata per √2 per compensare.
-È un modello della resa, non della turbolenza.
+È un modello della resa, non della turbolenza. `--wh-disk-time T` dice da quanto il gas gira
+all'inizio (anche per le immagini singole): con `wind` è quante righe si vedono. Le righe
+del disco delle visualizzazioni NASA hanno la stessa origine, la rotazione differenziale.
 
 Restano fuori il ritardo della luce nella trama dei dischi (ogni punto è visto
 all'istante della camera) e la precessione dei dischi inclinati. Senza l'opzione nulla

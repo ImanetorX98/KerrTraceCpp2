@@ -564,6 +564,21 @@
           <label>Bordi sfumati</label>
           <num-input [(value)]="params.wh_disk_edge" [min]="0" [max]="0.5" [step]="0.05" [decimals]="2"></num-input>
         </div>
+        <div class="param-row" *ngIf="disksActive"
+             matTooltip="Il gas interno gira più in fretta di quello esterno e stira le macchie. A righe: si avvolgono, come nelle visualizzazioni della NASA. Rinnovata: svaniscono e ne nascono di nuove. Rigida: girano tutte insieme. La palette Corpo nero non ha trama.">
+          <label>Trama</label>
+          <mat-select [(ngModel)]="params.wh_disk_flow" aria-label="Trama dei dischi">
+            <mat-option value="">Automatica</mat-option>
+            <mat-option value="wind">A righe</mat-option>
+            <mat-option value="renew">Rinnovata</mat-option>
+            <mat-option value="rigid">Rigida</mat-option>
+          </mat-select>
+        </div>
+        <div class="param-row" *ngIf="disksActive"
+             matTooltip="Da quanto tempo il gas sta girando all'inizio, in unità di M. Con la trama a righe: più è alto, più le righe sono numerose e sottili. Circa 100 per un disco ben rigato.">
+          <label>Età della trama</label>
+          <num-input [(value)]="params.wh_disk_time" [min]="0" [max]="1000" [step]="20" [decimals]="0"></num-input>
+        </div>
         <ng-container *ngFor="let side of diskSides">
           <ng-container *ngIf="activeDisk(side) as disk">
             <hr class="divider">

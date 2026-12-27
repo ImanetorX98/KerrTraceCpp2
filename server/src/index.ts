@@ -1536,6 +1536,12 @@ app.post('/api/render', (req, res) => {
   const stableEdge = circular && dnegSpin === 0 ? 2 * whMass : 0;
   if (disks !== 'none') {
     if (edge > 0) args.push('--wh-disk-edge', String(edge));
+    const flow = p.wh_disk_flow || '', age = Number(p.wh_disk_time ?? 0);
+    if (flow && !['renew', 'rigid', 'wind'].includes(flow))
+      return res.status(400).json({error: 'Trama dei dischi non valida'});
+    if (!(age >= 0 && age <= 1e6)) return res.status(400).json({error: 'Età della trama non valida'});
+    if (flow) args.push('--wh-disk-flow', flow);
+    if (age > 0) args.push('--wh-disk-time', String(age));
     if (!BINARY_CPU || (p.backend ?? 'cpu') !== 'cpu' || p.gpu_geometry)
       return res.status(400).json({error: 'Wormhole disks require CPU'});
     for (const side of ['a','b'] as const) {

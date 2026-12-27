@@ -302,9 +302,11 @@ Useful flags:
 - `--time-scale T` (animations: one second of film lasts T units of M, one clock for
   the disks, for the sky beyond a spinning wormhole, which turns, and for the camera,
   whose speed then follows from its path; refused if it would outrun light)
-- `--wh-disk-flow renew|rigid|wind` (wormhole animations: the gas shears the disks'
+- `--wh-disk-flow renew|rigid|wind` (wormhole: the gas shears the disks'
   texture, which is renewed as turbulence would, turned as one piece, or left to wind
-  up into threads; `renew` with `--time-scale`, `wind` without)
+  up into threads; `renew` with `--time-scale`, `wind` without) and `--wh-disk-time T`
+  (stills too: how long the gas has been turning, in units of M; with `wind`, about 100
+  gives the striped disk of NASA's visualisations)
 - `--motion-blur N` (animations: each frame is the mean of N instants, so it costs N
   frames; 8-16 for slow moves, more for fast ones; `auto` chooses N frame by frame from
   how far the camera's motion carries the picture, 8 to 256) and `--shutter F` (how much of a
