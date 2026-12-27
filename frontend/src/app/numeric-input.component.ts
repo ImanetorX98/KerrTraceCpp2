@@ -53,21 +53,21 @@ import { FormsModule } from '@angular/forms';
       display: flex;
       align-items: center;
       gap: 0;
-      height: 30px;
-      border: 1px solid #2a2a2a;
-      border-radius: 5px;
+      height: 32px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
       overflow: hidden;
-      background: #0e0e0e;
+      background: var(--well);
       width: 100%;
       min-width: 0;
     }
 
     .ni-btn {
-      width: 24px;
+      width: 28px;
       height: 100%;
       background: transparent;
       border: none;
-      color: #888;
+      color: var(--text-mid);
       font-size: 16px;
       cursor: pointer;
       display: flex;
@@ -80,16 +80,16 @@ import { FormsModule } from '@angular/forms';
       line-height: 1;
 
       &:hover:not(:disabled) {
-        background: #1c1c1c;
-        color: #f0f0f0;
+        background: var(--raised);
+        color: var(--text-hi);
       }
 
       &:active:not(:disabled) {
-        background: #252525;
+        background: var(--line);
       }
 
       &:disabled {
-        color: #333;
+        color: var(--line-hi);
         cursor: not-allowed;
       }
     }
@@ -99,9 +99,9 @@ import { FormsModule } from '@angular/forms';
       min-width: 0;
       text-align: center;
       font-size: 13px;
-      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+      font-family: var(--mono);
       font-variant-numeric: tabular-nums;
-      color: #f0f0f0;
+      color: var(--text-hi);
       cursor: text;
       user-select: none;
       padding: 0 2px;
@@ -111,19 +111,19 @@ import { FormsModule } from '@angular/forms';
       outline: none;
 
       &:hover {
-        color: #fff;
-        background: #161616;
+        color: var(--text-hi);
+        background: var(--raised);
       }
 
       &:focus-visible {
-        background: #1a1a1a;
-        box-shadow: inset 0 0 0 1px #5a7fff;
-        color: #fff;
+        background: var(--raised);
+        box-shadow: inset 0 0 0 1px var(--accent);
+        color: var(--text-hi);
       }
 
       .ni-unit {
         font-size: 11px;
-        color: #555;
+        color: var(--text-lo);
         margin-left: 4px;
       }
     }
@@ -132,13 +132,13 @@ import { FormsModule } from '@angular/forms';
       flex: 1;
       min-width: 0;
       height: 100%;
-      background: #111;
+      background: var(--well);
       border: none;
-      border-left: 1px solid #333;
-      border-right: 1px solid #333;
-      color: #fff;
+      border-left: 1px solid var(--line-hi);
+      border-right: 1px solid var(--line-hi);
+      color: var(--text-hi);
       font-size: 13px;
-      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+      font-family: var(--mono);
       text-align: center;
       outline: none;
       padding: 0 4px;
@@ -147,6 +147,13 @@ import { FormsModule } from '@angular/forms';
       &::-webkit-inner-spin-button,
       &::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
       -moz-appearance: textfield;
+    }
+
+    /* Fingers: larger targets, and 16px or iOS zooms into the field. */
+    @media (pointer: coarse) {
+      .ni-wrap { height: 40px; }
+      .ni-btn { width: 38px; font-size: 18px; }
+      .ni-edit { font-size: 16px; }
     }
   `],
 })
