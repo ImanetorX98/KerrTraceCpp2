@@ -43,6 +43,11 @@ static constexpr SpacetimeTraits spacetime_traits(Spacetime s) {
 }
 
 // ── Per-frame camera/physics parameters ───────────────────────
+// What becomes of a disk's texture, which the gas shears as the inner rings overtake the
+// outer ones. WIND: nothing, it winds up. RENEW: patches fade out and new ones in, as
+// turbulence does. RIGID: it turns as one piece.
+enum class DiskFlow : uint8_t { WIND, RENEW, RIGID };
+
 struct WormholeDisk {
     bool enabled=false;
     DiskPalette palette=DiskPalette::INTERSTELLAR;
@@ -52,6 +57,7 @@ struct WormholeDisk {
     double edge=0;                   // fraction of the width over which the opacity fades at each rim
     bool circular=false;             // on circular geodesics: only the sign of speed counts
     bool derived_flux=false;         // thin-disk flux of the circular orbits, not the palette's profile
+    DiskFlow flow=DiskFlow::WIND;
     double tilt=0, tilt_azimuth=0;   // deg: normal at polar angle tilt from the axis, towards that phi
 };
 
@@ -64,7 +70,8 @@ struct FrameParams {
     WormholeDisk wh_disks[2]{};
     double wh_mass = 0;           // DNEG potential Phi = -mass/r
     double wh_mouth_b[3]{};       // deg: yaw, pitch, roll of mouth B against B's stars
-    double wh_time=0;
+    double wh_time=0;             // of the disks' texture, units of M
+    double wh_turn_b=0;           // radians: azimuth in B's own frame minus A's, at the camera's time
     bool wh_teo = false;
     bool wh_spherical = false;
     double wh_spin = 0;

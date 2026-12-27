@@ -162,6 +162,8 @@ export class App implements OnInit, OnDestroy {
     wh_circular: false,
     wh_derived_flux: false,
     wh_disk_edge: 0,
+    wh_disk_flow: '',
+    wh_disk_time: 0,
     wh_mouth_yaw: 0,
     wh_mouth_pitch: 0,
     wh_mouth_roll: 0,
@@ -172,6 +174,7 @@ export class App implements OnInit, OnDestroy {
     anim_crf: 18,
     anim_orbits: 1,
     anim_ease: true,
+    anim_time_scale: 0,
     anim_a_start: 0.5,
     anim_a_end: 0.5,
     anim_theta_start: 80,
@@ -1220,6 +1223,8 @@ export class App implements OnInit, OnDestroy {
     next.wh_circular ??= false;
     next.wh_derived_flux ??= false;
     next.wh_disk_edge ??= 0;
+    next.wh_disk_flow ??= '';
+    next.wh_disk_time ??= 0;
     next.disk_edge ??= 0;
     next.disk_temperature ??= 0;
     next.wh_mouth_yaw ??= 0;

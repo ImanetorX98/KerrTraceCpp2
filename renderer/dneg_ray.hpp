@@ -14,10 +14,10 @@ struct DnegRay {
     // y = l, p_l, psi, turn, turn in the frame at rest far away in B
     static constexpr int size = 5;
     const DnegParams& p;
-    double E, L, phi0, st, ct, K, q, e_theta = 0, e_phi = 0;
+    double E, L, phi0, turn_b, st, ct, K, q, e_theta = 0, e_phi = 0;
 
     KT_RAY_INLINE DnegRay(const WormholeState& s, const DnegParams& params)
-        : p(params), E(s.E), L(s.L), phi0(s.phi), st(::fmax(1e-10,::fabs(::sin(s.theta)))),
+        : p(params), E(s.E), L(s.L), phi0(s.phi), turn_b(params.drag ? s.phi_b-s.phi : 0), st(::fmax(1e-10,::fabs(::sin(s.theta)))),
           ct(::cos(s.theta)), K(s.p_theta*s.p_theta+s.L*s.L/(st*st)), q(::sqrt(K)) {
         if (q > 0) { e_theta = s.p_theta/q; e_phi = s.L/(st*q); }
     }
@@ -43,7 +43,7 @@ struct DnegRay {
         const double rho = ::sqrt(x*x+w*w), phi = phi0+::atan2(w,x);
         // p_theta = sqrt(K) dtheta/dpsi
         const double slope = (ct*s+st*e_theta*c)/::fmax(1e-10,rho);
-        return {y[0], ::atan2(rho,z), phi+y[3], y[1], q*slope, E, L, phi+y[4]};
+        return {y[0], ::atan2(rho,z), phi+y[3], y[1], q*slope, E, L, phi+turn_b+y[4]};
     }
 };
 

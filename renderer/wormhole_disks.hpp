@@ -157,8 +157,27 @@ struct WormholeFlux {
     }
 };
 
+/// Angular speed of a disk's gas about its own normal, for an observer at rest far away
+/// on its side; `tilt` is the cosine of the tilt.
+static KT_RAY_INLINE double wormhole_disk_omega(double r, double v, double drag, double tilt, const DnegParams& p) {
+    return drag*tilt+(p.teo ? 1. : dneg_lapse(r,p))*v/r;
+}
+
+// DiskFlow::RENEW: three copies of the texture, each sheared for one lifetime about the
+// middle of it, when it is whole, and seen with the weight (1+cos)/3, zero when it is
+// replaced by another turned at random. Three weights a third of a life apart add up
+// to 1, and their squares to 1/2: neither the light nor the contrast pulsates.
+struct DiskPatch { double weight, age, turn; };
+static KT_RAY_INLINE DiskPatch disk_patch(int k, double time, double life) {
+    const double x = time/life+k/3., birth = ::floor(x), t = x-birth-0.5;
+    const double seed = ::sin(12.9898*birth+78.233*k)*43758.5453;
+    return {(1+::cos(2*M_PI*t))/3, t*life, 2*M_PI*(seed-::floor(seed))};
+}
+
 struct WormholeMaterial {
     WormholeDisk disk;
+    double life = 1;        // RENEW: of a patch, one turn of the inner edge
+    double rigid = 0;       // RIGID: angular speed, that of the middle of the disk
     ColorParams cp;
     double flux;
     WormholeRotation plane;
@@ -171,7 +190,8 @@ struct WormholeMaterial {
         cp.disk_rings = d.rings;
         cp.disk_sectors = d.sectors;
         cp.disk_sigma = d.sigma;
-        cp.interstellar_turbulence_strength = d.turbulence;
+        // The mean of RENEW's patches has 1/sqrt(2) of the contrast of one.
+        cp.interstellar_turbulence_strength = d.turbulence*(d.flow==DiskFlow::RENEW ? std::sqrt(2.) : 1.);
         cp.interstellar_physical_profile = false;
         cp.interstellar_omega0 = 0;
         cp.interstellar_edge_transparency = 0.02;
@@ -183,6 +203,17 @@ struct WormholeMaterial {
             cp.interstellar_inner_taper_scale = 0;
         }
         if (d.enabled) flux = disk_flux_reference(d.inner,d.outer,0,cp);
+        if (d.enabled && d.flow!=DiskFlow::WIND) {
+            const auto turning = [&](double r) {
+                const double sign = side ? -1 : 1, l = p.teo ? 0 : sign*dneg_l(std::max(r,p.rho*(1+1e-9)),p);
+                const double drag = p.teo ? 2*p.spin*p.rho*p.rho/(r*r*r) : p.drag ? p.drag->local(l) : 0;
+                const double v = d.circular && p.drag ? dneg_orbit_speed(r,dneg_profile(l,p).r_prime,d.speed,p)
+                                                      : d.speed*std::sqrt(d.inner/r);
+                return wormhole_disk_omega(r,v,drag,plane.m[8],p);
+            };
+            rigid = turning(std::sqrt(d.inner*d.outer));
+            life = 2*M_PI/std::max(1e-9,std::fabs(turning(d.inner)));
+        }
     }
 };
 
@@ -273,6 +304,27 @@ struct WormholeLayers {
         return shade(side,hit,p);
     }
 
+    /// The disk's light at radius r and phase phi of the texture; false in a gap of it.
+    static KT_RAY_INLINE bool texture(const WormholeMaterial& m, const WormholeState& hit, double r,
+                                      double phi, double g, const DnegParams& p, Light& c) {
+        const auto& d = m.disk;
+        if (kt::disk_gap(r,phi,d.inner,d.outer,m.cp)) return false;
+        if (d.derived_flux) {
+            // Bolometric g^4 F; T = T_peak (F/F_peak)^(1/4), so `temperature` is the hottest ring's.
+            const double F = m.orbit_flux(r,dneg_profile(hit.l,p).r_prime)/m.orbit_flux.peak;
+            const RGB tint = blackbody(d.temperature*::sqrt(::sqrt(F))*g);
+            const double I = F*(d.palette==DiskPalette::BLACKBODY ? d.brightness*g*g*g*g : 1.);
+            c = d.palette==DiskPalette::BLACKBODY ? Light{1,1,1}
+                : kt::palette_light(r,phi,g,d.inner,d.outer,d.inner/6.,0,d.inner,m.cp,m.flux);
+            c.r *= I*tint.r/255.; c.g *= I*tint.g/255.; c.b *= I*tint.b/255.;
+        } else c = kt::palette_light(r,phi,g,d.inner,d.outer,d.inner/6.,0,d.inner,m.cp,m.flux);
+        if (!d.derived_flux && d.palette!=DiskPalette::BLACKBODY) {
+            const RGB tint = blackbody(d.temperature*g);
+            c.r *= tint.r/255.; c.g *= tint.g/255.; c.b *= tint.b/255.;
+        }
+        return true;
+    }
+
     /// The light of the disk of `side` where the ray meets its plane.
     KT_RAY_INLINE bool shade(int side, const WormholeState& hit, const DnegParams& p) {
         const auto& m = sides[side];
@@ -291,29 +343,28 @@ struct WormholeLayers {
             m.plane.apply_transposed(x,q);
             angle = ::atan2(q[1],q[0]);
         }
-        // Texture phase; of the dragging, a tilted disk keeps the part about its normal.
-        const double phi = angle-(omega*m.plane.m[8]+(p.teo ? 1. : dneg_lapse(r,p))*v/r)*time;
-        if (kt::disk_gap(r,phi,d.inner,d.outer,m.cp)) return false;
         const double energy = wormhole_emitter_energy(hit,p,m.plane,v);
         if (!(energy>0)) return false;
         const double g = doppler/energy;
-        Light c;
-        if (d.derived_flux) {
-            // Bolometric g^4 F; T = T_peak (F/F_peak)^(1/4), so `temperature` is the hottest ring's.
-            const double F = m.orbit_flux(r,dneg_profile(hit.l,p).r_prime)/m.orbit_flux.peak;
-            const RGB tint = blackbody(d.temperature*::sqrt(::sqrt(F))*g);
-            const double I = F*(d.palette==DiskPalette::BLACKBODY ? d.brightness*g*g*g*g : 1.);
-            c = d.palette==DiskPalette::BLACKBODY ? Light{1,1,1}
-                : kt::palette_light(r,phi,g,d.inner,d.outer,d.inner/6.,0,d.inner,m.cp,m.flux);
-            c.r *= I*tint.r/255.; c.g *= I*tint.g/255.; c.b *= I*tint.b/255.;
-        } else c = kt::palette_light(r,phi,g,d.inner,d.outer,d.inner/6.,0,d.inner,m.cp,m.flux);
-        if (!d.derived_flux && d.palette!=DiskPalette::BLACKBODY) {
-            const RGB tint = blackbody(d.temperature*g);
-            c.r *= tint.r/255.; c.g *= tint.g/255.; c.b *= tint.b/255.;
-        }
+        // Texture phase; of the dragging, a tilted disk keeps the part about its normal.
+        const double turning = wormhole_disk_omega(r,v,omega,m.plane.m[8],p);
+        Light c{};
+        double filled = 1;   // part of the texture that is not a gap
+        if (d.flow==DiskFlow::RENEW) {
+            filled = 0;
+            for (int k=0;k<3;++k) {
+                const DiskPatch patch = disk_patch(k,time,m.life);
+                Light one;
+                if (!texture(m,hit,r,angle-turning*patch.age-patch.turn,g,p,one)) continue;
+                filled += patch.weight;
+                c.r += patch.weight*one.r; c.g += patch.weight*one.g; c.b += patch.weight*one.b;
+            }
+            if (!(filled>0)) return false;
+            c.r /= filled; c.g /= filled; c.b /= filled;
+        } else if (!texture(m,hit,r,angle-(d.flow==DiskFlow::RIGID ? m.rigid : turning)*time,g,p,c)) return false;
         // A rim that no longer shines but still blocks the light behind it draws
         // dark sheets with hard edges over the higher-order images.
-        const double opacity = d.opacity*kt::disk_rim_fade(r,d.inner,d.outer,d.edge);
+        const double opacity = filled*d.opacity*kt::disk_rim_fade(r,d.inner,d.outer,d.edge);
         const double w = remaining*opacity;
         light.r += w*c.r; light.g += w*c.g; light.b += w*c.b;
         remaining *= 1-opacity;
@@ -374,13 +425,19 @@ struct WormholeGpu {
                 WormholeLayers& layers, TraceResult& result) const {
         const WormholePath_C& path = paths[i];
         if (path.outcome==3) return false;
+        const double turn_b = p.drag ? start.phi_b-start.phi : 0;
         for (int k=0;k<path.hits;++k) {
             const auto& h = path.hit[k];
-            const WormholeState at{h.l,h.theta,h.phi,0,h.p_theta,start.E,start.L,h.phi};
+            const double phi = h.l<0 ? h.phi+turn_b : h.phi;   // each side's own azimuth
+            const WormholeState at{h.l,h.theta,phi,0,h.p_theta,start.E,start.L,phi};
             if (layers.shade(h.l<0,at,p)) { result = {Outcome::DISK_HIT,std::fabs(at.l),1.0}; return true; }
         }
         if (path.outcome==2) return false;
         result = {path.outcome==1 ? Outcome::ESCAPED_B : Outcome::ESCAPED, 0, 1.0, 0.0, path.theta, path.phi};
+        if (path.outcome==1 && turn_b!=0) {
+            result.phi_esc = ::fmod(path.phi+turn_b,2*M_PI);
+            if (result.phi_esc<0) result.phi_esc += 2*M_PI;
+        }
         return true;
     }
 };

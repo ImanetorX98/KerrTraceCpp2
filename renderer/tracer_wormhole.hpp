@@ -30,7 +30,7 @@ static KT_RAY_INLINE TraceResult trace_dneg_path(
     };
     ray(step.from,step.k[0]);
     WormholeState before = start;
-    before.phi_b = start.phi;
+    if (!dp.drag) before.phi_b = start.phi;
     int rejects = 0;
     for (int it = 0; it < max_steps;) {
         const double err = kt::dop853_try(step.from,h,step.k,step.to,ray,scale);

@@ -496,7 +496,32 @@ static void disks_against_rk4() {
     check(hits>300 && wrong<=2);
 }
 
+// --wh-disk-flow renew: steady light and contrast, no patch older than half a life, and
+// a patch replaced only while it cannot be seen.
+static void patches() {
+    double was[3]{1,1,1}, before[3]{};
+    for (int i=0;i<=4000;++i) {
+        double sum = 0, squares = 0;
+        for (int k=0;k<3;++k) {
+            const DiskPatch a = disk_patch(k,i*.01,7);
+            sum += a.weight; squares += a.weight*a.weight;
+            check(std::fabs(a.age) <= 3.5+1e-9);
+            if (i>0 && a.turn!=before[k]) check(a.weight<1e-4 && was[k]<1e-4);
+            was[k] = a.weight; before[k] = a.turn;
+        }
+        check(std::fabs(sum-1)<1e-12 && std::fabs(squares-.5)<1e-12);
+    }
+    // One turn of the inner edge, at the speed the gas has there.
+    DnegParams p{1,.01,.5,false,0,false,.6};
+    WormholeDisk d;
+    d.enabled = true; d.inner = 3; d.outer = 8; d.speed = .4; d.flow = DiskFlow::RENEW;
+    const WormholeMaterial m(d,p);
+    check(std::fabs(m.life-2*M_PI*3/(.4*std::exp(-.6/3)))<1e-9);
+    check(std::fabs(m.rigid)<2*M_PI/m.life && m.rigid>0);
+}
+
 int main() {
+    patches();
     dneg_against_rk4();
     disks_against_rk4();
     emitter_against_metric();

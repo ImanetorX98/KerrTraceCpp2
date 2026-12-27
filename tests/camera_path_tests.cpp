@@ -3,6 +3,7 @@
 #include "renderer/wormhole_disks.hpp"
 #include "renderer/camera_path.hpp"
 #include "renderer/motion_blur.hpp"
+#include "renderer/film_clock.hpp"
 #include <cstdio>
 
 static int failures = 0;
@@ -163,6 +164,69 @@ int main() {
     check(sweep([](FrameParams& fp, double x) { fp.camera_beta[2] = .2*x; }) > 5, "aberration moves the picture too");
     check(blur_instants(0) == BLUR_FEWEST && blur_instants(20.5*BLUR_STEP) == 21 && blur_instants(1e9) == BLUR_MOST,
           "one instant per step, between the fewest and the most");
+
+    // --time-scale: one clock for the disks, the stars of B and the camera.
+    FrameParams spun = pose;
+    spun.wh_spin = .05; spun.wh_mass = .6; spun.theta = 72;
+    const double far_b = wormhole_drag_far_b(spun);
+    const auto star = [](const FrameParams& fp) {   // where in the sky the middle of the picture ends
+        const auto tracer = make_wormhole_tracer(3, 3, fp, {500000, 1, 1e-11}, 0, 0, nullptr);
+        return trace_single_wormhole(tracer.cam.pixel_ray(1, 1, tracer.dp), tracer.dp, tracer.escape_radius, tracer.ctl);
+    };
+    const auto turn_between = [](double a, double b) { return std::remainder(b-a, 2*M_PI); };
+    const auto still_film = [&](double l) {
+        return [=](double) { FrameParams fp = spun; fp.r_obs = l; return fp; };
+    };
+    bool turning = true, own_stars = true;
+    {
+        const double l = 300, t = 2;   // so far away that space beside the camera is at rest
+        const FilmClock clock(10, still_film(l));
+        FrameParams now = still_film(l)(0), later = now;
+        clock.set(now, 0); clock.set(later, t);
+        const auto a = star(now), b = star(later);
+        turning &= a.out == Outcome::ESCAPED_B && b.out == a.out && std::fabs(far_b) > .1
+                && std::fabs(turn_between(a.phi_esc, b.phi_esc) + far_b*t) < 1e-6;
+        // Waiting a time t and coming nearer by t show B's sky the same, but for the
+        // light's delay near the hole: exp(m/r) and the drag, small out here.
+        FrameParams nearer = still_film(l-t)(0);
+        clock.set(nearer, 0);
+        turning &= std::fabs(turn_between(star(nearer).phi_esc, b.phi_esc)) < 3e-3;
+        // Far away in B the camera rests among B's own stars, although it turns for A.
+        const FilmClock there(10, still_film(-l));
+        FrameParams first = still_film(-l)(0), last = first;
+        first.wh_carried = last.wh_carried = false;   // looks back at the mouth
+        first.wh_look_deg = last.wh_look_deg = 180;   // and then away from it
+        there.set(first, 0); there.set(last, 7);
+        const auto c = star(first), d = star(last);
+        own_stars &= c.out == Outcome::ESCAPED_B && std::fabs(turn_between(c.phi_esc, d.phi_esc)) < 1e-5
+                  && std::fabs(last.phi-first.phi) > 100;
+    }
+    check(turning, "B's stars turn with the time, as fast as the light's delay says");
+    check(own_stars, "a camera far away in B stays among B's stars");
+    {
+        FrameParams fp = spun;
+        fp.r_obs = 5;
+        const auto v = CameraRest(fp).velocity({.1, .02, -.03});
+        const double r = camera_areal_radius(fp), N = std::exp(-.6/r);
+        check(std::fabs(v[0]-.1/N) < 1e-12 && std::fabs(v[1]-.02*r/N) < 1e-12
+              && std::fabs(v[2]+.03*r*std::sin(72*M_PI/180)/N) < 1e-12, "local speeds: lengths over the observer's own time");
+        double worst = 0;
+        for (double a : {0., .9, -.6}) for (int sense : {-1, 1}) {
+            // A camera that goes round with the disk has the disk's speed (camera_velocity
+            // checks that at this speed it sees the light beside it unshifted).
+            FrameParams hole;
+            hole.a = a; hole.disk_sense = sense; hole.r_obs = 11; hole.theta = 90;
+            const KNdSMetric g(1, a, 0, 0, sense);
+            double lo[4][4];
+            g.covariant_BL(11, M_PI/2, lo);
+            const double W0 = -g.keplerian_omega(11), e = std::sqrt(lo[3][3]-lo[0][3]*lo[0][3]/lo[0][0]);
+            const double disk = e*W0/(std::sqrt(-lo[0][0])*(1+lo[0][3]/lo[0][0]*W0));
+            worst = std::max(worst, std::fabs(CameraRest(hole).velocity({0, 0, -W0})[2]+disk));
+        }
+        check(worst < 1e-12, "round a black hole at the disk's pace the camera has the disk's speed");
+        check(sweep([&](FrameParams& f, double x) { f = spun; f.r_obs = 5; f.wh_turn_b = -.3*x; }) > 3,
+              "the sky turning beyond the throat counts for the blur");
+    }
 
     double same[3], blue[3], red[3];
     sky_doppler_gain(1, same); sky_doppler_gain(1.5, blue); sky_doppler_gain(1/1.5, red);

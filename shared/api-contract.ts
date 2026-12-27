@@ -117,6 +117,8 @@ export interface RenderParams {
   wh_mass: number;          // DNEG potential -m/r, 0 = none
   wh_circular: boolean;     // disks on circular geodesics instead of a chosen speed
   wh_derived_flux: boolean; // their brightness from those orbits, not the palette
+  wh_disk_flow: '' | 'renew' | 'rigid' | 'wind';   // --wh-disk-flow; '' = the renderer's choice
+  wh_disk_time: number;     // --wh-disk-time, units of M
   wh_disk_edge: number;     // --wh-disk-edge, both disks
   wh_mouth_yaw: number;     // deg: mouth B against the stars of universe B
   wh_mouth_pitch: number;
@@ -129,6 +131,7 @@ export interface RenderParams {
   anim_crf: number;
   anim_orbits: number;
   anim_ease: boolean;
+  anim_time_scale: number;   // units of M per second of film; 0 = off
   anim_theta_start: number;
   anim_theta_end: number;
   anim_phi_start: number;

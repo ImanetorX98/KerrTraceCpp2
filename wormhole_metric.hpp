@@ -415,6 +415,7 @@ struct WormholeCamera {
 
     double velocity[3]{};   ///< the camera's velocity along ê_ℓ, ê_θ, ê_φ, in units of c, for
                             ///< the local observer at rest (of zero angular momentum with spin)
+    double turn_b = 0;      ///< azimuth in B's own frame minus A's when the picture is taken (radians)
 
     WormholeCamera(double l_obs_, double theta_deg, double phi_deg,
                    double fov_deg, int w, int h,
@@ -469,7 +470,7 @@ struct WormholeCamera {
             // As for Teo: into the past, for the observer with zero angular momentum.
             const double L = r_obs_eff*sin_obs_g*n_phi;
             return {l_obs,theta_obs,phi_obs,n_l,r_obs_eff*n_th,
-                    p.drag->at(l_obs)*L-dneg_lapse(r_obs_eff,p),L,phi_obs};
+                    p.drag->at(l_obs)*L-dneg_lapse(r_obs_eff,p),L,phi_obs+turn_b};
         }
         // Covariant momenta: unit energy for the static observer, so E = N(camera),
         // 1 without a potential; null condition satisfied
