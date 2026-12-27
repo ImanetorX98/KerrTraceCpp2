@@ -120,6 +120,8 @@ input, button, select { font-family: inherit; }
   margin-top: 2px;
   font-size: 12px;
   color: var(--text-lo);
+
+  strong { font-weight: 500; color: var(--text-mid); }
 }
 
 .app-meta {
@@ -127,6 +129,8 @@ input, button, select { font-family: inherit; }
   font-size: 12px;
   color: var(--text-lo);
 }
+
+@media (max-width: 1080px) { .app-about { display: none; } }   // no room: the author stays
 
 // The hole and its disk, brighter on the side that comes towards us. It turns
 // while a render runs.
@@ -1077,7 +1081,6 @@ mat-select.mat-mdc-select {
 @media (max-width: 860px) {
   .page { padding: 0 14px calc(84px + env(safe-area-inset-bottom)); }
   .app-header { padding: 12px 0; gap: 12px; }
-  .app-subtitle { display: none; }
   .grid { grid-template-columns: minmax(0, 1fr); gap: 14px; }   // long log lines must not widen the page
 
   // The image first, then the controls, then the queue and the archive.

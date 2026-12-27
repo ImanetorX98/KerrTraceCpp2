@@ -4,7 +4,7 @@
     <span class="mark" [class]="status()" aria-hidden="true"></span>
     <div class="app-name">
       <h1 class="app-title">KNdS Ray Tracer</h1>
-      <div class="app-subtitle">Render relativistico di Kerr-Newman-de Sitter</div>
+      <div class="app-subtitle"><span class="app-about">Render relativistico di Kerr-Newman-de Sitter · </span>Autore <strong>Iman Rosignoli</strong></div>
     </div>
 
     <!-- One bar for the four areas: in the header, at the bottom of a phone -->
@@ -1712,5 +1712,5 @@
 
   </div>
 
-  <footer class="app-meta">Autore Iman Rosignoli<span *ngIf="info?.version"> · Versione {{ info?.version }}</span></footer>
+  <footer class="app-meta" *ngIf="info?.version">Versione {{ info?.version }}</footer>
 </div>
