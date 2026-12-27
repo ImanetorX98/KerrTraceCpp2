@@ -136,7 +136,9 @@ static int run_cli(int argc, char** argv) {
     int blur_samples=0;       // --motion-blur; 0: not given
     bool blur_auto=false;     // --motion-blur auto: blur_samples chosen frame by frame
     std::optional<DiskFlow> disk_flow;   // --wh-disk-flow
-    double disk_time=0;       // --wh-disk-time: the texture's age at the start, units of M
+    double disk_time=0;       // --disk-time, --wh-disk-time: the texture's age at the start, units of M
+    bool wh_texture=false, bh_texture=false;   // which of the two disks those options named
+    double camera_roll=0, beam=0;
     double time_scale=0;      // --time-scale, units of M per second of film; 0: not given
     double shutter=-1;        // --shutter, in frames
     std::string arg_out_dir;   // --out-dir
@@ -281,6 +283,7 @@ static int run_cli(int argc, char** argv) {
         }
         if (arg=="--disk-blackbody")    cp.palette = DiskPalette::BLACKBODY;
         if (arg=="--disk-stratified")   cp.palette = DiskPalette::STRATIFIED;
+        if (arg=="--disk-radio")        cp.palette = DiskPalette::RADIO;
         if (arg=="--disk-interstellar") cp.palette = DiskPalette::INTERSTELLAR;
         if (arg=="--legacy-noise")      cp.legacy_noise_hash = true;
         if (arg=="--ring-order-view")   cp.ring_order_view = true;
@@ -485,20 +488,38 @@ static int run_cli(int argc, char** argv) {
                 throw std::invalid_argument("Expected --camera-top-speed <fraction of c, 0 to 0.99>");
             continue;
         }
-        if (arg=="--wh-disk-flow") {
+        if (arg=="--wh-disk-flow" || arg=="--disk-flow") {
+            (arg=="--disk-flow" ? bh_texture : wh_texture) = true;
             const std::string flow = ++i<argc ? argv[i] : "";
             if      (flow=="wind")  disk_flow=DiskFlow::WIND;
             else if (flow=="renew") disk_flow=DiskFlow::RENEW;
             else if (flow=="rigid") disk_flow=DiskFlow::RIGID;
-            else throw std::invalid_argument("Expected --wh-disk-flow wind, renew or rigid");
+            else throw std::invalid_argument("Expected "+arg+" wind, renew or rigid");
             continue;
         }
-        if (arg=="--wh-disk-time") {
+        if (arg=="--wh-disk-time" || arg=="--disk-time") {
+            (arg=="--disk-time" ? bh_texture : wh_texture) = true;
             const std::string token = ++i<argc ? argv[i] : "";
             size_t used=0;
             try { disk_time=std::stod(token,&used); } catch (const std::exception&) { used=0; }
             if (used==0 || used!=token.size() || !(disk_time>=0 && disk_time<=1e6))
-                throw std::invalid_argument("Expected --wh-disk-time <units of M, 0 to 1e6>");
+                throw std::invalid_argument("Expected "+arg+" <units of M, 0 to 1e6>");
+            continue;
+        }
+        if (arg=="--camera-roll" || arg=="--beam" || arg=="--radio-index" || arg=="--radio-spectrum") {
+            const std::string token = ++i<argc ? argv[i] : "";
+            double value=0, low=0, high=0;
+            const char* what="";
+            if      (arg=="--camera-roll")   { low=-360; high=360; what="<degrees anticlockwise>"; }
+            else if (arg=="--beam")          { high=1000; what="<width at half height, units of M at the hole, 0 to 1000>"; }
+            else if (arg=="--radio-index")   { high=20; what="<fall of the emission with radius, 0 to 20>"; }
+            else                             { low=-3; high=3; what="<fall of the emission with frequency, -3 to 3>"; }
+            size_t used=0;
+            try { value=std::stod(token,&used); } catch (const std::exception&) { used=0; }
+            if (used==0 || used!=token.size() || !(value>=low && value<=high))
+                throw std::invalid_argument("Expected "+arg+" "+what);
+            (arg=="--camera-roll" ? camera_roll : arg=="--beam" ? beam
+             : arg=="--radio-index" ? cp.radio_p : cp.radio_alpha) = value;
             continue;
         }
         if (arg=="--time-scale") {
@@ -681,7 +702,30 @@ static int run_cli(int argc, char** argv) {
     if (wh_carried && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-camera requires --wormhole");
     const bool camera_moves = camera_top_speed>0 || camera_beta[0]!=0 || camera_beta[1]!=0 || camera_beta[2]!=0;
-    if ((disk_flow || disk_time>0) && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
+    const bool wormhole = arg_spacetime==Spacetime::DNEG_WORMHOLE;
+    if (bh_texture && wormhole)
+        throw std::invalid_argument("--disk-flow and --disk-time are the black hole's: a wormhole takes --wh-disk-flow and --wh-disk-time");
+    if (bh_texture && (cp.palette==DiskPalette::BLACKBODY || cp.palette==DiskPalette::STRATIFIED))
+        throw std::invalid_argument("--disk-flow and --disk-time need a palette with a texture: --disk-interstellar, --disk-nasa or --disk-radio");
+    if ((cp.palette==DiskPalette::RADIO || camera_roll!=0 || beam>0) && (wormhole || use_bundles))
+        throw std::invalid_argument("--disk-radio, --camera-roll and --beam are for a black hole, without --bundles");
+    if ((cp.palette==DiskPalette::RADIO || camera_roll!=0 || beam>0 || bh_texture) && int_ctl.kokkos_rays)
+        throw std::invalid_argument("--disk-radio, --disk-time, --disk-flow, --camera-roll and --beam do not work with --kokkos-rays");
+    if (color_only && (camera_roll!=0 || beam>0))
+        throw std::invalid_argument("--camera-roll and --beam need the rays traced again, not --color-only");
+    if (cp.palette==DiskPalette::RADIO && (cp.ring_tint || cp.white_hole))
+        throw std::invalid_argument("--disk-radio does not work with --ring-tint or --white-hole");
+    if (cp.palette==DiskPalette::RADIO || beam>0) cp.radiance = true;   // light that adds up
+    if (bh_texture) {
+        cp.disk_moves = true;
+        cp.disk_time = disk_time;
+        cp.disk_flow = disk_flow.value_or(time_scale>0 ? DiskFlow::RENEW : DiskFlow::WIND);
+        // The mean of RENEW's patches has 1/sqrt(2) of the contrast of one.
+        if (cp.disk_flow==DiskFlow::RENEW) cp.interstellar_turbulence_strength *= std::sqrt(2.);
+        // The legacy sense 0 follows the spin, and the texture must know which way that is.
+        if (arg_disk_sense==0) cp.disk_sense = arg_disk_sense = arg_a<0 ? -1 : 1;
+    }
+    if (wh_texture && !wormhole)
         throw std::invalid_argument("--wh-disk-flow and --wh-disk-time require --wormhole");
     // The physical clock runs long enough to wind the texture up into threads.
     for (auto& d : wh_disks) d.flow=disk_flow.value_or(time_scale>0 ? DiskFlow::RENEW : DiskFlow::WIND);
@@ -856,8 +900,13 @@ static int run_cli(int argc, char** argv) {
                   << " doppler=" << (cp.doppler_enabled ? "on" : "off")
                   << "\n";
 
-        auto image = colorize_buffer(geo, gW, gH, cp, bg, meta.M_bh, meta.a_bh, meta.r_isco,
-                                     meta.r_disk_in, meta.r_disk_out);
+        std::vector<RGB> image;
+        if (cp.palette == DiskPalette::RADIO) {   // its layers add up in light
+            for (const auto& s : colorize_light(geo, gW, gH, cp, bg, meta.M_bh, meta.a_bh, meta.r_isco,
+                                                meta.r_disk_in, meta.r_disk_out))
+                image.push_back(display_light(s, cp));
+        } else image = colorize_buffer(geo, gW, gH, cp, bg, meta.M_bh, meta.a_bh, meta.r_isco,
+                                       meta.r_disk_in, meta.r_disk_out);
 
         std::time_t now=std::time(nullptr); char ts[32];
         std::strftime(ts,sizeof(ts),"%Y%m%d-%H%M%S",std::localtime(&now));
@@ -956,6 +1005,7 @@ static int run_cli(int argc, char** argv) {
     options.anti_fireflies = anti_fireflies;
     options.cp = cp;
     options.debug_elliptic = debug_elliptic;
+    options.beam = beam;
     options.bg_b = bg_b;
 
     // Everything the command line says about a frame; an animation then moves it.
@@ -968,7 +1018,8 @@ static int run_cli(int argc, char** argv) {
     std::copy_n(wh_disks,2,base_frame.wh_disks);
     std::copy_n(wh_mouth_b,3,base_frame.wh_mouth_b);
     base_frame.wh_mass = wh_mass;
-    base_frame.wh_time = disk_time;
+    base_frame.wh_time = base_frame.disk_time = disk_time;
+    base_frame.camera_roll = camera_roll;
     base_frame.wh_teo = wh_teo;
     base_frame.wh_spherical = wh_spherical;
     base_frame.wh_spin = wh_spin;
@@ -1329,6 +1380,7 @@ static int run_cli(int argc, char** argv) {
             clock.set(fp,seconds*time_scale);
             fp.wh_time += disk_time;
         }
+        fp.disk_time = disk_time+seconds*(time_scale>0 ? time_scale : 1);
         return fp;
     };
 

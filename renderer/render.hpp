@@ -314,6 +314,7 @@ struct RenderOptions {
     ColorParams cp = {};
     std::vector<GeoPixel>* geo_out = nullptr;
     KGeoMeta* geo_meta_out = nullptr;   // what geo_out was traced with, for a .kgeo
+    double beam = 0.0;                  // --beam: FWHM at the hole's distance, units of length; needs radiance
     bool debug_elliptic = false;
     double pixel_offset_x = 0.0;
     double pixel_offset_y = 0.0;
@@ -338,7 +339,8 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     const auto& gpu_fp64 = options.gpu_fp64;
     const auto& elliptic_fallback_black = options.elliptic_fallback_black;
     const auto& anti_fireflies = options.anti_fireflies;
-    const auto& cp = options.cp;
+    ColorParams cp = options.cp;
+    cp.disk_time = fp.disk_time;
     const auto& geo_out = options.geo_out;
     const auto& debug_elliptic = options.debug_elliptic;
     const auto& pixel_offset_x = options.pixel_offset_x;
@@ -346,6 +348,18 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     const auto& bg_b = options.bg_b;
     const auto& light_out = options.light_out;
     last_render_backend = ray_backend_label(ctl);
+    if (options.beam > 0.0) {
+        auto sharp = options;
+        std::vector<LightSample> light;
+        sharp.beam = 0.0;
+        sharp.light_out = &light;
+        auto image = render_image(W, H, fp, bg, sharp);
+        if (light.size() != image.size()) return image;   // a diagnostic view: no light
+        blur_light(light, W, H, options.beam / fp.r_obs * std::max(1, W - 1) / (fp.fov * M_PI / 180.0));
+        for (size_t i = 0; i < image.size(); ++i) image[i] = display_light(light[i], cp);
+        if (light_out) *light_out = std::move(light);
+        return image;
+    }
     if (camera_spp > 1) {
         static std::atomic<bool> warned_geo_with_multisample{false};
         if (geo_out && !warned_geo_with_multisample.exchange(true, std::memory_order_relaxed)) {
@@ -459,7 +473,8 @@ static std::vector<RGB> render_image(int W, int H, const FrameParams& fp,
     }
 
     const BackendRequest backend_rq{fp.spacetime, chart, solver_mode, intg, use_bundles,
-                                    Q_bh, Lam, gpu_fp64, geo_out != nullptr, fp.camera_moves(), fp.wh_teo};
+                                    Q_bh, Lam, gpu_fp64, geo_out != nullptr, fp.camera_moves(), fp.wh_teo,
+                                    fp.camera_roll != 0};
     const bool wormhole_on_metal = !ctl.kokkos_rays && metal_wormhole(backend_rq);
     if (fp.spacetime==Spacetime::DNEG_WORMHOLE &&
         (fp.wh_disks[0].enabled || fp.wh_disks[1].enabled || fp.camera_moves())) {

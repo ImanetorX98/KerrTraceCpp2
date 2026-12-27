@@ -163,17 +163,6 @@ static KT_RAY_INLINE double wormhole_disk_omega(double r, double v, double drag,
     return drag*tilt+(p.teo ? 1. : dneg_lapse(r,p))*v/r;
 }
 
-// DiskFlow::RENEW: three copies of the texture, each sheared for one lifetime about the
-// middle of it, when it is whole, and seen with the weight (1+cos)/3, zero when it is
-// replaced by another turned at random. Three weights a third of a life apart add up
-// to 1, and their squares to 1/2: neither the light nor the contrast pulsates.
-struct DiskPatch { double weight, age, turn; };
-static KT_RAY_INLINE DiskPatch disk_patch(int k, double time, double life) {
-    const double x = time/life+k/3., birth = ::floor(x), t = x-birth-0.5;
-    const double seed = ::sin(12.9898*birth+78.233*k)*43758.5453;
-    return {(1+::cos(2*M_PI*t))/3, t*life, 2*M_PI*(seed-::floor(seed))};
-}
-
 struct WormholeMaterial {
     WormholeDisk disk;
     double life = 1;        // RENEW: of a patch, one turn of the inner edge

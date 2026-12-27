@@ -323,6 +323,14 @@ Useful flags:
   up into threads; `renew` with `--time-scale`, `wind` without) and `--wh-disk-time T`
   (stills too: how long the gas has been turning, in units of M; with `wind`, about 100
   gives the striped disk of NASA's visualisations)
+- `--disk-flow renew|rigid|wind` and `--disk-time T` (the same for the black hole's disk,
+  with `--disk-interstellar`, `--disk-nasa` or `--disk-radio`; shaded on the CPU)
+- `--disk-radio` (black hole: the millimetre-wave light of hot, transparent gas, as in
+  the Event Horizon Telescope's pictures; `--radio-index p` and `--radio-spectrum A`
+  set its fall with radius and frequency), `--beam B` (the picture through a telescope
+  whose beam is B units of M wide at half height) and `--camera-roll DEG` (the picture
+  turned anticlockwise). The model compared with M87*:
+  `--a 0.7 --theta 163 --r-obs 1000 --fov 1.9 --disk-out 30 --disk-sense 1 --disk-radio --disk-time 100 --beam 5.3 --camera-roll 108 --disk-brightness 3 --custom-res 800 800`
 - `--motion-blur N` (animations: each frame is the mean of N instants, so it costs N
   frames; 8-16 for slow moves, more for fast ones; `auto` chooses N frame by frame from
   how far the camera's motion carries the picture, 8 to 256) and `--shutter F` (how much of a

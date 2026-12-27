@@ -20,6 +20,7 @@ static const char* disk_palette_name(DiskPalette p) {
         case DiskPalette::STRATIFIED:        return "stratified";
         case DiskPalette::INTERSTELLAR:      return "interstellar";
         case DiskPalette::INTERSTELLAR_NASA: return "interstellar-nasa";
+        case DiskPalette::RADIO:             return "radio";
     }
     return "unknown";
 }
@@ -94,6 +95,7 @@ static KGeoProvenance kgeo_provenance(int W, int H, const FrameParams& fp, bool 
     p.set("camera.theta_deg", fp.theta);
     p.set("camera.phi_deg", fp.phi);
     p.set("camera.fov_deg", fp.fov);
+    if (fp.camera_roll != 0) p.set("camera.roll_deg", fp.camera_roll);
     if (fp.camera_moves()) {
         p.set("camera.beta_r", fp.camera_beta[0]);
         p.set("camera.beta_theta", fp.camera_beta[1]);

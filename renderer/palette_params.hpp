@@ -10,7 +10,11 @@
 struct RGB { uint8_t r, g, b; };
 
 // ── Colorization parameters (Phase 2 controls) ───────────────
-enum class DiskPalette { BLACKBODY, STRATIFIED, INTERSTELLAR, INTERSTELLAR_NASA };
+enum class DiskPalette { BLACKBODY, STRATIFIED, INTERSTELLAR, INTERSTELLAR_NASA, RADIO };
+// What becomes of a disk's texture, which the gas shears as the inner rings overtake the
+// outer ones. WIND: nothing, it winds up. RENEW: patches fade out and new ones in, as
+// turbulence does. RIGID: it turns as one piece.
+enum class DiskFlow : uint8_t { WIND, RENEW, RIGID };
 enum class DiskRadialProfile { PAGE_THORNE, PHYSICAL_NT };
 
 struct ColorParams {
@@ -155,6 +159,16 @@ struct ColorParams {
     double interstellar_outer_g               = 0.045;
     double interstellar_outer_b               = 0.018;
     double interstellar_time                  = 0.0;
+    // --disk-time, --disk-flow: the texture (Interstellar, NASA, Radio) carried by the
+    // gas on its circular orbits for disk_time, in units of M: patches become stripes.
+    bool   disk_moves = false;
+    double disk_time  = 0.0;
+    DiskFlow disk_flow = DiskFlow::WIND;
+    // Radio palette: hot, optically thin gas at millimetre wavelengths. Emissivity
+    // (r/r_in)^-radio_p with spectrum nu^-radio_alpha, so a ray gathers
+    // g^(3+alpha) at each crossing, and the crossings add up.
+    double radio_p     = 6.0;
+    double radio_alpha = 1.0;
     double interstellar_inner_taper_scale     = 0.15; // Gaussian rise from inner edge: σ = scale * r_in
     // General radial ring taper: multiplies intensity by exp(-|r-r0|/sigma) [all palettes]
     bool   radial_ring_taper          = false;

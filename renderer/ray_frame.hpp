@@ -20,6 +20,7 @@ struct RayCamera {
     // It is the velocity in the picture: the rays run forwards in time from the
     // camera, a time-reversed world in which the camera and the disk move the other way.
     double velocity[3]{};
+    double roll = 0;   // radians: the picture turned anticlockwise
 
     KT_FRAME_INLINE static bool finite_value(double x) {
 #ifdef KT_USE_KOKKOS
@@ -41,6 +42,11 @@ struct RayCamera {
         const int span = (width > 1) ? (width - 1) : 1;
         alpha = fov_h * (x - 0.5*(width-1))  / span;
         beta  = fov_h * (0.5*(height-1) - y) / span;
+        if (roll != 0) {
+            const double c = ::cos(roll), s = ::sin(roll), a = alpha;
+            alpha = c*a + s*beta;
+            beta  = c*beta - s*a;
+        }
     }
 
     /// Frequency the camera sees over that of the static observer, at a pixel.

@@ -541,6 +541,24 @@ quindi luce e contrasto non pulsano; la turbolenza è moltiplicata per √2 per 
 all'inizio (anche per le immagini singole): con `wind` è quante righe si vedono. Le righe
 del disco delle visualizzazioni NASA hanno la stessa origine, la rotazione differenziale.
 
+**Trama del disco del buco nero** (`--disk-flow`, `--disk-time`): gli stessi tre modi per le
+palette con una trama (Interstellar, NASA, Radio). La trama al tempo t è quella iniziale
+girata di Ω(r) t, con Ω = 1/(r^{3/2} + σa) delle orbite di Kerr; carica e Λ vi sono
+trascurate. Nell'immagine un disco con σ = +1 si muove verso −φ, perché i raggi partono
+dalla camera in avanti nel tempo: è il verso per cui il lato che si avvicina è quello
+spostato verso il blu (`kerrtrace.radio_disk`). La vecchia `--disk-interstellar-time` usa
+invece una Ω0 (r/r_in)^{-3/2} scelta a mano e il verso opposto: resta solo per riprodurre
+le immagini di prima.
+
+**Luce radio** (`--disk-radio`): gas caldo otticamente sottile su un piano, con emissività
+r^{−p} ν^{−α}. Lungo un raggio I_ν/ν³ è invariante, quindi ogni attraversamento porta
+g^{3+α} (r/r_in)^{−p} (p = 6 e α = 1 predefiniti, scelti sul confronto con M87*); i primi due
+attraversamenti si sommano e il cielo dietro non è attenuato. Mancano lo spessore del
+disco, l'assorbimento, il cammino più lungo dei raggi radenti e gli attraversamenti dal
+terzo in poi. La trama è lognormale con media circa 1. `--beam B` sfoca la luce, prima
+della curva di tono, con una gaussiana larga B a metà altezza, B/r_obs radianti: per
+M87* (1 M ≈ 3,75 µas) i 20 µas dell'EHT sono 5,3 M.
+
 Restano fuori il ritardo della luce nella trama dei dischi (ogni punto è visto
 all'istante della camera) e la precessione dei dischi inclinati. Senza l'opzione nulla
 cambia: dischi a 1 M al secondo, cielo B fermo, camera senza velocità propria.

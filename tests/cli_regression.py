@@ -116,6 +116,12 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
             (['--disk-edge', '.7'], False, "a black hole's rims wider than the disk are refused"),
             (['--disk-edge', 'nan'], False, 'a rim that is not a number is refused'),
             (['--disk-temperature', '300'], False, 'a temperature below the colour ramp is refused'),
+            (['--disk-radio', '--disk-time', '100', '--beam', '5', '--camera-roll', '108'], True, 'the radio disk is accepted'),
+            (['--disk-interstellar', '--disk-flow', 'renew'], True, "the black hole's texture can be renewed"),
+            (['--disk-time', '100'], False, 'a disk without a texture has none to carry'),
+            (['--disk-radio', '--bundles'], False, 'the radio disk is refused with bundles'),
+            (['--disk-radio', '--beam', '-1'], False, 'a negative beam is refused'),
+            (['--wormhole', '--disk-time', '100'], False, "the black hole's texture is refused on a wormhole"),
             (['--disk-edge', '.25', '--bundles'], False, 'fading rims are refused with bundles'),
             (['--wormhole', '--disk-edge', '.25'], False, "the black hole's rims are refused on a wormhole")):
         run = subprocess.run([*hole, *extra], capture_output=True, text=True, timeout=60)
