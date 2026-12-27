@@ -35,6 +35,10 @@
             (click)="postProcessTab='navigate'">
       <mat-icon>360</mat-icon>Naviga
     </button>
+    <button class="tab-btn" [class.active]="postProcessTab==='verify'"
+            (click)="postProcessTab='verify'">
+      <mat-icon>fact_check</mat-icon>Verifica
+    </button>
   </div>
 
   <div class="grid">
@@ -1228,6 +1232,40 @@
     </div>
 
     <!-- ══════════════════════════════════════════════════════ -->
+    <!--  LEFT — Physics checks                                 -->
+    <!-- ══════════════════════════════════════════════════════ -->
+    <div *ngIf="postProcessTab === 'verify'">
+      <div class="panel" style="margin-bottom:14px">
+        <h2>Verifica fisica</h2>
+        <div class="section-hint" style="margin:0 0 12px">
+          Confronta i raggi calcolati su questo computer con risultati noti della relatività generale. Dura pochi secondi.
+        </div>
+        <div class="scene-picker" role="group" aria-label="Programma da verificare" *ngIf="(info?.backends?.length ?? 0) > 1">
+          <button *ngFor="let b of info?.backends" class="backend-btn" type="button"
+                  [class.active]="verifyBackend === b" [attr.aria-pressed]="verifyBackend === b"
+                  (click)="verifyBackend = b">{{ b === 'cpu' ? 'CPU' : b === 'metal' ? 'CPU e Metal' : 'CUDA (raggi su CPU)' }}</button>
+        </div>
+        <button class="action-btn primary" style="margin-top:12px" type="button" [disabled]="verifying()" (click)="runVerify()">
+          {{ verifying() ? 'Verifica in corso…' : 'Avvia la verifica' }}
+        </button>
+        <div class="job-warn" *ngIf="verifyError()">{{ verifyError() }}</div>
+      </div>
+      <div class="panel" *ngIf="verifyReport() as report">
+        <h2>Esito</h2>
+        <div class="verify-verdict" [class.fail]="!report.passed">
+          {{ report.passed ? 'Tutte le prove superate' : 'Alcune prove non superate' }}
+        </div>
+        <div class="section-hint">
+          {{ verifyCounts().pass }} superate, {{ verifyCounts().fail }} non superate<ng-container *ngIf="verifyCounts().skipped">,
+          {{ verifyCounts().skipped }} non eseguite</ng-container> in {{ report.seconds | number:'1.1-1' }} s<br>
+          Versione {{ report.version }} ({{ report.source_rev }})<br>
+          {{ report.machine?.cpu }} · {{ report.machine?.system }}
+        </div>
+        <button class="backend-btn" type="button" style="margin-top:12px" (click)="downloadVerify()">Scarica il rapporto</button>
+      </div>
+    </div>
+
+    <!-- ══════════════════════════════════════════════════════ -->
     <!--  LEFT — Navigate panel                                 -->
     <!-- ══════════════════════════════════════════════════════ -->
     <div *ngIf="postProcessTab === 'navigate'">
@@ -1338,7 +1376,7 @@
     <div class="right-col">
 
       <!-- Queue / jobs -->
-      <div class="panel" *ngIf="postProcessTab !== 'navigate'" style="margin-bottom:14px">
+      <div class="panel" *ngIf="postProcessTab !== 'navigate' && postProcessTab !== 'verify'" style="margin-bottom:14px">
         <div class="gallery-header">
           <h2 style="margin:0">Coda dei render</h2>
           <button class="action-btn danger" style="padding:0 8px;height:28px"
@@ -1408,6 +1446,36 @@
         </div>
       </div>
 
+      <!-- Physics checks -->
+      <div class="panel" *ngIf="postProcessTab === 'verify'">
+        <h2>Risultati</h2>
+        <mat-progress-bar *ngIf="verifying()" mode="indeterminate"></mat-progress-bar>
+        <div class="section-hint" *ngIf="!verifying() && !verifyReport()">
+          Avvia la verifica per vedere, prova per prova, il valore calcolato, quello atteso e la fonte.
+        </div>
+        <section class="verify-group" *ngFor="let group of verifyGroups()">
+          <h3 *ngIf="group.title">{{ group.title }}</h3>
+          <div class="section-hint">{{ group.hint }} <span class="verify-source">Fonte: {{ verifyText(group.reference) }}</span></div>
+          <div class="verify-scroll">
+            <table class="verify-table">
+              <thead><tr><th>Caso</th><th>Esito</th><th>Calcolato</th><th>Atteso</th><th>Scarto</th><th>Limite</th></tr></thead>
+              <tbody>
+                <tr *ngFor="let c of group.checks">
+                  <td>{{ verifyText(c.scene) }}</td>
+                  <td [class]="'verify-' + c.status" [title]="c.note">
+                    {{ c.status === 'pass' ? 'Superata' : c.status === 'fail' ? 'Non superata' : 'Non eseguita' }}
+                  </td>
+                  <td>{{ verifyNumber(c.measured) }} {{ c.measured === null ? '' : c.unit === 'deg' ? '°' : c.unit }}</td>
+                  <td>{{ verifyNumber(c.expected) }}</td>
+                  <td>{{ verifyNumber(c.error) }}</td>
+                  <td>{{ verifyNumber(c.tolerance) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
       <!-- Navigate viewport (shown instead of render viewer in navigate mode) -->
       <div *ngIf="postProcessTab === 'navigate'">
         <div style="position:relative;cursor:grab;user-select:none;border-radius:4px;overflow:hidden;margin-bottom:8px"
@@ -1435,7 +1503,7 @@
       </div>
 
       <!-- Render viewer (hidden in navigate mode) -->
-      <ng-container *ngIf="postProcessTab !== 'navigate'">
+      <ng-container *ngIf="postProcessTab !== 'navigate' && postProcessTab !== 'verify'">
       <div class="render-toolbar">
         <button class="backend-btn"
                 [class.active]="compareMode"
@@ -1528,7 +1596,7 @@
       </ng-container><!-- /ngIf postProcessTab !== navigate -->
 
       <!-- Gallery -->
-      <div class="panel" *ngIf="postProcessTab !== 'navigate'" style="margin-top:14px">
+      <div class="panel" *ngIf="postProcessTab !== 'navigate' && postProcessTab !== 'verify'" style="margin-top:14px">
         <div class="gallery-header">
           <h2 style="margin:0">Archivio dei render</h2>
           <button class="action-btn danger" style="padding:0 8px;height:28px"

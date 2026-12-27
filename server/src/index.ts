@@ -4,9 +4,10 @@ import http from 'node:http';
 import WebSocket from 'ws';
 import path from 'node:path';
 import fs from 'node:fs';
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import os from 'node:os';
+import { execFile, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { MANIFEST, discoverBinaries, pickBinary, newestSourceMtime } from '../binaries';
-import type { ApiInfo, ApiStatus, EnqueueResponse, RenderParams, QueueJobState, QueueStateResponse, WsMessage } from '../../shared/api-contract';
+import type { ApiInfo, ApiStatus, EnqueueResponse, RenderParams, QueueJobState, QueueStateResponse, VerifyReport, WsMessage } from '../../shared/api-contract';
 
 type JobInput = Pick<QueueJobState, 'kind' | 'resolution' | 'chart' | 'backend'> & {
   args: string[];
@@ -1635,6 +1636,31 @@ app.post('/api/render', (req, res) => {
     queuePosition,
     args,
   } satisfies EnqueueResponse);
+});
+
+// ── POST /api/verify ─────────────────────────────────────────
+// Physics checks of the renderer itself: a few seconds, outside the render queue.
+let verifyRunning = false;
+app.post('/api/verify', (req, res) => {
+  const wanted = String(req.body?.backend || 'cpu');
+  if (!availableBackends().includes(wanted)) {
+    return res.status(400).json({ error: `Backend ${wanted} not available` });
+  }
+  if (verifyRunning) return res.status(409).json({ error: 'Checks already running' });
+  verifyRunning = true;
+  execFile(resolveBinary(wanted)!, ['--verify-json', '-'], { cwd: ROOT, timeout: 300_000, maxBuffer: 1 << 24 },
+    (error, stdout) => {
+      verifyRunning = false;
+      // Exit code 1 also means "a check failed": the report then says which.
+      let report: VerifyReport;
+      try { report = JSON.parse(stdout); }
+      catch { return res.status(500).json({ error: `Checks did not finish${error ? `: ${error.message}` : ''}` }); }
+      report.machine = {
+        backend: wanted, cpu: os.cpus()[0]?.model.trim() || os.arch(),
+        system: `${os.type()} ${os.release()} ${os.arch()}`, date: nowIso(),
+      };
+      res.json(report);
+    });
 });
 
 // ── POST /api/cancel ─────────────────────────────────────────

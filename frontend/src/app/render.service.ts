@@ -1,7 +1,7 @@
 import type {
   ApiInfo, ApiStatus, ColorizeParams, EnqueueResponse, GeoFile, NavBakeMeta,
   QueueStateResponse, RenderFile, RenderHistoryPage, RenderHistoryQuery,
-  RenderParams, WsMessage
+  RenderParams, VerifyReport, WsMessage
 } from '../../../shared/api-contract';
 export type * from '../../../shared/api-contract';
 import { Injectable } from '@angular/core';
@@ -66,6 +66,10 @@ export class RenderService {
       params = params.set(k, s);
     });
     return this.http.get<RenderHistoryPage>('/api/renders', { params });
+  }
+
+  verify(backend: string) {
+    return this.http.post<VerifyReport>('/api/verify', { backend });
   }
 
   startRender(params: RenderParams) {

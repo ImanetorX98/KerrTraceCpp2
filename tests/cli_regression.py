@@ -1,4 +1,5 @@
 """Regression checks on the production binary, with temporary outputs only."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -119,6 +120,14 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
             (['--wormhole', '--disk-edge', '.25'], False, "the black hole's rims are refused on a wormhole")):
         run = subprocess.run([*hole, *extra], capture_output=True, text=True, timeout=60)
         check((run.returncode == 0) == good, what)
+    # The physics checks themselves are kerrtrace.verify: here only the command.
+    report = root / 'verify.json'
+    run = subprocess.run([binary, '--verify', '--verify-json', str(report)], capture_output=True, text=True, timeout=120)
+    checks = json.loads(report.read_text()) if report.exists() else {}
+    check(run.returncode == 0 and checks.get('passed') is True and len(checks['checks']) > 30,
+          '--verify passes and writes its report')
+    run = subprocess.run([binary, '--verify', '--a', '.5'], capture_output=True, text=True, timeout=60)
+    check(run.returncode != 0, '--verify refuses the options of a render')
     # A path through the throat: the animation is the still of a carried camera,
     # and without --frames its length is the path's.
     route = root / 'route.path'

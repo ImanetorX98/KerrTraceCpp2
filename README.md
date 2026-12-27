@@ -132,6 +132,22 @@ The suite checks the physics, the CLI and file formats, and on macOS the Metal
 kernels against the CPU. Metal tests report **Skipped** where no usable GPU is
 available (virtual machines, CI). More in [Tests](#tests).
 
+The program can also check itself, without the test suite. In about ten seconds
+
+```bash
+./build/kerr_tracer --verify
+```
+
+compares the rays it traces with known results: the shadow of a black hole
+(at rest, charged, with a cosmological constant, spinning), the last stable
+orbit, the bending of light, where rays land on the disk and with what frequency
+shift, the constants of motion, a wormhole's mouth and, with Metal, the GPU
+against the CPU. Each line gives the value found, the value expected, the limit
+and the source. `--verify-json FILE` saves the report (`-` prints only that);
+the exit code is 0 if every check passes. The web UI runs the same command in
+its **Verifica** tab. These are checks of the geometry, not of speed or of how
+realistic the disk's light is.
+
 ### Build options
 
 Pass them to the first `cmake` command as `-DNAME=VALUE`. Change options in a
