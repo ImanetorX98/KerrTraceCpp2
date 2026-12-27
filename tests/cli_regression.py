@@ -175,6 +175,11 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
     run, frames2 = scaled('scaled', *still, '--time-scale', '2')
     check(run.returncode == 0 and frames2[0] == frames[0] and frames2[1] != frames2[0],
           "with a time scale the spin turns the sky of B")
+    gas = ('--wh-disk-a', 'interstellar', '1.5', '6', '3', '1', '6500', '.3', '32', '128', '.5', '1', *still,
+           '--time-scale', '40')
+    flows = [scaled('flow' + flow, *gas, '--wh-disk-flow', flow)[1] for flow in ('renew', 'rigid', 'wind')]
+    check(len({tuple(f) for f in flows}) == 3 and scaled('flow', *gas)[1] == flows[0],
+          "the three disk flows differ, and a time scale renews the texture")
     slow = root / 'slow.path'
     slow.write_text('t r\n0 12\n2 4\n')
     run, _ = scaled('fast', '--camera-path', str(slow), '--time-scale', '1')
@@ -209,6 +214,8 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
             (['--anim', '--motion-blur', '0'], 'motion blur without instants is refused'),
             (['--anim', '--custom-res', '7680', '4320'], 'a video above 4K is refused'),
             (['--custom-res', '20000', '10'], 'an image wider than 16K is refused'),
+            (['--wormhole', '--anim', '--wh-disk-flow', 'boil'], 'an unknown disk flow is refused'),
+            (['--wormhole', '--wh-disk-flow', 'renew'], 'a disk flow for a still is refused'),
             (['--time-scale', '5'], 'a time scale for a still is refused'),
             (['--anim', '--time-scale', '0'], 'a time scale of zero is refused'),
             (['--wormhole', '--camera-path', str(route), '--time-scale', '50', '--camera-top-speed', '.5'],

@@ -133,6 +133,7 @@ static int run_cli(int argc, char** argv) {
     double camera_beta[3]{}, camera_top_speed=0;
     int blur_samples=0;       // --motion-blur; 0: not given
     bool blur_auto=false;     // --motion-blur auto: blur_samples chosen frame by frame
+    std::optional<DiskFlow> disk_flow;   // --wh-disk-flow
     double time_scale=0;      // --time-scale, units of M per second of film; 0: not given
     double shutter=-1;        // --shutter, in frames
     std::string arg_out_dir;   // --out-dir
@@ -481,6 +482,14 @@ static int run_cli(int argc, char** argv) {
                 throw std::invalid_argument("Expected --camera-top-speed <fraction of c, 0 to 0.99>");
             continue;
         }
+        if (arg=="--wh-disk-flow") {
+            const std::string flow = ++i<argc ? argv[i] : "";
+            if      (flow=="wind")  disk_flow=DiskFlow::WIND;
+            else if (flow=="renew") disk_flow=DiskFlow::RENEW;
+            else if (flow=="rigid") disk_flow=DiskFlow::RIGID;
+            else throw std::invalid_argument("Expected --wh-disk-flow wind, renew or rigid");
+            continue;
+        }
         if (arg=="--time-scale") {
             const std::string token = ++i<argc ? argv[i] : "";
             size_t used=0;
@@ -661,6 +670,10 @@ static int run_cli(int argc, char** argv) {
     if (wh_carried && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-camera requires --wormhole");
     const bool camera_moves = camera_top_speed>0 || camera_beta[0]!=0 || camera_beta[1]!=0 || camera_beta[2]!=0;
+    if (disk_flow && (arg_spacetime!=Spacetime::DNEG_WORMHOLE || !anim_mode))
+        throw std::invalid_argument("--wh-disk-flow is for animations of a --wormhole");
+    // The physical clock runs long enough to wind the texture up into threads.
+    for (auto& d : wh_disks) d.flow=disk_flow.value_or(time_scale>0 ? DiskFlow::RENEW : DiskFlow::WIND);
     if (time_scale>0 && !anim_mode)
         throw std::invalid_argument("--time-scale is for animations: --anim or --camera-path");
     if (time_scale>0 && camera_moves)

@@ -505,6 +505,16 @@ unità di M del tempo coordinato t. Vale per tutto:
   φ(t) = φ_percorso + ∫ω dt, lo stesso osservatore a cui si riferisce β. A φ fisso per A la
   camera, lontana in B, supererebbe la luce fra le stelle di B; così lì è ferma.
 
+**Trama dei dischi** (`--wh-disk-flow`): la rotazione differenziale stira le macchie in fili
+sempre più sottili, mentre in un disco vero la turbolenza ne crea di nuove. `wind` lascia
+avvolgere la trama (predefinito senza `--time-scale`). `rigid` la gira tutta alla Ω del
+raggio √(r_in r_out): niente fili, ma il gas non scorre alla sua velocità. `renew`
+(predefinito con `--time-scale`) media tre copie sfasate di un terzo di vita: ognuna si
+stira con la Ω vera per un giro del bordo interno, è intera a metà vita e viene sostituita
+quando il suo peso (1 + cos)/3 è zero. La somma dei pesi è 1 e quella dei quadrati 1/2,
+quindi luce e contrasto non pulsano; la turbolenza è moltiplicata per √2 per compensare.
+È un modello della resa, non della turbolenza.
+
 Restano fuori il ritardo della luce nella trama dei dischi (ogni punto è visto
 all'istante della camera) e la precessione dei dischi inclinati. Senza l'opzione nulla
 cambia: dischi a 1 M al secondo, cielo B fermo, camera senza velocità propria.
