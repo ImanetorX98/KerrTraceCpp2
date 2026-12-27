@@ -7,6 +7,7 @@
 #include "provenance.hpp"
 #include "camera_path.hpp"
 #include "motion_blur.hpp"
+#include "film_clock.hpp"
 #include <numeric>
 #include "../tools/kgeo_npy.hpp"
 
@@ -132,6 +133,7 @@ static int run_cli(int argc, char** argv) {
     double camera_beta[3]{}, camera_top_speed=0;
     int blur_samples=0;       // --motion-blur; 0: not given
     bool blur_auto=false;     // --motion-blur auto: blur_samples chosen frame by frame
+    double time_scale=0;      // --time-scale, units of M per second of film; 0: not given
     double shutter=-1;        // --shutter, in frames
     std::string arg_out_dir;   // --out-dir
 
@@ -479,6 +481,14 @@ static int run_cli(int argc, char** argv) {
                 throw std::invalid_argument("Expected --camera-top-speed <fraction of c, 0 to 0.99>");
             continue;
         }
+        if (arg=="--time-scale") {
+            const std::string token = ++i<argc ? argv[i] : "";
+            size_t used=0;
+            try { time_scale=std::stod(token,&used); } catch (const std::exception&) { used=0; }
+            if (used==0 || used!=token.size() || !(time_scale>0 && time_scale<=1e9))
+                throw std::invalid_argument("Expected --time-scale <units of M per second of film, above 0>");
+            continue;
+        }
         if (arg=="--motion-blur" || arg=="--shutter") {
             const bool samples = arg=="--motion-blur";
             const std::string token = ++i<argc ? argv[i] : "";
@@ -651,7 +661,11 @@ static int run_cli(int argc, char** argv) {
     if (wh_carried && arg_spacetime!=Spacetime::DNEG_WORMHOLE)
         throw std::invalid_argument("--wh-camera requires --wormhole");
     const bool camera_moves = camera_top_speed>0 || camera_beta[0]!=0 || camera_beta[1]!=0 || camera_beta[2]!=0;
-    if (camera_moves && int_ctl.kokkos_rays)
+    if (time_scale>0 && !anim_mode)
+        throw std::invalid_argument("--time-scale is for animations: --anim or --camera-path");
+    if (time_scale>0 && camera_moves)
+        throw std::invalid_argument("--time-scale sets the camera's speed: leave out --camera-top-speed and --camera-velocity");
+    if ((camera_moves || time_scale>0) && int_ctl.kokkos_rays)
         throw std::invalid_argument("A moving camera does not work with --kokkos-rays");
     if (camera_moves && arg_spacetime==Spacetime::DNEG_WORMHOLE
         && (geo_only || !geo_file.empty() || !npy_prefix.empty()))
@@ -1141,31 +1155,43 @@ static int run_cli(int argc, char** argv) {
     double disk_out_start = resolve(anim_disk_out_start, arg_disk_out);
     double disk_out_end   = resolve(anim_disk_out_end,   arg_disk_out);
 
-    // Velocity along the path at a phase of the film, per unit phase, measured by
-    // the local observers at rest; --camera-top-speed says what the fastest point is.
-    const auto path_velocity=[&](double phase) {
-        const double h=1e-4, p0=std::max(0.0,phase-h), p1=std::min(1.0,phase+h);
-        const auto at=[&](double p) { return path->at(anim_ease?smooth_step(p):p); };
-        const auto a=at(p0), b=at(p1), here=at(phase);
-        const double r=here[CameraPath::R], theta=here[CameraPath::THETA]*M_PI/180;
-        double scale[3];   // proper length per unit of r, theta and phi
-        if (arg_spacetime==Spacetime::DNEG_WORMHOLE) {
-            const DnegParams shape{arg_wh_rho,arg_wh_a,arg_wh_M,wh_teo,wh_spin,wh_spherical,wh_mass};
-            double areal=dneg_profile(r,shape).r;
-            if (wh_teo) { areal=teo_profile(r,arg_wh_rho).r; areal*=teo_fields(areal,theta,shape).N; }
-            scale[0]=1; scale[1]=areal; scale[2]=areal*std::sin(theta);
+    const auto lerp_phase=[&](double phase){ return anim_ease?smooth_step(phase):phase; };
+    // The scene at a phase of the film, but for its clock and the camera's velocity.
+    const auto scene_at=[&](double phase) {
+        const double t=lerp_phase(phase);
+        FrameParams fp = base_frame;
+        fp.a        = a_start       +(a_end       -a_start)       *t;
+        fp.disk_out = (disk_out_start+(disk_out_end-disk_out_start)*t)*M_bh;
+        if (path) {
+            const auto pose = path->at(t);
+            fp.r_obs = pose[CameraPath::R]*M_bh;
+            fp.theta = pose[CameraPath::THETA];
+            fp.phi   = pose[CameraPath::PHI];
+            fp.fov   = pose[CameraPath::FOV];
+            fp.wh_look_deg = pose[CameraPath::LOOK];
         } else {
-            const double spin=a_start+(a_end-a_start)*(anim_ease?smooth_step(phase):phase);
-            double g[4][4];
-            KNdSMetric(M_bh,spin,Q_bh,Lam,arg_disk_sense).covariant_BL(r*M_bh,theta,g);
-            if (!(g[0][0]<0)) throw std::invalid_argument("--camera-top-speed: the path enters the ergosphere, where no observer is at rest");
-            scale[0]=std::sqrt(g[1][1])*M_bh; scale[1]=std::sqrt(g[2][2]);
-            scale[2]=std::sqrt(g[3][3]-g[0][3]*g[0][3]/g[0][0]);
+            fp.theta = theta_start+(theta_end-theta_start)*t;
+            fp.r_obs = (r_start+(r_end-r_start)*t)*M_bh;
+            fp.phi   = (anim_orbits!=0.0)
+                     ? phi_start+360.0*anim_orbits*phase
+                     : lerp_angle(phi_start,phi_end,t);
         }
-        const double radians=M_PI/180;
-        return std::array<double,3>{(b[CameraPath::R]-a[CameraPath::R])*scale[0]/(p1-p0),
-                                    (b[CameraPath::THETA]-a[CameraPath::THETA])*radians*scale[1]/(p1-p0),
-                                    (b[CameraPath::PHI]-a[CameraPath::PHI])*radians*scale[2]/(p1-p0)};
+        return fp;
+    };
+    // How fast r, theta and phi change at a phase of the film, per unit phase.
+    const auto pose_rate=[&](double phase) {
+        const double h=1e-4, p0=std::max(0.0,phase-h), p1=std::min(1.0,phase+h);
+        const FrameParams a=scene_at(p0), b=scene_at(p1);
+        return std::array<double,3>{(b.r_obs-a.r_obs)/(p1-p0), (b.theta-a.theta)*(M_PI/180)/(p1-p0),
+                                    (b.phi-a.phi)*(M_PI/180)/(p1-p0)};
+    };
+    // --camera-top-speed: the velocity along the path in local lengths per unit phase,
+    // scaled so that the fastest point has the speed asked for.
+    const auto path_velocity=[&](double phase) {
+        CameraRest rest(scene_at(phase),M_bh,Q_bh,Lam);
+        if (!rest.exists) throw std::invalid_argument("--camera-top-speed: the path enters the ergosphere, where no observer is at rest");
+        rest.lapse=1; rest.shift=0;
+        return rest.velocity(pose_rate(phase));
     };
     double speed_scale=0;
     if (camera_top_speed>0) {
@@ -1175,6 +1201,42 @@ static int run_cli(int argc, char** argv) {
             top=std::max(top,std::sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]));
         }
         if (top>0) speed_scale=camera_top_speed/top;
+    }
+    // --time-scale: the film's length in units of M, and the camera's true velocity.
+    const double film_seconds=double(anim_frames-1)/std::max(1,anim_fps);
+    FilmClock clock;
+    double clock_top=0;
+    const auto clock_velocity=[&](double phase,double scale) {
+        auto rate=pose_rate(phase);
+        for (double& v : rate) v = film_seconds>0 ? v/(film_seconds*scale) : 0;
+        const CameraRest rest(scene_at(phase),M_bh,Q_bh,Lam);
+        const auto v=rest.velocity(rate);
+        // Behind the static limit nothing is at rest: no speed is slow enough.
+        if (!rest.exists && (rate[0]!=0 || rate[1]!=0 || rate[2]!=0))
+            throw std::invalid_argument("--time-scale: the camera enters the ergosphere, where no observer is at rest");
+        return v;
+    };
+    if (time_scale>0) {
+        const auto top_speed=[&](double scale) {
+            double top=0;
+            for (int k=0;k<=2000;++k) {
+                const auto v=clock_velocity(k/2000.0,scale);
+                const double speed=std::hypot(v[0],v[1],v[2]);
+                top=std::max(top,std::isfinite(speed) ? speed : 1e9);
+            }
+            return top;
+        };
+        clock_top=top_speed(time_scale);
+        if (clock_top>0.99) {
+            double enough=time_scale;
+            for (double top=clock_top;top>0.99;top=top_speed(enough)) enough*=std::clamp(top/0.99,1.001,1e6);
+            std::ostringstream what;
+            what<<std::setprecision(3)<<"--time-scale "<<time_scale<<": the camera would move at "<<clock_top
+                <<" times the speed of light; it needs at least "<<std::ceil(enough*10)/10
+                <<" (about "<<std::ceil(enough*2)<<" for half the speed of light)";
+            throw std::invalid_argument(what.str());
+        }
+        clock=FilmClock(film_seconds*time_scale,scene_at);
     }
 
     std::ostringstream tag_ss;
@@ -1187,6 +1249,7 @@ static int run_cli(int argc, char** argv) {
     if (a_start!=a_end)              tag_ss<<"_a"<<a_start<<"-"<<a_end;
     tag_ss<<"_"<<mode_backend_tag;
     tag_ss<<"_"<<anim_frames<<"f"<<anim_fps<<"fps";
+    if (time_scale>0)                tag_ss<<"_"<<time_scale<<"Mps";
     if (blur_auto)                   tag_ss<<"_blurauto";
     else if (blur_samples>1)         tag_ss<<"_blur"<<blur_samples;
     std::string anim_tag=tag_ss.str();
@@ -1212,7 +1275,14 @@ static int run_cli(int argc, char** argv) {
     std::cout<<"  a:      "<<a_start<<" → "<<a_end<<"\n"
              <<"  exp="<<cp.exposure<<" γ="<<cp.gamma<<" T×="<<cp.temp_scale<<" diskB×="<<cp.disk_brightness
              <<" doppler="<<(cp.doppler_enabled?"on":"off")<<"\n"
-             <<"  output: "<<output_file<<"\n\n";
+             <<"  output: "<<output_file<<"\n";
+    if (time_scale>0) {
+        std::cout<<"  time:   1 s = "<<time_scale<<" M, film = "<<film_seconds*time_scale
+                 <<" M; fastest camera "<<std::setprecision(3)<<clock_top<<"c";
+        if (clock.far_b!=0) std::cout<<"; the stars of B turn "<<std::fabs(clock.far_b)*film_seconds*time_scale/(2*M_PI)<<" times";
+        std::cout<<std::setprecision(6)<<"\n";
+    }
+    std::cout<<"\n";
 
     double t_total=get_time();
     int rendered=0, skipped=0;
@@ -1221,31 +1291,17 @@ static int run_cli(int argc, char** argv) {
     // --motion-blur opens before a frame and closes after it.
     const auto frame_at=[&](double frame) {
         const double phase=(anim_frames==1)?0.0:std::clamp(frame/(anim_frames-1),0.0,1.0);
-        const double t=anim_ease?smooth_step(phase):phase;
-
-        FrameParams fp = base_frame;
-        fp.a        = a_start       +(a_end       -a_start)       *t;
-        fp.disk_out = (disk_out_start+(disk_out_end-disk_out_start)*t)*M_bh;
-        if (path) {
-            const auto pose = path->at(t);
-            fp.r_obs = pose[CameraPath::R]*M_bh;
-            fp.theta = pose[CameraPath::THETA];
-            fp.phi   = pose[CameraPath::PHI];
-            fp.fov   = pose[CameraPath::FOV];
-            fp.wh_look_deg = pose[CameraPath::LOOK];
-            if (speed_scale>0) {
-                const auto v=path_velocity(phase);
-                for (int k=0;k<3;++k) fp.camera_beta[k]=v[k]*speed_scale;
-            }
-        } else {
-            fp.theta = theta_start+(theta_end-theta_start)*t;
-            fp.r_obs = (r_start+(r_end-r_start)*t)*M_bh;
-            fp.phi   = (anim_orbits!=0.0)
-                     ? phi_start+360.0*anim_orbits*phase
-                     : lerp_angle(phi_start,phi_end,t);
+        FrameParams fp=scene_at(phase);
+        if (speed_scale>0) {
+            const auto v=path_velocity(phase);
+            for (int k=0;k<3;++k) fp.camera_beta[k]=v[k]*speed_scale;
         }
-
         fp.wh_time = frame/std::max(1,anim_fps);
+        if (time_scale>0) {
+            const auto v=clock_velocity(phase,time_scale);
+            std::copy_n(v.begin(),3,fp.camera_beta);
+            clock.set(fp,fp.wh_time*time_scale);
+        }
         return fp;
     };
 

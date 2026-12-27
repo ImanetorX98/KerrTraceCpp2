@@ -436,7 +436,7 @@ non l'a/M di Kerr.
 
 - **Lato B:** visto da B il wormhole gira nel verso opposto. Cielo e disco di B
   sono descritti nel riferimento fermo lontano in B, φ_B = φ − ω_B t, che coincide con
-  φ all'istante della camera (t = 0). Mentre la luce arriva dalla gola il cielo B
+  φ all'istante della camera (t = 0; nei video con `--time-scale` t scorre). Mentre la luce arriva dalla gola il cielo B
   ruota: anche uno spin piccolo lo sposta, in proporzione alla distanza.
 - **Camera:** osservatore a momento angolare nullo, come per Teo.
 - **Orbite circolari:** v² + 6J v/(r²r′) − m/r = 0 (r′ con segno, v rispetto
@@ -491,6 +491,24 @@ Con `--camera-path`, `--camera-top-speed <β>` prende la velocità dal percorso:
 punto più veloce va a β, gli altri in proporzione. È una scelta di scala, perché i
 secondi del film non sono legati alla massa. Predefinito: spento.
 
+**Tempo della scena** (`--time-scale T`, `film_clock.hpp`): un secondo di film dura T
+unità di M del tempo coordinato t. Vale per tutto:
+
+- **Dischi del wormhole:** la trama gira a Ω per t, invece che di 1 M al secondo.
+- **Cielo e disco B, con spin DNEG:** φ_B = φ − ω_B t al tempo della camera, a cui si
+  somma il giro durante il viaggio della luce. Il cielo B ruota anche a camera ferma.
+- **Camera:** β = (lunghezze locali)/(tempo proprio dell'osservatore locale) lungo il
+  percorso, quindi aberrazione e Doppler. Al wormhole dτ = N dt; al buco nero
+  dτ = √(−g_tt)·(1 − (g_tφ/g_tt) dφ/dt) dt, con il segno del mondo dell'immagine. Oltre
+  0,99 c il programma si ferma e dice la scala minima.
+- **φ della camera con spin (wormhole):** è contato rispetto allo spazio trascinato,
+  φ(t) = φ_percorso + ∫ω dt, lo stesso osservatore a cui si riferisce β. A φ fisso per A la
+  camera, lontana in B, supererebbe la luce fra le stelle di B; così lì è ferma.
+
+Restano fuori il ritardo della luce nella trama dei dischi (ogni punto è visto
+all'istante della camera) e la precessione dei dischi inclinati. Senza l'opzione nulla
+cambia: dischi a 1 M al secondo, cielo B fermo, camera senza velocità propria.
+
 **Sfocatura di movimento** (`--motion-blur N`, `--shutter F`): ogni fotogramma è la media
 di N istanti distribuiti su F fotogrammi (0,5 di default) attorno al suo tempo; camera,
 velocità, spin e dischi del wormhole sono ricalcolati a ogni istante. La media è in luce
@@ -505,8 +523,8 @@ fra 8 e 256. Lo spostamento (`camera_sweep.hpp`) è il più lungo fra quelli di 
 cielo, che si muove solo se la camera gira (orbita, sguardo, campo visivo, aberrazione), e
 ciò che dista quanto il raggio areale della camera, che risente anche del suo spostamento.
 La deflessione della luce non è seguita: una rotazione muove rigidamente anche l'immagine
-deviata, per il resto è una stima. Non contano il moto dei dischi e le variazioni di spin:
-con la camera ferma N è 8. Il minimo serve ai bordi. Nell'attraversamento della gola, a
+deviata, per il resto è una stima. Dei dischi del wormhole conta la velocità al bordo
+interno, del cielo oltre la gola il giro dovuto allo spin. Con la scena ferma N è 8. Il minimo serve ai bordi. Nell'attraversamento della gola, a
 960 × 540, sotto un istante per pixel le stelle tornano file di punti.
 
 Per il buco nero l'osservatore di riferimento è quello statico, come per il resto

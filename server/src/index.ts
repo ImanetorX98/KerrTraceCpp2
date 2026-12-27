@@ -1322,6 +1322,7 @@ app.post('/api/render', (req, res) => {
     if (p.anim_crf)      args.push('--crf',       String(p.anim_crf));
     if (p.anim_orbits)   args.push('--orbits',    String(p.anim_orbits));
     if (p.anim_ease)     args.push('--ease');
+    if (Number(p.anim_time_scale) > 0) args.push('--time-scale', String(Number(p.anim_time_scale)));
     if (p.anim_theta_start !== undefined) args.push('--theta-start',    String(p.anim_theta_start));
     if (p.anim_theta_end   !== undefined) args.push('--theta-end',      String(p.anim_theta_end));
     if (p.anim_phi_start   !== undefined) args.push('--phi-start',      String(p.anim_phi_start));

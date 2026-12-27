@@ -163,6 +163,25 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
     check(run.returncode == 0 and len(counts) == 1
           and [p.read_bytes() for p in sorted(folder.glob('*.png'))][1] == orbit('same', '--motion-blur', *counts)[1],
           'automatic motion blur is the blur with the number of instants it reports')
+    # --time-scale: B's sky turns before a still camera, and nothing outruns light.
+    def scaled(name, *extra):
+        folder = root / name
+        run = subprocess.run([*wormhole, '--no-encode', '--fps', '1', '--wh-spin', '.05', '--bg', str(chart),
+                              '--frames-dir', str(folder), *extra], capture_output=True, text=True, timeout=60)
+        return run, [p.read_bytes() for p in sorted(folder.glob('*.png'))]
+    still = ('--anim', '--frames', '2', '--r-obs', '5')
+    run, frames = scaled('unscaled', *still)
+    check(run.returncode == 0 and frames[0] == frames[1], 'without a time scale the skies stand still')
+    run, frames2 = scaled('scaled', *still, '--time-scale', '2')
+    check(run.returncode == 0 and frames2[0] == frames[0] and frames2[1] != frames2[0],
+          "with a time scale the spin turns the sky of B")
+    slow = root / 'slow.path'
+    slow.write_text('t r\n0 12\n2 4\n')
+    run, _ = scaled('fast', '--camera-path', str(slow), '--time-scale', '1')
+    needed = re.search(r'at least ([\d.]+)', run.stderr + run.stdout)
+    check(run.returncode != 0 and bool(needed), 'a camera faster than light is refused with the scale it needs')
+    run, _ = scaled('right', '--camera-path', str(slow), '--time-scale', needed[1] if needed else '0')
+    check(run.returncode == 0 and 'fastest camera 0.9' in run.stdout, 'the scale it asks for is enough')
     # The geometry of a moving camera carries its Doppler factor: recoloured, it is the direct render.
     sky = root / 'sky.ppm'
     sky.write_bytes(b'P6 4 2 255\n' + bytes([90, 120, 150] * 8))
@@ -190,6 +209,10 @@ with tempfile.TemporaryDirectory(prefix='kerrtrace-cli-') as directory:
             (['--anim', '--motion-blur', '0'], 'motion blur without instants is refused'),
             (['--anim', '--custom-res', '7680', '4320'], 'a video above 4K is refused'),
             (['--custom-res', '20000', '10'], 'an image wider than 16K is refused'),
+            (['--time-scale', '5'], 'a time scale for a still is refused'),
+            (['--anim', '--time-scale', '0'], 'a time scale of zero is refused'),
+            (['--wormhole', '--camera-path', str(route), '--time-scale', '50', '--camera-top-speed', '.5'],
+             'a time scale with a speed of its own is refused'),
             (['--motion-blur', 'auto'], 'automatic motion blur of a still is refused')):
         run = subprocess.run([*hole, '--no-encode', '--frames-dir', str(steps), *extra],
                              capture_output=True, text=True, timeout=60)

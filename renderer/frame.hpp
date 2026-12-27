@@ -64,7 +64,8 @@ struct FrameParams {
     WormholeDisk wh_disks[2]{};
     double wh_mass = 0;           // DNEG potential Phi = -mass/r
     double wh_mouth_b[3]{};       // deg: yaw, pitch, roll of mouth B against B's stars
-    double wh_time=0;
+    double wh_time=0;             // of the disks' texture, units of M
+    double wh_turn_b=0;           // radians: azimuth in B's own frame minus A's, at the camera's time
     bool wh_teo = false;
     bool wh_spherical = false;
     double wh_spin = 0;

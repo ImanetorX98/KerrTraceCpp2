@@ -842,6 +842,11 @@
           <num-input [(value)]="params.anim_crf" [min]="0" [max]="51" [step]="1" [decimals]="0"></num-input>
         </div>
         <div class="param-row">
+          <label matTooltip="Unità di M che passano in un secondo di film. Un solo orologio per dischi, cielo B (con lo spin ruota) e velocità della camera. 0 = spento.">Scala dei tempi</label>
+          <num-input [(value)]="params.anim_time_scale" [min]="0" [max]="100000" [step]="5" [decimals]="1"></num-input>
+        </div>
+        <div class="section-hint" *ngIf="params.anim_time_scale > 0">Un secondo di film = {{ params.anim_time_scale }} M. Se la camera supererebbe la luce, il programma si ferma e indica la scala minima.</div>
+        <div class="param-row">
           <label>Orbite φ</label>
           <num-input [(value)]="params.anim_orbits" [min]="0" [max]="10" [step]="0.25" [decimals]="2"></num-input>
         </div>

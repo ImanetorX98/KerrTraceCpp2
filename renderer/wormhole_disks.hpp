@@ -374,13 +374,19 @@ struct WormholeGpu {
                 WormholeLayers& layers, TraceResult& result) const {
         const WormholePath_C& path = paths[i];
         if (path.outcome==3) return false;
+        const double turn_b = p.drag ? start.phi_b-start.phi : 0;
         for (int k=0;k<path.hits;++k) {
             const auto& h = path.hit[k];
-            const WormholeState at{h.l,h.theta,h.phi,0,h.p_theta,start.E,start.L,h.phi};
+            const double phi = h.l<0 ? h.phi+turn_b : h.phi;   // each side's own azimuth
+            const WormholeState at{h.l,h.theta,phi,0,h.p_theta,start.E,start.L,phi};
             if (layers.shade(h.l<0,at,p)) { result = {Outcome::DISK_HIT,std::fabs(at.l),1.0}; return true; }
         }
         if (path.outcome==2) return false;
         result = {path.outcome==1 ? Outcome::ESCAPED_B : Outcome::ESCAPED, 0, 1.0, 0.0, path.theta, path.phi};
+        if (path.outcome==1 && turn_b!=0) {
+            result.phi_esc = ::fmod(path.phi+turn_b,2*M_PI);
+            if (result.phi_esc<0) result.phi_esc += 2*M_PI;
+        }
         return true;
     }
 };

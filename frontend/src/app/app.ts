@@ -172,6 +172,7 @@ export class App implements OnInit, OnDestroy {
     anim_crf: 18,
     anim_orbits: 1,
     anim_ease: true,
+    anim_time_scale: 0,
     anim_a_start: 0.5,
     anim_a_end: 0.5,
     anim_theta_start: 80,

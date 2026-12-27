@@ -299,6 +299,9 @@ Useful flags:
 - `--camera-velocity R THETA PHI` (CPU and Metal: a camera moving at this
   velocity, in units of c; aberration and Doppler) and `--camera-top-speed B` (the
   same along a `--camera-path`, whose fastest point moves at B)
+- `--time-scale T` (animations: one second of film lasts T units of M, one clock for
+  the disks, for the sky beyond a spinning wormhole, which turns, and for the camera,
+  whose speed then follows from its path; refused if it would outrun light)
 - `--motion-blur N` (animations: each frame is the mean of N instants, so it costs N
   frames; 8-16 for slow moves, more for fast ones; `auto` chooses N frame by frame from
   how far the camera's motion carries the picture, 8 to 256) and `--shutter F` (how much of a

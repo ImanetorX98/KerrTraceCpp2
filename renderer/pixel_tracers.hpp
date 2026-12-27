@@ -236,6 +236,17 @@ struct WormholePixelTracer {
     }
 };
 
+static DnegParams wormhole_params(const FrameParams& fp) {
+    // On the screen phi grows to the left (the camera and the skies are shared with
+    // the black hole), so a turn that should look anticlockwise from above, as a > 0
+    // does there, is negative here. The black hole gets this from tracing forwards
+    // in time; these rays go back. wormhole_disks.hpp turns the disks the same way.
+    const double spin = -fp.wh_spin;
+    DnegParams params{fp.wh_rho, fp.wh_a_tunnel, fp.wh_M_lens, fp.wh_teo, spin, fp.wh_spherical, fp.wh_mass};
+    if (!fp.wh_teo) params.drag = dneg_drag(params, spin);
+    return params;
+}
+
 // Builds the wormhole tracer for a frame and fills the .kgeo metadata.
 static WormholePixelTracer make_wormhole_tracer(
     int W, int H, const FrameParams& fp, const IntegratorControls& ctl,
@@ -258,15 +269,10 @@ static WormholePixelTracer make_wormhole_tracer(
             fp.theta, fp.phi, fp.r_obs
         };
     }
-    // On the screen phi grows to the left (the camera and the skies are shared with
-    // the black hole), so a turn that should look anticlockwise from above, as a > 0
-    // does there, is negative here. The black hole gets this from tracing forwards
-    // in time; these rays go back. wormhole_disks.hpp turns the disks the same way.
-    const double spin = -fp.wh_spin;
-    DnegParams params{fp.wh_rho, fp.wh_a_tunnel, fp.wh_M_lens, fp.wh_teo, spin, fp.wh_spherical, fp.wh_mass};
-    if (!fp.wh_teo) params.drag = dneg_drag(params, spin);
+    const DnegParams params = wormhole_params(fp);
     WormholeCamera camera(fp.r_obs, fp.theta, fp.phi, fp.fov, W, H, fp.wh_look_deg, fp.wh_carried);
     std::copy_n(fp.camera_beta, 3, camera.velocity);
+    camera.turn_b = fp.wh_turn_b;
     return WormholePixelTracer{
         camera,
         params,

@@ -129,6 +129,7 @@ export interface RenderParams {
   anim_crf: number;
   anim_orbits: number;
   anim_ease: boolean;
+  anim_time_scale: number;   // units of M per second of film; 0 = off
   anim_theta_start: number;
   anim_theta_end: number;
   anim_phi_start: number;
