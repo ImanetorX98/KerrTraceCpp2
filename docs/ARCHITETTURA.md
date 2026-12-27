@@ -45,6 +45,7 @@ KerrTraceCpp2/
 │   ├── palettes.hpp             649  palette del disco, profili radiali
 │   ├── frame.hpp                 54  FrameParams, Spacetime, spacetime_traits
 │   ├── provenance.hpp           117  provenienza dei .kgeo, controllo di --color-only
+│   ├── verify.hpp               532  --verify: i tracciatori contro risultati noti
 │   └── …                             trace_types, color_params, background,
 │                                     disk_physics, util, common
 ├── knds_metric.hpp              444  metrica Kerr-Newman-de Sitter, carte BL e KS
@@ -62,7 +63,7 @@ KerrTraceCpp2/
 │   ├── tracer.cu                624  kernel CUDA + launcher
 │   └── tracer.cuh                26
 │
-├── tests/                             44 test per build, tutti via ctest
+├── tests/                             45 test per build, tutti via ctest
 │   ├── core_tests.cpp           124  unità pure
 │   ├── bump_detector.cpp        324  self-test
 │   ├── spin_orientation_regression.cpp   268

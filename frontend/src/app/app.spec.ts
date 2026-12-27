@@ -49,6 +49,21 @@ describe('App', () => {
     expect(app.resolutionChoices).toEqual(['4K']);
   });
 
+  it('groups the physics checks and explains them in Italian', () => {
+    const fixture = TestBed.createComponent(App);
+    const app = fixture.componentInstance;
+    const check = { scene: 'a = 0', quantity: 'q', unit: 'M', reference: 'r', status: 'pass' as const,
+                    measured: 6, expected: 6, error: 2.1e-7, tolerance: 1e-4, note: '' };
+    app.verifyReport.set({ program: 'KerrTrace', version: '1', source_rev: 'x', passed: false, seconds: 3, checks: [
+      { ...check, id: 'isco' }, { ...check, id: 'isco', status: 'fail' }, { ...check, id: 'new_check' }] });
+    expect(app.verifyGroups().map(g => [g.title, g.checks.length])).toEqual([['Bordo interno del disco', 2], ['q', 1]]);
+    expect(app.verifyCounts()).toEqual({ pass: 2, fail: 1, skipped: 0 });
+    expect(app.verifyNumber(2.1e-7)).toBe('2.1e-7');
+    app.postProcessTab = 'verify';
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Alcune prove non superate');
+  });
+
   it('should create the app', () => {
     const fixture = TestBed.createComponent(App);
     const app = fixture.componentInstance;

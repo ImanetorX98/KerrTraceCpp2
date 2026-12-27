@@ -30,6 +30,7 @@ quando le due suite (`build/` Metal, `build_rcpu/` CPU) passano.
 | Wormhole DNEG | ✅ | potenziale, rotazione lenta e dischi; CPU, Metal e, senza rotazione né dischi, Kokkos; veloce quanto il buco nero (DOP853) |
 | Formato `.kgeo` v5 autodescrittivo con provenienza | ✅ | D2, PR #4 |
 | Gate di verifica: manifest dei binari, confronto impronte, valori golden | ✅ | D1, D3, PR #3 |
+| Verifica fisica (`--verify`, scheda «Verifica») | ✅ | i tracciatori contro formule note, sul computer di chi usa il programma; elenco in FISICA |
 | Navigazione web (server + frontend) | ✅ | |
 
 ---

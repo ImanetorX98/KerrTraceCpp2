@@ -943,6 +943,44 @@ details.more {
   line-height: 1.5;
 }
 
+@media (max-width: 480px) {
+  .tab-bar .tab-btn { padding-left: 8px; padding-right: 8px; }
+  .tab-bar .tab-btn mat-icon { display: none; }
+}
+
+// ── Physics checks ─────────────────────────────────────────────
+.verify-verdict {
+  font-size: 15px;
+  font-weight: 600;
+  color: #7ccf8a;
+
+  &.fail { color: #ef7d72; }
+}
+
+.verify-group {
+  margin-top: 16px;
+
+  h3 { margin: 0; font-size: 14px; font-weight: 600; color: $text-hi; }
+  .section-hint { color: $text-mid; font-size: 12px; }
+}
+.verify-source { overflow-wrap: anywhere; }
+.verify-scroll { overflow-x: auto; }
+
+.verify-table {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+
+  th, td { padding: 5px 8px; text-align: right; white-space: nowrap; border-bottom: 1px solid $border; }
+  th { font-weight: 500; color: $text-mid; }
+  th:first-child, td:first-child { padding-left: 0; text-align: left; white-space: normal; min-width: 150px; }
+}
+.verify-pass { color: #7ccf8a; }
+.verify-fail { color: #ef7d72; }
+.verify-skipped { color: $text-mid; }
+
 // ── Animation panel ────────────────────────────────────────────
 .anim-panel {
   border-color: #1e1e1e;

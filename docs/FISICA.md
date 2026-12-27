@@ -103,6 +103,30 @@ raggi, nessun disaccordo; uno spin sbagliato dello 0,8% nel predittore ne dà
 42–104 per inclinazione. È il benchmark esterno standard della letteratura
 (l'ombra "a D" dello spin quasi estremo).
 
+### Verifica nel programma (`--verify`)
+`renderer/verify.hpp` confronta i tracciatori con valori calcolati a parte, da
+formule chiuse o integrali in una variabile (M = 1, tolleranza predefinita, carte
+BL e KS dove esistono entrambe):
+
+| prova | valore atteso | scarto trovato |
+|---|---|---|
+| ombra statica | b = √27; con Q dalla sfera dei fotoni r = (3+√(9−8Q²))/2; con Λ b² = 27/(1−9Λ) | < 1e-6 M |
+| bordi dell'ombra, a = 0,9 | 3√r_ph ∓ a, r_ph = 2(1+cos(⅔ arccos ∓a)) | < 1e-6 M |
+| forma dell'ombra, a = 0,998 | segno di R(r) per ogni pixel (sopra) | 0 pixel su 86 400 |
+| ISCO | r² − 6r + 8a√r − 3a² = 0; con Q r³ − 6r² + 9Q²r − 4Q⁴ = 0 | 1e-15; 3e-5 con Q (scansione numerica) |
+| deviazione della luce | φ = ∫du/√(1/b² − u² + 2u³), da 1000 M e ritorno | 5e-4 gradi a b = 5,3 M |
+| punto colpito sul disco | stesso integrale, raggi con b < √27 | 1e-4 gradi |
+| redshift del disco | u^t e Ω chiusi di Bardeen-Press-Teukolsky | 4e-6 |
+| Carter, H = 0, p_φ (solo KS) | costanti lungo il raggio | 8e-7, 6e-5, 3e-7 |
+| bocca del wormhole DNEG | b = ρ | 1e-8 ρ |
+| Metal contro CPU | stesso esito, stesso raggio | 0,003% dei pixel; 4e-5 mediano |
+
+Le ultime due righe e le costanti sono controlli di coerenza o casi semplici; le
+altre dipendono da risultati esterni. `kerrtrace.verify` ripete tutto con la massa
+(o la gola) tracciata sbagliata dello 0,1%: ogni prova esterna deve fallire.
+Non coperti: raggi con Λ in KS (la carta non esiste), dischi e spin del wormhole,
+luce del disco, CUDA.
+
 ### Pipeline in radianza (`--radiance`, E2)
 Le palette calcolano la luce del disco (`disk_light_*`, intensità relativa per
 canale, esposizione esclusa) e la convertono in colore con un'unica funzione,

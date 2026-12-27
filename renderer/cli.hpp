@@ -5,6 +5,7 @@
 // see docs/ARCHITETTURA.md for how the modules fit together.
 
 #include "provenance.hpp"
+#include "verify.hpp"
 #include "camera_path.hpp"
 #include "motion_blur.hpp"
 #include "film_clock.hpp"
@@ -31,6 +32,7 @@ static double lerp_angle(double a, double b, double t) {
 
 // ── main ──────────────────────────────────────────────────────
 static int run_cli(int argc, char** argv) {
+    if (verify::requested(argc, argv)) return verify::command(argc, argv);
 
     // ── Resolution ───────────────────────────────────────────
     bool use_bundles=false, preview=false, hd_preview=false;

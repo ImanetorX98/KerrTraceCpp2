@@ -21,6 +21,8 @@ import {
   QueueJobState,
   QueueStateResponse,
   NavBakeMeta,
+  VerifyCheck,
+  VerifyReport,
 } from './render.service';
 
 interface RenderMetaLite {
@@ -34,6 +36,33 @@ interface SavedPreset {
   createdAt: string;
   params: RenderParams;
 }
+
+// Title and explanation of each group of `--verify` checks.
+const VERIFY_TEXT: Record<string, [string, string]> = {
+  shadow_static: ['Ombra senza rotazione', 'Raggio apparente dell’ombra, senza e con carica o costante cosmologica.'],
+  shadow_kerr: ['Ombra con rotazione', 'I due bordi dell’ombra sul piano equatoriale: la rotazione la sposta di lato.'],
+  shadow_pixels: ['Forma dell’ombra', 'Pixel dalla parte sbagliata della curva critica, a tre inclinazioni.'],
+  isco: ['Bordo interno del disco', 'Ultima orbita circolare stabile.'],
+  bending: ['Deviazione della luce', 'Angolo percorso attorno al buco nero da raggi che passano a distanze diverse.'],
+  disk_position: ['Immagine del disco', 'Punto del disco raggiunto da ogni raggio: scarto massimo.'],
+  disk_redshift: ['Effetto Doppler e gravità', 'Spostamento in frequenza della luce del disco: scarto massimo.'],
+  carter: ['Costante di Carter', 'Deve restare uguale lungo ogni raggio: variazione massima.'],
+  null: ['Raggi di tipo luce', 'Ogni raggio deve restare di tipo luce: scarto massimo da zero.'],
+  angular_momentum: ['Momento angolare', 'Deve restare uguale lungo ogni raggio: variazione massima.'],
+  wormhole: ['Bocca del wormhole', 'Raggio entro cui la luce attraversa la gola.'],
+  gpu: ['CPU contro GPU: pixel', 'Pixel in cui i due calcoli incontrano oggetti diversi.'],
+  gpu_radius: ['CPU contro GPU: raggio', 'Scarto tipico del punto colpito sul disco.'],
+};
+
+// The renderer writes its report in English.
+const VERIFY_WORDS: [string, string][] = [
+  ['prograde side', 'lato concorde'], ['retrograde side', 'lato opposto'],
+  ['prograde', 'disco concorde'], ['retrograde', 'disco opposto'], [' rays', ' raggi'], [' deg', '°'],
+  ['photon sphere', 'sfera dei fotoni'], ['critical curve', 'curva critica'],
+  ['exact Schwarzschild integral', 'integrale esatto di Schwarzschild'], ['circular orbits', 'orbite circolari'],
+  ['constant along the ray', 'costante lungo il raggio'], ['zero for light', 'zero per la luce'],
+  ['axial symmetry', 'simmetria assiale'], ['the CPU tracer, in double precision', 'calcolo su CPU in doppia precisione'],
+];
 
 function diskDefaults(remote: boolean): RenderParams['wh_a'] {
   return {
@@ -229,7 +258,60 @@ export class App implements OnInit, OnDestroy {
   // ── Post-process panel ────────────────────────────────────────
   geoFiles: GeoFile[] = [];
   colorParams: ColorizeParams = { geoFile: '', exposure: 1.0, gamma: 2.2, tempScale: 1.0 };
-  postProcessTab: 'render' | 'recolor' | 'navigate' = 'render';
+  postProcessTab: 'render' | 'recolor' | 'navigate' | 'verify' = 'render';
+
+  // ── Physics checks ────────────────────────────────────────────
+  verifyBackend = 'cpu';
+  readonly verifying = signal(false);
+  readonly verifyError = signal('');
+  readonly verifyReport = signal<VerifyReport | null>(null);
+  readonly verifyGroups = computed(() => {
+    const groups: { id: string; title: string; hint: string; reference: string; checks: VerifyCheck[] }[] = [];
+    for (const check of this.verifyReport()?.checks ?? []) {
+      const [title, hint] = VERIFY_TEXT[check.id] ?? [check.quantity, ''];
+      const last = groups[groups.length - 1];
+      if (last?.id === check.id && last.reference === check.reference) last.checks.push(check);
+      // The same check against another formula goes on under the same title.
+      else groups.push({ id: check.id, title: last?.id === check.id ? '' : title, hint: last?.id === check.id ? '' : hint, reference: check.reference, checks: [check] });
+    }
+    return groups;
+  });
+  readonly verifyCounts = computed(() => {
+    const checks = this.verifyReport()?.checks ?? [];
+    const count = (status: VerifyCheck['status']) => checks.filter(c => c.status === status).length;
+    return { pass: count('pass'), fail: count('fail'), skipped: count('skipped') };
+  });
+
+  runVerify() {
+    if (this.verifying()) return;
+    this.verifying.set(true);
+    this.verifyError.set('');
+    this.verifyReport.set(null);
+    this.svc.verify(this.verifyBackend).subscribe({
+      next: report => { this.verifyReport.set(report); this.verifying.set(false); },
+      error: e => { this.verifyError.set(e?.error?.error || 'Il server non risponde'); this.verifying.set(false); },
+    });
+  }
+
+  verifyText(text: string): string {
+    return VERIFY_WORDS.reduce((t, [english, italian]) => t.replace(english, italian), text);
+  }
+
+  verifyNumber(x: number | null): string {
+    if (x === null) return '–';
+    return x !== 0 && Math.abs(x) < 1e-3 ? x.toExponential(1) : String(Number(x.toPrecision(8)));
+  }
+
+  downloadVerify() {
+    const report = this.verifyReport();
+    if (!report) return;
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `kerrtrace-verifica-${report.version}-${report.machine?.backend ?? 'cpu'}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
 
   // ── Sections of the render panel ──────────────────────────────
   readonly sections = [
@@ -326,6 +408,7 @@ export class App implements OnInit, OnDestroy {
     this.loadPresets();
     this.svc.getInfo().subscribe(info => {
       this.info = info;
+      if (info.backends?.includes('metal')) this.verifyBackend = 'metal';
       if (this.params.wormhole) this.selectWormholeSky();
       if (info.backgrounds?.length && !info.backgrounds.includes(this.params.background)) {
         this.params.background = info.backgrounds[0];

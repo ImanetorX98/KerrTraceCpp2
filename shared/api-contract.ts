@@ -7,6 +7,32 @@ export interface ApiInfo {
   version?: string;
 }
 
+/** One line of `kerr_tracer --verify-json`. */
+export interface VerifyCheck {
+  id: string;
+  scene: string;
+  quantity: string;
+  unit: string;
+  reference: string;
+  status: 'pass' | 'fail' | 'skipped';
+  measured: number | null;
+  expected: number | null;
+  error: number | null;
+  tolerance: number;
+  note: string;
+}
+
+export interface VerifyReport {
+  program: string;
+  version: string;
+  source_rev: string;
+  passed: boolean;
+  seconds: number;
+  checks: VerifyCheck[];
+  /** Added by the server. */
+  machine?: { backend: string; cpu: string; system: string; date: string };
+}
+
 export interface ApiStatus {
   running: boolean;
   startedAtSec?: number | null;
